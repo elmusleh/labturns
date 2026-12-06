@@ -169,7 +169,6 @@ export function LabSwitcher({
   })();
 
   const visibleLabs = labs.slice(0, MAX_DROPDOWN_LABS);
-  const hiddenCount = Math.max(0, labs.length - visibleLabs.length);
   const menuItem =
     "flex min-h-10 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold no-underline transition hover:bg-accent-soft hover:text-accent";
 
@@ -250,7 +249,7 @@ export function LabSwitcher({
         {(labs.length > 0 || (signedIn && loading)) && (
           <>
             <p className="muted px-3 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wider">
-              {labs.length > 1 || !current ? (hiddenCount > 0 ? `Recent labs (${visibleLabs.length} of ${labs.length})` : "Your labs") : "Current lab"}
+              {labs.length > 1 || !current ? "Recent labs" : "Current lab"}
             </p>
             <ul className="flex flex-col gap-0.5">
               {visibleLabs.map((lab) => {
