@@ -24,15 +24,18 @@ export type SwitcherLab = {
  */
 export function LabSwitcher({
   current,
-  labs,
   signedIn,
 }: {
   current: SwitcherLab | null;
-  labs: SwitcherLab[];
   signedIn: boolean;
 }) {
   const pathname = usePathname();
   const [openPath, setOpenPath] = useState<string | null>(null);
+  const [fetchedLabs, setFetchedLabs] = useState<SwitcherLab[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const fetchedForSignedIn = useRef<boolean>(false);
+  const inflight = useRef<boolean>(false);
+
   const open = openPath === pathname;
   const setOpen = (next: boolean | ((v: boolean) => boolean)) => {
     setOpenPath((prev) => {
@@ -43,6 +46,33 @@ export function LabSwitcher({
   };
   const rootRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+
+  // Clear ref flag when signed out without calling setState synchronously inside an effect.
+  useEffect(() => {
+    if (!signedIn) fetchedForSignedIn.current = false;
+  }, [signedIn]);
+
+  const loadLabs = () => {
+    if (!signedIn || fetchedForSignedIn.current || inflight.current) return;
+    inflight.current = true;
+    setLoading(true);
+    const qs = current ? `?current=${encodeURIComponent(current.slug)}` : "";
+    fetch(`/api/my-labs${qs}`, { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { labs?: SwitcherLab[] } | null) => {
+        if (body && Array.isArray(body.labs)) {
+          fetchedForSignedIn.current = true;
+          setFetchedLabs(body.labs);
+        }
+      })
+      .catch(() => {
+        // Silently keep fallback (current lab + directory links) on network hiccup.
+      })
+      .finally(() => {
+        inflight.current = false;
+        setLoading(false);
+      });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -59,6 +89,22 @@ export function LabSwitcher({
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
+
+  // Combine cached labs with current lab (ensuring current is always first when inside a lab).
+  const labs: SwitcherLab[] = (() => {
+    const base = signedIn && fetchedLabs ? [...fetchedLabs] : [];
+    if (current && !base.some((l) => l.slug === current.slug)) {
+      base.unshift(current);
+    }
+    if (current) {
+      base.sort(
+        (a, b) =>
+          Number(b.slug === current.slug) - Number(a.slug === current.slug) ||
+          a.courseName.localeCompare(b.courseName),
+      );
+    }
+    return base;
+  })();
 
   const MAX_DROPDOWN_LABS = 4;
   const visibleLabs = labs.slice(0, MAX_DROPDOWN_LABS);
@@ -96,7 +142,12 @@ export function LabSwitcher({
 
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            if (!open) loadLabs();
+            setOpen((v) => !v);
+          }}
+          onMouseEnter={loadLabs}
+          onFocus={loadLabs}
           aria-expanded={open}
           aria-controls={menuId}
           aria-haspopup="menu"
@@ -135,7 +186,7 @@ export function LabSwitcher({
             : "pointer-events-none -translate-y-1 scale-y-95 opacity-0"
         }`}
       >
-        {labs.length > 0 && (
+        {(labs.length > 0 || (signedIn && loading)) && (
           <>
             <p className="muted px-3 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wider">
               {labs.length > 1 || !current ? (hiddenCount > 0 ? `Recent labs (${visibleLabs.length} of ${labs.length})` : "Your labs") : "Current lab"}
@@ -166,6 +217,12 @@ export function LabSwitcher({
                   </li>
                 );
               })}
+              {signedIn && loading && (
+                <li aria-hidden="true" className="px-3 py-2">
+                  <span className="block h-3.5 w-28 animate-pulse rounded bg-line/70" />
+                  <span className="mt-1.5 block h-2.5 w-40 animate-pulse rounded bg-surface-muted" />
+                </li>
+              )}
             </ul>
             {hiddenCount > 0 && (
               <Link

@@ -88,6 +88,27 @@ function toMyBooking(b: BookingQueryRow): MyBooking {
   };
 }
 
+/** Fetches all active bookings for the signed-in student in one query, split into upcoming and past. */
+export const getMyAllBookings = cache(async (nowMs = Date.now()): Promise<{ upcoming: MyBooking[]; past: MyBooking[] }> => {
+  const [project, user] = await Promise.all([getPublicSettings(), getUser()]);
+  if (!project || !user) return { upcoming: [], past: [] };
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("bookings")
+    .select(MY_SELECT)
+    .eq("user_id", user.id)
+    .eq("project_id", project.id)
+    .eq("status", "active");
+  const all = ((data ?? []) as unknown as BookingQueryRow[]).map(toMyBooking).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const upcoming: MyBooking[] = [];
+  const past: MyBooking[] = [];
+  for (const b of all) {
+    if (Date.parse(b.ends_at) > nowMs) upcoming.push(b);
+    else past.push(b);
+  }
+  return { upcoming, past };
+});
+
 /** The signed-in student's active bookings in the project in the URL (RLS: own rows only), upcoming or past. */
 export const getMyBookings = cache(async (scope: "upcoming" | "past" = "upcoming"): Promise<MyBooking[]> => {
   const [project, user] = await Promise.all([getPublicSettings(), getUser()]);

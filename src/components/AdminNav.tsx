@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 
 const LINKS = [
@@ -10,6 +10,12 @@ const LINKS = [
   ["/admin/settings", "Settings"],
   ["/admin/staff", "Staff"],
 ] as const;
+
+/** Zero-layout-shift inline pending state while a dynamic admin tab streams in. */
+function TabLabel({ label }: { label: string }) {
+  const { pending } = useLinkStatus();
+  return <span className={pending ? "animate-pulse opacity-65" : undefined}>{label}</span>;
+}
 
 /** Sticky Admin tab bar with active-route highlight; scrolls horizontally on narrow phones. */
 export function AdminNav({ base }: { base: string }) {
@@ -29,7 +35,7 @@ export function AdminNav({ base }: { base: string }) {
             aria-current={active ? "page" : undefined}
             className={`shrink-0 ${active ? "btn btn-sm" : "btn-secondary btn-sm"}`}
           >
-            {label}
+            <TabLabel label={label} />
           </Link>
         );
       })}

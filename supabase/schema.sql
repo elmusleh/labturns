@@ -1078,6 +1078,30 @@ $$;
 
 ALTER FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."my_roles"("p_project_id" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("is_admin" boolean, "is_platform_admin" boolean)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with me as (
+    select lower(coalesce((select auth.jwt() ->> 'email'), '')) as email
+  ),
+  pa as (
+    select exists (
+      select 1 from public.platform_admins a, me where a.email = me.email
+    ) as v
+  )
+  select
+    pa.v or exists (
+      select 1 from public.project_staff s, me
+      where s.email = me.email
+        and (p_project_id is null or s.project_id = p_project_id)
+    ) as is_admin,
+    pa.v as is_platform_admin
+  from pa;
+$$;
+
+ALTER FUNCTION "public"."my_roles"("p_project_id" "uuid") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."projects_after_update"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1910,6 +1934,8 @@ CREATE INDEX "bookings_lab_idx" ON "public"."bookings" USING "btree" ("lab_id");
 
 CREATE INDEX "bookings_project_status_idx" ON "public"."bookings" USING "btree" ("project_id", "status");
 
+CREATE INDEX "bookings_project_user_status_idx" ON "public"."bookings" USING "btree" ("project_id", "user_id", "status");
+
 CREATE INDEX "bookings_turn_active_idx" ON "public"."bookings" USING "btree" ("turn_id") WHERE ("status" = 'active'::"text");
 
 CREATE INDEX "bookings_user_idx" ON "public"."bookings" USING "btree" ("user_id");
@@ -1934,6 +1960,8 @@ CREATE INDEX "projects_status_idx" ON "public"."projects" USING "btree" ("status
 
 CREATE INDEX "session_series_project_idx" ON "public"."session_series" USING "btree" ("project_id");
 
+CREATE INDEX "sessions_project_cancelled_ends_idx" ON "public"."sessions" USING "btree" ("project_id", "cancelled", "ends_at");
+
 CREATE INDEX "sessions_project_starts_idx" ON "public"."sessions" USING "btree" ("project_id", "starts_at");
 
 CREATE INDEX "sessions_series_idx" ON "public"."sessions" USING "btree" ("series_id") WHERE ("series_id" IS NOT NULL);
@@ -1953,6 +1981,8 @@ CREATE INDEX "waitlist_group_lookup_idx" ON "public"."waitlist" USING "btree" ("
 CREATE INDEX "waitlist_lookup_idx" ON "public"."waitlist" USING "btree" ("lab_id", "session_id");
 
 CREATE INDEX "waitlist_project_idx" ON "public"."waitlist" USING "btree" ("project_id");
+
+CREATE INDEX "waitlist_project_user_idx" ON "public"."waitlist" USING "btree" ("project_id", "user_id");
 
 CREATE UNIQUE INDEX "waitlist_user_group_any" ON "public"."waitlist" USING "btree" ("user_id", "lab_group_id") WHERE ("session_id" IS NULL);
 
@@ -2277,6 +2307,10 @@ GRANT ALL ON FUNCTION "public"."kits_after_insert"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."my_roles"("p_project_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."my_roles"("p_project_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."my_roles"("p_project_id" "uuid") TO "authenticated";
 
 GRANT ALL ON FUNCTION "public"."projects_after_update"() TO "service_role";
 

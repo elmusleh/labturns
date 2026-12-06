@@ -1,10 +1,21 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Icon, type IconName } from "@/components/Icon";
 import { pathInProject } from "@/lib/paths";
+
+/** Zero-layout-shift inline pending cue while a nav destination loads. */
+function NavLinkContent({ icon, label }: { icon: IconName; label: string }) {
+  const { pending } = useLinkStatus();
+  return (
+    <span className={`inline-flex items-center gap-1.5 ${pending ? "animate-pulse opacity-65" : ""}`}>
+      <Icon name={icon} />
+      {label}
+    </span>
+  );
+}
 
 type Item = { href: string; label: string; icon: IconName; match: (p: string) => boolean };
 
@@ -75,7 +86,7 @@ export function SiteNav({
       ? [
           { href: "/me", label: "My bookings", icon: "bookings", match: (p) => p.startsWith("/me") },
           ...(isAdmin
-            ? [{ href: "/admin", label: "Admin", icon: "shield" as const, match: (p: string) => p.startsWith("/admin") }]
+            ? [{ href: "/admin/bookings", label: "Admin", icon: "shield" as const, match: (p: string) => p.startsWith("/admin") }]
             : []),
         ]
       : [];
@@ -88,14 +99,12 @@ export function SiteNav({
 
   const link = (i: Item, cls: string) => (
     <Link key={i.href} href={href(i.href)} aria-current={i.match(path) ? "page" : undefined} className={`${cls} ${i.match(path) ? active : idle}`}>
-      <Icon name={i.icon} />
-      {i.label}
+      <NavLinkContent icon={i.icon} label={i.label} />
     </Link>
   );
   const platformLink = (i: Item, cls: string) => (
     <Link key={i.href} href={i.href} aria-current={i.match(full) ? "page" : undefined} className={`${cls} ${i.match(full) ? active : idle}`}>
-      <Icon name={i.icon} />
-      {i.label}
+      <NavLinkContent icon={i.icon} label={i.label} />
     </Link>
   );
   const openSignOut = (e: React.MouseEvent<HTMLButtonElement>) => {

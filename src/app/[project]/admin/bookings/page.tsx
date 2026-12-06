@@ -52,11 +52,14 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const perPage = parsePageSize(sp.perPage, prefs.bookingsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
-  const { data: sessionsData } = await supabase
-    .from("sessions")
-    .select("id, starts_at, ends_at, kind, cancelled")
-    .eq("project_id", settings.id)
-    .order("starts_at");
+  const [{ data: sessionsData }, { data: groups }] = await Promise.all([
+    supabase
+      .from("sessions")
+      .select("id, starts_at, ends_at, kind, cancelled")
+      .eq("project_id", settings.id)
+      .order("starts_at"),
+    supabase.from("lab_groups").select("id, name, kits(id, available)").eq("project_id", settings.id).order("sort"),
+  ]);
 
   const sessions = sessionsData ?? [];
   const now = new Date();
@@ -84,7 +87,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const query = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
   const bookableUpcomingSessionIds = upcomingSessions.filter((s) => !s.cancelled).map((s) => s.id);
 
-  const [{ data: turnsData }, { data: groups }, { data: reserveTurnRows }] = await Promise.all([
+  const [{ data: turnsData }, { data: reserveTurnRows }] = await Promise.all([
     targetSessionIds.length > 0
       ? supabase
           .from("turns")
@@ -95,7 +98,6 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
           .in("session_id", targetSessionIds)
           .order("starts_at")
       : Promise.resolve({ data: [] }),
-    supabase.from("lab_groups").select("id, name, kits(id, available)").eq("project_id", settings.id).order("sort"),
     !isMultiSession && bookableUpcomingSessionIds.length > 0
       ? supabase
           .from("turns")
@@ -110,11 +112,16 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const turns = (turnsData ?? []) as unknown as TurnWithBookings[];
   const activeHardware = (groups ?? []).filter((g) => ((g.kits as { available: boolean }[] | null) ?? []).some((k) => k.available));
 
-  const userIds = turns.flatMap((t) => t.bookings.filter((b) => b.status === "active" && b.user_id).map((b) => b.user_id!));
-  const { data: emails } = userIds.length
-    ? await createAdminClient().rpc("emails_for_users", { p_ids: [...new Set(userIds)] })
-    : { data: [] };
-  const emailOf = new Map((emails ?? []).map((e) => [e.user_id, e.email]));
+  // When searching, resolve all booked user emails so email filtering matches across all pages.
+  // Otherwise, defer email lookup until after pagination so we only fetch emails for the visible page.
+  let emailOf = new Map<string, string>();
+  if (query) {
+    const allUserIds = [...new Set(turns.flatMap((t) => t.bookings.filter((b) => b.status === "active" && b.user_id).map((b) => b.user_id!)))];
+    if (allUserIds.length > 0) {
+      const { data: emails } = await createAdminClient().rpc("emails_for_users", { p_ids: allUserIds });
+      emailOf = new Map((emails ?? []).map((e) => [e.user_id, e.email]));
+    }
+  }
   const cap = settings.seats_per_turn;
   const exportScope = isAll || (singleSession && new Date(singleSession.ends_at) <= now) ? "all" : "upcoming";
 
@@ -184,6 +191,20 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
 
   const paged = paginateSlice(renderedSlots, sp.page, perPage);
   const showPerPage = shouldShowPageSize(renderedSlots.length, perPage);
+
+  if (!query) {
+    const pageUserIds = [
+      ...new Set(
+        paged.items.flatMap((slot) =>
+          slot.bookedTurns.flatMap((bt) => bt.active.filter((b) => b.user_id).map((b) => b.user_id!)),
+        ),
+      ),
+    ];
+    if (pageUserIds.length > 0) {
+      const { data: emails } = await createAdminClient().rpc("emails_for_users", { p_ids: pageUserIds });
+      emailOf = new Map((emails ?? []).map((e) => [e.user_id, e.email]));
+    }
+  }
 
   const bookingsHref = (p: number) => {
     const qs = new URLSearchParams();

@@ -13,9 +13,9 @@ import { projectHref } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 import { berlinDay, formatDay, formatRange, formatShortDay, relativeTurn } from "@/lib/time";
 import { leaveWaitlist } from "../book/actions";
-import { getMyBookings, manageHref, type MyBooking } from "../book/data";
+import { getMyAllBookings, manageHref, type MyBooking } from "../book/data";
 import { deleteMyAccount } from "./actions";
-import { projectPath, requireProject } from "@/lib/project";
+import { requireProject } from "@/lib/project";
 
 export const metadata: Metadata = { title: "My bookings" };
 
@@ -53,16 +53,12 @@ function BookingCard({ b, nowMs, base }: { b: MyBooking; nowMs: number; base: st
 
 /** Your bookings: upcoming with actions, waitlist, and past visits. Nothing else is tracked. */
 export default async function MePage({ searchParams }: PageProps<"/[project]/me">) {
-  const user = await requireUser();
-  const sp = await searchParams;
-  const base = await projectPath();
-  const project = await requireProject();
-  const supabase = await createClient();
+  const [user, sp, project, supabase] = await Promise.all([requireUser(), searchParams, requireProject(), createClient()]);
+  const base = projectHref(project.project_slug);
   const nowMs = requestTime();
   const nowIso = new Date(nowMs).toISOString();
-  const [upcoming, past, { data: waitlist }, { data: staffCancelled }, blockers] = await Promise.all([
-    getMyBookings("upcoming"),
-    getMyBookings("past"),
+  const [{ upcoming, past }, { data: waitlist }, { data: staffCancelled }, blockers] = await Promise.all([
+    getMyAllBookings(nowMs),
     supabase.from("waitlist").select("id, lab_group:lab_groups(name), session:sessions(starts_at)").eq("user_id", user.id).eq("project_id", project.id),
     supabase
       .from("bookings").select("id, turns!inner(ends_at)")

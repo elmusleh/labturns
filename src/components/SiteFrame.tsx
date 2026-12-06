@@ -8,8 +8,7 @@ import { PLATFORM_NAME, projectLabel, projectShortName } from "@/lib/brand";
 import { getRepoUrl } from "@/lib/legal";
 import { projectHref } from "@/lib/paths";
 import { getProjectSlug } from "@/lib/project";
-import { getPublicSettings, listProjectsSummary } from "@/lib/public";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getPublicSettings } from "@/lib/public";
 
 const COPYRIGHT_YEAR = 2026;
 const BUILD_DATE = process.env.NEXT_PUBLIC_BUILD_DATE;
@@ -28,45 +27,7 @@ async function HeaderBrand({ slug }: { slug: string | null }) {
       }
     : null;
 
-  let labs: SwitcherLab[] = current ? [current] : [];
-  if (user) {
-    const allProjects = await listProjectsSummary();
-    let staffOf = new Set<string>();
-    let memberOf = new Set<string>();
-    let bookedIn = new Set<string>();
-    if (!user.isPlatformAdmin) {
-      const admin = createAdminClient();
-      const email = user.email.toLowerCase();
-      const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
-        admin.from("project_staff").select("project_id").eq("email", email),
-        admin.from("project_members").select("project_id").eq("user_id", user.id),
-        admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active"),
-      ]);
-      staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
-      memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
-      bookedIn = new Set((bookingRows ?? []).map((r) => r.project_id));
-    }
-    const canManage = (id: string) => user.isPlatformAdmin || staffOf.has(id);
-
-    const mine = allProjects
-      .filter((p) => p.status !== "archived")
-      .filter((p) => (matched && p.id === matched.id) || memberOf.has(p.id) || bookedIn.has(p.id) || canManage(p.id))
-      .filter((p) => p.status !== "draft" || canManage(p.id))
-      .sort(
-        (a, b) =>
-          Number(Boolean(matched && b.id === matched.id)) - Number(Boolean(matched && a.id === matched.id)) ||
-          a.course_name.localeCompare(b.course_name),
-      )
-      .map((p) => ({
-        slug: p.project_slug,
-        shortLabel: projectShortName(p),
-        fullLabel: projectLabel(p),
-        courseName: p.course_name,
-      }));
-    if (mine.length > 0) labs = mine;
-  }
-
-  return <LabSwitcher current={current} labs={labs} signedIn={Boolean(user)} />;
+  return <LabSwitcher current={current} signedIn={Boolean(user)} />;
 }
 
 async function Nav({ slug }: { slug: string | null }) {
