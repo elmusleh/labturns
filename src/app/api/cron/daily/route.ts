@@ -3,7 +3,9 @@ import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
 import { sendMany } from "@/lib/email/send";
+import { getTodayEmailQuota, sendWebhookAlert } from "@/lib/email/quota-server";
 import { capacityWarning, setupAlert, withProject } from "@/lib/email/templates";
+import { refreshDemoLab } from "@/lib/demo";
 import { checkHumanCheck } from "@/lib/health";
 import { summariseCapacity, type CapacityRow } from "@/lib/capacity";
 import { sendReminders } from "@/lib/notify";
@@ -47,6 +49,9 @@ export async function GET(request: NextRequest) {
     seriesSessionsAdded += await topUpProjectSeries(p.id);
   }
 
+  // Optional public sandbox (/demo): clear bookings older than 24h and keep rolling sessions fresh.
+  const demo = await refreshDemoLab();
+
   // Capacity warning per open project, to its coordinator and staff (at most every 3 days).
   let capacityEmails = 0;
   const shortGroups: string[] = [];
@@ -72,10 +77,22 @@ export async function GET(request: NextRequest) {
     const problem = humanCheck.status === "bad_secret"
       ? "Supabase has a wrong Cloudflare Turnstile secret, so every sign-in is refused."
       : "Supabase no longer asks for the Cloudflare Turnstile check, so bots could request sign-in emails.";
-    // Sign-in is platform-wide: tell the platform admins.
+    // Sign-in is platform-wide: tell the platform admins (via both webhook and email).
+    await sendWebhookAlert("LabTurns: sign-in bot check needs attention", [problem, `Site: ${env.siteUrl()}/account`]);
     const to = [...new Set((platformAdmins ?? []).map((a) => a.email))];
     setupEmails = await sendMany(to.map((addr) => setupAlert(addr, problem, `${env.siteUrl()}/`)));
   }
 
-  return NextResponse.json({ reminders, seriesSessionsAdded, capacityEmails, shortGroups, humanCheck: humanCheck.status, setupEmails });
+  const emailQuota = await getTodayEmailQuota();
+
+  return NextResponse.json({
+    reminders,
+    seriesSessionsAdded,
+    demo,
+    capacityEmails,
+    shortGroups,
+    humanCheck: humanCheck.status,
+    setupEmails,
+    emailQuota: { total: emailQuota.total, limit: emailQuota.limit, failed: emailQuota.failed, state: emailQuota.state },
+  });
 }

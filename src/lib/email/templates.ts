@@ -136,3 +136,11 @@ export function staffAdded(to: string, labTitle: string, addedBy: string | null,
   ], { label: "Open lab admin", url: adminUrl });
   return { to, subject: `You're now staff for ${labTitle}`, html, text };
 }
+
+export function quotaAlert(to: string, headline: string, lines: string[], accountUrl: string): Email {
+  const { html, text } = wrap(headline, [
+    ...lines,
+    "To keep sign-in codes working, you can disable optional emails (SEND_BOOKING_CONFIRMATIONS=false), switch to a higher-quota SMTP/Resend plan, or temporarily set OPEN_SIGNUP=false until the daily window resets.",
+  ], { label: "View platform status", url: accountUrl });
+  return { to, subject: headline, html, text };
+}

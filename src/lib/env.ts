@@ -24,4 +24,23 @@ export const env = {
    */
   authEmailHasCode: () => process.env.AUTH_EMAIL_HAS_CODE === "true",
   sendBookingConfirmations: () => process.env.SEND_BOOKING_CONFIRMATIONS === "true",
+  /**
+   * When true (default), anyone with a valid email address can sign in to browse, test,
+   * or create a lab; per-lab `allowed_domains` still controls who can book in restricted labs.
+   * Set OPEN_SIGNUP=false on institutional self-hosted instances to restrict sign-in globally.
+   */
+  openSignup: () => process.env.OPEN_SIGNUP !== "false",
+  /** Optional daily email quota (e.g. 100 for Resend free tier). Alerts fire at 80%, 95%, and 100%. */
+  emailDailyLimit: (): number | null => {
+    const raw = process.env.EMAIL_DAILY_LIMIT?.trim();
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  },
+  /** Optional out-of-band webhook (Discord, Slack, ntfy, or JSON) for quota & sign-in health alerts. */
+  alertWebhookUrl: () => process.env.ALERT_WEBHOOK_URL?.trim() || undefined,
+  /** Optional Bearer token for protected webhooks such as reserved ntfy.sh topics (`tk_...`). */
+  alertWebhookToken: () => process.env.ALERT_WEBHOOK_TOKEN?.trim() || undefined,
+  /** Slug of an optional public sandbox lab highlighted on the home page (empty = hidden). */
+  demoLabSlug: () => (process.env.DEMO_LAB_SLUG ?? "demo").trim().toLowerCase(),
 };

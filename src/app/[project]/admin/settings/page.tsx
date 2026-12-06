@@ -55,7 +55,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             <Field id="project_slug" label="Project URL code" defaultValue={s.project_slug} maxLength={40}
               pattern="[a-z0-9]+(-[a-z0-9]+)*" autoCapitalize="none" spellCheck={false}
               hint={`Course code + term, e.g. “${suggestProjectSlug(s.course_code || "mro-m-1", s.term_label || "Fall 2026")}”. Every page lives under ${env.siteUrl().replace(/^https?:\/\//, "")}/${s.project_slug}/… . Renaming keeps the old code as a redirect, but print new QR codes.`} />
-            <Field id="allowed_domains" label="Allowed email domains (comma-separated)" defaultValue={s.allowed_domains.join(", ")} />
+            <Field id="allowed_domains" label="Allowed email domains (optional, comma-separated)" defaultValue={s.allowed_domains.join(", ")} required={false} maxLength={1000}
+              hint="Leave empty to allow any email address. Add domains like university.edu, stud.university.edu to restrict booking to your organisation." />
             <Field id="seats_per_turn" label="Default seats per group" type="number" min={1} max={20} defaultValue={String(s.seats_per_turn)} />
             <Field id="turn_minutes" label="Default turn length (minutes)" type="number" min={15} max={240} step={5} defaultValue={String(s.turn_minutes)}
               hint="Used when a session leaves turn length empty." />

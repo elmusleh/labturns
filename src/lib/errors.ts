@@ -41,7 +41,7 @@ const MESSAGES: Record<string, string> = {
   wait_cooldown: "A sign-in email is already on its way. Wait for the timer before asking for a new one.",
   captcha_required: "Please complete the \"I'm human\" check and try again.",
   captcha_setup: "Sign-in is briefly unavailable because of a setup problem on our side. Please try again later, or simply walk in.",
-  domain_not_allowed: "This lab only accepts sign-ins from its allowed email domains. Use your student email address.",
+  domain_not_allowed: "This lab only accepts bookings from its allowed email domains. Sign in with a matching email address.",
   invalid_email: "Enter a valid email address.",
   invalid_project_code: "The lab URL code must be 3–40 lowercase letters, digits and hyphens (e.g. mro-m-1-f26), and not a reserved word such as admin or login.",
   invalid_code: "That code is wrong or has expired. Request a new one.",

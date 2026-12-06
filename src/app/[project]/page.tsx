@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { AutoRefreshOnFocus } from "@/components/AutoRefreshOnFocus";
 import { DayNav } from "@/components/DayNav";
+import { DomainMismatchBanner } from "@/components/DomainMismatchBanner";
 import { Flash } from "@/components/Flash";
 import { NotifyMeButton } from "@/components/NotifyMeButton";
 import { ScheduleDayView } from "@/components/ScheduleDayView";
 import { ScheduleViewSwitch } from "@/components/ScheduleViewSwitch";
 import { getUser } from "@/lib/auth";
+import { isAllowedForProject } from "@/lib/domain";
 import { getPublicSchedule, getPublicSettings } from "@/lib/public";
 import { applyRollingScheduleWindow } from "@/lib/recurrence";
 import { groupDays, withoutBooking } from "@/lib/schedule";
@@ -77,6 +79,8 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   };
   const submission = settings?.submission_date ? new Date(`${settings.submission_date}T12:00:00Z`) : null;
   const waitlistOn = settings?.waitlist_enabled ?? true;
+  const domainAllowed = !user || isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
+  const loginHref = `/login?next=${encodeURIComponent(base)}`;
   const notifyHardware = (() => {
     const map = new Map<string, string>();
     for (const d of upcoming) {
@@ -118,7 +122,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
               {onlyFree ? "Free spots only ×" : "Only free spots"}
             </Link>
           )}
-          {user && waitlistOn && notifyHardware.length > 0 && (
+          {user && domainAllowed && waitlistOn && notifyHardware.length > 0 && (
             <NotifyMeButton hardware={notifyHardware} sessions={notifySessions} triggerLabel="Notify me" returnPath={base} />
           )}
           <ScheduleViewSwitch />
@@ -128,24 +132,28 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
       {!user && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm">
           <span>
-            <b>Want to book a group or set spot alerts?</b> Sign in once with your university email
+            <b>Want to book a group or set spot alerts?</b>{" "}
             {settings?.allowed_domains && settings.allowed_domains.length > 0 ? (
               <>
-                {" ("}
+                Sign in once with an allowed email (
                 {settings.allowed_domains.map((d, i) => (
                   <span key={d}>
                     {i > 0 && (i === settings.allowed_domains.length - 1 ? " or " : ", ")}
                     <code>@{d}</code>
                   </span>
                 ))}
-                {")."}
+                ).
               </>
             ) : (
-              "."
+              "Sign in once with any email address."
             )}
           </span>
-          <Link className="btn btn-sm" href="/login">Sign in to book</Link>
+          <Link className="btn btn-sm" href={loginHref}>Sign in to book</Link>
         </div>
+      )}
+
+      {user && !domainAllowed && (
+        <DomainMismatchBanner email={user.email} allowedDomains={project.allowed_domains} returnTo={base} />
       )}
 
       {nextBooking && (

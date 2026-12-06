@@ -55,6 +55,18 @@ isOneToOne: false
       referencedColumns: ["id","project_id"]
     }
                   ]
+                },"email_usage": {
+                  Row: {
+                    "alerted_level": number,"auth_count": number,"day": string,"failed_count": number,"sent_count": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "alerted_level"?: number,"auth_count"?: number,"day": string,"failed_count"?: number,"sent_count"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "alerted_level"?: number,"auth_count"?: number,"day"?: string,"failed_count"?: number,"sent_count"?: number,"updated_at"?: string
+                  }
+                  Relationships: []
                 },"kits": {
                   Row: {
                     "available": boolean,"id": string,"lab_group_id": string,"label": string,"note": string | null,"project_id": string
@@ -460,6 +472,14 @@ isOneToOne: false
                            },
 "rate_limit_hit":
 { Args: { "p_key": string,"p_limit": number,"p_window_seconds": number }; Returns: boolean
+                           },
+"can_participate_in_project":
+{ Args: { "p_project_id": string }; Returns: boolean
+                           },
+"record_email_usage":
+{ Args: { "p_day": string,"p_kind": string,"p_limit"?: number }; Returns: {
+              "auth_count": number,"failed_count": number,"new_alert_level": number,"sent_count": number,"total_count": number
+            }[]
                            },
 "regenerate_turns":
 { Args: { "p_project_id": string,"p_session_id"?: string }; Returns: number

@@ -7,9 +7,11 @@ import { HumanCheckButton } from "@/components/HumanCheckButton";
 import { PasteButton } from "@/components/PasteButton";
 import { SubmitButton } from "@/components/SubmitButton";
 import { getUser } from "@/lib/auth";
+import { formatDomainList } from "@/lib/domain";
 import { env } from "@/lib/env";
-import { CODE_LIFETIME_MINUTES, cooldownLeft } from "@/lib/login";
-import { safeNext } from "@/lib/login";
+import { CODE_LIFETIME_MINUTES, cooldownLeft, safeNext } from "@/lib/login";
+import { isValidProjectSlug } from "@/lib/paths";
+import { getProjectBySlug } from "@/lib/public";
 import { requestCode, resendCode, startOver, verifyCode } from "./actions";
 import { projectPath } from "@/lib/project";
 
@@ -24,6 +26,12 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const sp = await searchParams;
   const next = safeNext(sp.next);
   if (await getUser()) redirect(next);
+
+  // If the user came from a specific lab URL (e.g. /mro-m-1-f26/...), show its domain hint.
+  const firstSeg = next.split("?")[0]!.split("/")[1] ?? "";
+  const targetLab = isValidProjectSlug(firstSeg) ? await getProjectBySlug(firstSeg) : null;
+  const labDomains = targetLab && targetLab.status !== "draft" ? targetLab.allowed_domains : [];
+
   const privacyHref = await projectPath("/privacy");
   const jar = await cookies();
   const pending = jar.get("labturns_login_email")?.value;
@@ -31,6 +39,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const secondsLeft = cooldownLeft(Number(jar.get("labturns_login_sent")?.value), requestTime());
   const siteKey = env.turnstileSiteKey();
   const hasCode = env.authEmailHasCode();
+  const placeholder = labDomains.length > 0 ? `you@${labDomains[0]}` : "you@example.edu";
 
   return (
     <div className="mx-auto flex max-w-md flex-col gap-6">
@@ -39,16 +48,27 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       {step === "email" ? (
         <form action={requestCode} className="card flex flex-col gap-4">
           <input type="hidden" name="next" value={next} />
+          {targetLab && labDomains.length > 0 && (
+            <p className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
+              Signing in for <b>{targetLab.course_name}</b>: use a{" "}
+              <code className="font-mono font-semibold">{formatDomainList(labDomains)}</code> email to book.
+            </p>
+          )}
           <div>
-            <label className="label" htmlFor="email">Student email</label>
+            <label className="label" htmlFor="email">Email address</label>
             <input
               id="email" name="email" type="email" required autoComplete="email" inputMode="email"
-              placeholder="firstname.lastname@stud.th-deg.de" className="field" defaultValue={pending}
+              placeholder={placeholder} className="field" defaultValue={pending}
             />
+            {(!targetLab || labDomains.length === 0) && env.openSignup() && (
+              <p className="muted mt-1 text-xs">
+                Use any email to test or create a lab, or your organisation email if a lab restricts domains.
+              </p>
+            )}
           </div>
           <HumanCheckButton siteKey={siteKey} pendingLabel="Sending…">Send me a sign-in code</HumanCheckButton>
           <p className="muted text-sm">
-            You stay signed in on this device afterwards. We store only your email, your bookings and the projects you open. See{" "}
+            You stay signed in on this device afterwards. We store only your email, your bookings and the labs you open. See{" "}
             <a className="link" href={privacyHref}>Privacy</a>.
           </p>
         </form>

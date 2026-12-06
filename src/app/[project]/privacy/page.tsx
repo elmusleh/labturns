@@ -42,14 +42,14 @@ export default async function PrivacyPage() {
 
       <h2 className="text-xl font-semibold">What we store</h2>
       <ul className="list-disc space-y-1 pl-5">
-        <li>Your email address, to restrict access to allowed lab participants and send sign-in codes, reminders, and seat offers.</li>
+        <li>Your email address, to sign you in (and verify domain eligibility when a lab restricts domains) and to send sign-in codes, reminders, and seat offers.</li>
         <li>Your bookings: lab, kit, time, number of seats, whether others may join, and when you booked or cancelled.</li>
         <li>Waitlist entries and sessions you marked as &quot;done as walk-in&quot;.</li>
         <li>Which labs you opened while signed in, so they appear under &quot;Your labs&quot; on the home page (remove them there any time). Without signing in, your browser remembers them on your device only.</li>
         <li>A sign-in cookie that keeps you logged in. No tracking or analytics cookies.</li>
         <li>For abuse protection, a one-way hash of your email and network address with a counter, deleted within a day.</li>
       </ul>
-      <p>We do <b>not</b> store names, matriculation numbers, phone numbers, attendance, grades, or team member lists.</p>
+      <p>We do <b>not</b> store names, matriculation numbers, phone numbers, attendance, grades, or team member lists. Organisations requiring their own institutional data processing agreement can self-host the open-source LabTurns codebase.</p>
 
       <h2 className="text-xl font-semibold">Why (purpose and legal basis)</h2>
       <p>

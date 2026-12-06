@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { DomainMismatchBanner } from "@/components/DomainMismatchBanner";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { getUser } from "@/lib/auth";
+import { isAllowedForProject } from "@/lib/domain";
 import { env } from "@/lib/env";
 import { splitGroupName } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -15,10 +17,12 @@ export const metadata: Metadata = { title: "Claim a seat" };
 
 type SourceBooking = {
   id: string;
+  project_id: string;
   user_id: string | null;
   status: string;
   seats: number;
   turn_id: string;
+  project: { allowed_domains: string[] } | null;
   turn: {
     starts_at: string;
     ends_at: string;
@@ -47,9 +51,10 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
     );
   }
 
-  const { data } = await createAdminClient()
+  const admin = createAdminClient();
+  const { data } = await admin
     .from("bookings")
-    .select("id, user_id, status, seats, turn_id, turn:turns(starts_at, ends_at, letter, kit:kits(label, available, lab_group:lab_groups(name)), session:sessions(room, cancelled))")
+    .select("id, project_id, user_id, status, seats, turn_id, project:projects(allowed_domains), turn:turns(starts_at, ends_at, letter, kit:kits(label, available, lab_group:lab_groups(name)), session:sessions(room, cancelled))")
     .eq("id", payload.b)
     .maybeSingle();
 
@@ -63,6 +68,20 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
       </div>
     );
   }
+
+  const allowedDomains = src.project?.allowed_domains ?? [];
+  let isStaff = Boolean(user?.isPlatformAdmin);
+  if (user && !isStaff && allowedDomains.length > 0) {
+    const { data: staffRow } = await admin
+      .from("project_staff")
+      .select("email")
+      .eq("project_id", src.project_id)
+      .eq("email", user.email.toLowerCase())
+      .maybeSingle();
+    isStaff = Boolean(staffRow);
+  }
+  const domainAllowed = !user || isAllowedForProject(user.email, allowedDomains, isStaff);
+  const claimPath = `/claim/${token}`;
 
   const hw = splitGroupName(src.turn.kit?.lab_group?.name ?? "Hardware").name;
   const when = `${formatDay(src.turn.starts_at)}, ${formatRange(src.turn.starts_at, src.turn.ends_at)}`;
@@ -103,9 +122,11 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
             A teammate reserved <b>{src.seats} seats</b> in <b>Group {src.turn.letter}</b> ({hw}) — <b>{claimable}</b>{" "}
             {claimable === 1 ? "seat is" : "seats are"} available to claim.
           </p>
-          <p className="muted text-sm">Sign in with your university email first, then reopen this link to claim 1 seat as your own.</p>
-          <div><Link className="btn" href="/login">Sign in to claim a seat</Link></div>
+          <p className="muted text-sm">Sign in first, then you&apos;ll be returned here to claim 1 seat as your own.</p>
+          <div><Link className="btn" href={`/login?next=${encodeURIComponent(claimPath)}`}>Sign in to claim a seat</Link></div>
         </div>
+      ) : !domainAllowed ? (
+        <DomainMismatchBanner email={user.email} allowedDomains={allowedDomains} returnTo={claimPath} />
       ) : (
         <form action={claimSeatAction} className="card flex flex-col gap-4">
           <input type="hidden" name="token" value={token} />

@@ -20,3 +20,24 @@ export function isAllowedEmail(email: string, allowedDomains: string[], adminEma
   if (adminEmails.map(normaliseEmail).includes(e)) return true;
   return allowedDomains.map((d) => d.toLowerCase()).includes(emailDomain(e));
 }
+
+/**
+ * Checks whether an email can participate in a specific lab.
+ * An empty `allowedDomains` list means the lab is open to any valid email address.
+ */
+export function isAllowedForProject(email: string, allowedDomains: string[], isAdmin = false): boolean {
+  const e = normaliseEmail(email);
+  if (!isValidEmail(e)) return false;
+  if (isAdmin) return true;
+  if (allowedDomains.length === 0) return true;
+  return allowedDomains.map((d) => d.toLowerCase()).includes(emailDomain(e));
+}
+
+/** Formats domains as "@a.edu" or "@a.edu or @b.edu" for UI hints. */
+export function formatDomainList(domains: string[]): string {
+  const clean = domains.map((d) => `@${d.replace(/^@/, "").toLowerCase()}`);
+  if (clean.length === 0) return "";
+  if (clean.length === 1) return clean[0]!;
+  if (clean.length === 2) return `${clean[0]} or ${clean[1]}`;
+  return `${clean.slice(0, -1).join(", ")}, or ${clean[clean.length - 1]}`;
+}

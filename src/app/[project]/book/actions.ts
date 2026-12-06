@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth";
+import { isAllowedForProject } from "@/lib/domain";
 import { ruleCode } from "@/lib/errors";
 import { notifyWaitlistForBooking, sendBookingConfirmation } from "@/lib/notify";
 import { topUpSeriesForSession } from "@/lib/series";
@@ -141,6 +142,9 @@ export async function joinWaitlist(formData: FormData) {
 
   const project = await requireProject();
   if (!project.waitlist_enabled || project.status !== "open") redirect(back(ret, { error: project.status !== "open" ? "project_closed" : "unknown" }));
+  if (!isAllowedForProject(user.email, project.allowed_domains, user.isAdmin)) {
+    redirect(back(ret, { error: "domain_not_allowed" }));
+  }
   const supabase = await createClient();
   // The hardware type (and session) must be this project's.
   const { count: ownHardware } = await supabase.from("lab_groups").select("id", { count: "exact", head: true }).eq("id", parsed.data.hardwareId).eq("project_id", project.id);

@@ -7,6 +7,7 @@ import { ShareLabButton } from "@/components/ShareLabButton";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { accountDeletionBlockers } from "@/lib/account";
 import { requireUser } from "@/lib/auth";
+import { getTodayEmailQuota } from "@/lib/email/quota-server";
 import { env } from "@/lib/env";
 import { projectHref } from "@/lib/paths";
 import { listProjects, type ProjectListItem } from "@/lib/public";
@@ -79,12 +80,13 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const email = user.email.toLowerCase();
   const siteUrl = env.siteUrl();
 
-  const [projects, { data: staffRows }, { data: memberRows }, { data: bookingRows }, blockers] = await Promise.all([
+  const [projects, { data: staffRows }, { data: memberRows }, { data: bookingRows }, blockers, emailQuota] = await Promise.all([
     listProjects(),
     admin.from("project_staff").select("project_id").eq("email", email),
     admin.from("project_members").select("project_id").eq("user_id", user.id),
     admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active"),
     accountDeletionBlockers(user.email, user.isPlatformAdmin),
+    user.isPlatformAdmin ? getTodayEmailQuota() : Promise.resolve(null),
   ]);
 
   const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
@@ -201,6 +203,87 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           </div>
         )}
       </section>
+
+      {emailQuota && (
+        <section id="platform-health" className="card flex flex-col gap-4" aria-labelledby="platform-health-title">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 id="platform-health-title" className="text-xl font-semibold">Platform health &amp; email quota</h2>
+              <p className="muted text-sm">
+                Visible to platform admins only. Daily window resets at <b>{emailQuota.resetLabel}</b>.
+              </p>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                emailQuota.state === "exceeded"
+                  ? "bg-bad-bg text-bad"
+                  : emailQuota.state === "critical" || emailQuota.state === "warn"
+                    ? "bg-warn-bg text-warn"
+                    : "bg-good-bg text-good"
+              }`}
+            >
+              {emailQuota.limit
+                ? `${emailQuota.total} / ${emailQuota.limit} (${emailQuota.percent}%)`
+                : `${emailQuota.total} sent today`}
+            </span>
+          </div>
+
+          {emailQuota.limit && (
+            <div className="flex flex-col gap-1.5">
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-muted" role="progressbar" aria-valuenow={Math.min(emailQuota.percent ?? 0, 100)} aria-valuemin={0} aria-valuemax={100}>
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    emailQuota.state === "exceeded"
+                      ? "bg-bad"
+                      : emailQuota.state === "critical" || emailQuota.state === "warn"
+                        ? "bg-warn"
+                        : "bg-accent"
+                  }`}
+                  style={{ width: `${Math.min(emailQuota.percent ?? 0, 100)}%` }}
+                />
+              </div>
+              <p className="muted text-xs">
+                {emailQuota.remaining === 0
+                  ? "Daily quota reached — upgrade SMTP/Resend or pause optional emails until reset."
+                  : `${emailQuota.remaining} emails remaining today before alerts trigger at 80% / 95% / 100%.`}
+              </p>
+            </div>
+          )}
+
+          <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+            <div className="rounded-lg bg-surface-muted/60 p-3">
+              <dt className="muted text-xs">App notifications</dt>
+              <dd className="font-mono text-lg font-bold tabular-nums">{emailQuota.sent}</dd>
+            </div>
+            <div className="rounded-lg bg-surface-muted/60 p-3">
+              <dt className="muted text-xs">Sign-in codes</dt>
+              <dd className="font-mono text-lg font-bold tabular-nums">{emailQuota.auth}</dd>
+            </div>
+            <div className="rounded-lg bg-surface-muted/60 p-3">
+              <dt className="muted text-xs">Failed today</dt>
+              <dd className={`font-mono text-lg font-bold tabular-nums ${emailQuota.failed > 0 ? "text-bad" : ""}`}>
+                {emailQuota.failed}
+              </dd>
+            </div>
+            <div className="rounded-lg bg-surface-muted/60 p-3">
+              <dt className="muted text-xs">Daily limit</dt>
+              <dd className="font-mono text-lg font-bold tabular-nums">{emailQuota.limit ?? "Unset"}</dd>
+            </div>
+          </dl>
+
+          <div className="flex flex-wrap gap-2 border-t border-line pt-3 text-xs">
+            <span className="rounded-full bg-surface-muted px-2.5 py-1 font-medium">
+              Sign-up: {env.openSignup() ? "Open (any email)" : "Restricted to active lab domains"}
+            </span>
+            <span className={`rounded-full px-2.5 py-1 font-medium ${env.turnstileSiteKey() ? "bg-good-bg text-good" : "bg-warn-bg text-warn"}`}>
+              Turnstile: {env.turnstileSiteKey() ? "Active" : "Not configured"}
+            </span>
+            <span className={`rounded-full px-2.5 py-1 font-medium ${env.alertWebhookUrl() ? "bg-good-bg text-good" : "bg-surface-muted text-muted"}`}>
+              Webhook alerts: {env.alertWebhookUrl() ? "Configured" : "Not set"}
+            </span>
+          </div>
+        </section>
+      )}
 
       <section id="del-account" className="card flex flex-col gap-3 border-bad/40" aria-labelledby="del-account-title">
         <h2 id="del-account-title" className="text-lg font-semibold">Delete my account</h2>

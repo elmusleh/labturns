@@ -3,15 +3,20 @@ import nodemailer from "nodemailer";
 import { projectLabel, projectShortName } from "@/lib/brand";
 import { env } from "@/lib/env";
 import { getPublicSettings } from "@/lib/public";
+import { trackEmailUsage } from "./quota-server";
 import { withProject } from "./templates";
 
 export type Email = { to: string; subject: string; text: string; html: string; replyTo?: string };
+export type SendEmailOptions = { skipQuotaTracking?: boolean };
 
 /**
  * Sends one transactional email via Resend (RESEND_API_KEY) or SMTP (SMTP_HOST).
  * Never throws: a failed email must not break a booking. Returns false on failure.
  */
-export async function sendEmail(original: Email): Promise<boolean> {
+export async function sendEmail(original: Email, opts?: SendEmailOptions): Promise<boolean> {
+  const track = (kind: "app" | "failed", detail?: string) => {
+    if (!opts?.skipQuotaTracking) void trackEmailUsage(kind, detail);
+  };
   try {
     const s = await getPublicSettings();
     const email = s ? withProject(original, projectShortName(s), projectLabel(s), s.coordinator_email) : original;
@@ -30,9 +35,12 @@ export async function sendEmail(original: Email): Promise<boolean> {
         }),
       });
       if (!res.ok) {
-        console.error("email: resend failed", res.status, await res.text());
+        const body = await res.text();
+        console.error("email: resend failed", res.status, body);
+        track("failed", `Resend HTTP ${res.status}`);
         return false;
       }
+      track("app");
       return true;
     }
     if (process.env.SMTP_HOST) {
@@ -50,12 +58,14 @@ export async function sendEmail(original: Email): Promise<boolean> {
         text: email.text,
         html: email.html,
       });
+      track("app");
       return true;
     }
     console.warn(`email: no provider configured; would send "${email.subject}"`);
     return false;
   } catch (err) {
     console.error("email: send failed", err);
+    track("failed", err instanceof Error ? err.message.slice(0, 120) : "SMTP error");
     return false;
   }
 }
@@ -64,7 +74,7 @@ export async function sendEmail(original: Email): Promise<boolean> {
 export async function sendMany(emails: Email[], concurrency = 3): Promise<number> {
   let sent = 0;
   for (let i = 0; i < emails.length; i += concurrency) {
-    const results = await Promise.all(emails.slice(i, i + concurrency).map(sendEmail));
+    const results = await Promise.all(emails.slice(i, i + concurrency).map((e) => sendEmail(e)));
     sent += results.filter(Boolean).length;
   }
   return sent;

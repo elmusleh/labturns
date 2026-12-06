@@ -164,6 +164,19 @@ run("multiple projects (database)", () => {
     await service.from("projects").update({ allowed_domains: ["example.edu"] }).eq("id", B);
     try {
       expect((await u.client.rpc("book_turn", { p_turn_id: turnB, p_lab_id: null as unknown as string, p_kind: "solo" })).error?.message).toBe("domain_not_allowed");
+      const wlDenied = await u.client.from("waitlist").insert({ project_id: B, user_id: u.id, lab_group_id: groupB, session_id: sessionB });
+      expect(wlDenied.error).not.toBeNull();
+    } finally {
+      await service.from("projects").update({ allowed_domains: [] }).eq("id", B);
+    }
+    // Empty allowed_domains opens the lab to any signed-in email (booking + waitlist).
+    try {
+      const openBook = await u.client.rpc("book_turn", { p_turn_id: turnB, p_lab_id: null as unknown as string, p_kind: "solo" });
+      expect(openBook.error).toBeNull();
+      await u.client.rpc("cancel_booking", { p_booking_id: openBook.data! });
+      const wlOpen = await u.client.from("waitlist").insert({ project_id: B, user_id: u.id, lab_group_id: groupB, session_id: sessionB }).select("id").single();
+      expect(wlOpen.error).toBeNull();
+      if (wlOpen.data) await u.client.from("waitlist").delete().eq("id", wlOpen.data.id);
     } finally {
       await service.from("projects").update({ allowed_domains: ["stud.th-deg.de"] }).eq("id", B);
     }
@@ -205,6 +218,9 @@ run("multiple projects (database)", () => {
     const selfMade = await student.client.rpc("create_project", { p_slug: `test-s-${tag}`, p_course_name: "Self Lab" });
     expect(selfMade.error).toBeNull();
     created.push(selfMade.data!);
+    const { data: selfRow } = await service.from("projects").select("allowed_domains, delete_project_after").eq("id", selfMade.data!).single();
+    expect(selfRow?.allowed_domains).toEqual([]);
+    expect(selfRow?.delete_project_after).not.toBeNull();
 
     await service.from("platform_admins").insert({ email: owner.email });
     const copy = await owner.client.rpc("create_project", {

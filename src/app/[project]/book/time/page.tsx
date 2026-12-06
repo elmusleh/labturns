@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
+import { DomainMismatchBanner } from "@/components/DomainMismatchBanner";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
+import { isAllowedForProject } from "@/lib/domain";
 import { getPublicSchedule, getPublicSettings } from "@/lib/public";
 import { groupDays, sessionKindLabel, withoutBooking } from "@/lib/schedule";
 import { createClient } from "@/lib/supabase/server";
@@ -56,9 +58,11 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const ret = timeHref(base, t, letter, moving?.id);
   const anyFree = t.groups.some((g) => g.free > 0);
 
+  const project = await requireProject();
+  const domainAllowed = isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const supabase = await createClient();
   const [{ data: waiting }, settings] = await Promise.all([
-    supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).eq("project_id", (await requireProject()).id).or(`session_id.eq.${sessionId},session_id.is.null`),
+    supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).eq("project_id", project.id).or(`session_id.eq.${sessionId},session_id.is.null`),
     getPublicSettings(),
   ]);
   const waitingHw = new Set((waiting ?? []).map((w) => w.lab_group_id));
@@ -116,7 +120,9 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
         </p>
       )}
 
-      {t.ended ? (
+      {!domainAllowed ? (
+        <DomainMismatchBanner email={user.email} allowedDomains={project.allowed_domains} returnTo={ret} />
+      ) : t.ended ? (
         <p className="card">This time has ended. Pick a later time from the schedule.</p>
       ) : tooEarly ? (
         <p className="card">

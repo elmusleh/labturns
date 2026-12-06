@@ -61,6 +61,8 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   const pagedLabs = yourLabs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const typedCode = typeof sp.code === "string" ? sp.code.slice(0, 60) : "";
+  const demoSlug = env.demoLabSlug();
+  const demoLab = demoSlug ? projects.find((p) => p.project_slug === demoSlug && p.status === "open") : undefined;
 
   return (
     <div className="flex flex-col gap-10">
@@ -68,8 +70,8 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         <p className="eyebrow">Lab session booking</p>
         <h1 id="open-title" className="text-4xl font-extrabold tracking-tight sm:text-5xl">Open or create a lab</h1>
         <p className="muted max-w-2xl text-base sm:text-lg">
-          Enter a lab code like <code className="font-mono text-fg">mro-m-1-f26</code> to see the schedule and book a turn, or
-          start a new lab schedule for your course.
+          Enter a lab code like <code className="font-mono text-fg">{demoLab ? demoLab.project_slug : "robotics-lab"}</code> to see
+          the schedule and book a turn, or start a new lab schedule for your course, workshop, or makerspace.
         </p>
 
         <div className="card flex flex-col gap-4">
@@ -84,7 +86,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
                   maxLength={300}
                   defaultValue={typedCode}
                   className="field font-mono"
-                  placeholder="mro-m-1-f26"
+                  placeholder={demoLab ? demoLab.project_slug : "robotics-lab"}
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -98,13 +100,20 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
             <p className="muted text-xs">
               {user
-                ? "Running a course or shared hardware lab? Start your own schedule."
-                : "Want to run a lab schedule? Sign in with your email — no separate signup needed."}
+                ? "Running a course, workshop, or shared hardware lab? Start your own schedule."
+                : "Want to run a lab schedule or try it out? Sign in with any email — no separate signup needed."}
             </p>
-            <Link href={user ? "/new" : "/login?next=%2Fnew"} className="btn-secondary btn-sm shrink-0">
-              <Icon name="plus" />
-              Create a lab
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              {demoLab && (
+                <Link href={projectHref(demoLab.project_slug)} className="btn-secondary btn-sm shrink-0">
+                  Try live demo
+                </Link>
+              )}
+              <Link href={user ? "/new" : "/login?next=%2Fnew"} className="btn-secondary btn-sm shrink-0">
+                <Icon name="plus" />
+                Create a lab
+              </Link>
+            </div>
           </div>
         </div>
 

@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { env } from "@/lib/env";
 import { isAllowedEmail, isValidEmail, normaliseEmail } from "@/lib/domain";
+import { trackEmailUsage } from "@/lib/email/quota-server";
 import { CODE_LIFETIME_MINUTES, cooldownLeft, safeNext } from "@/lib/login";
 import { hashKey } from "@/lib/tokens";
 
@@ -56,7 +57,10 @@ async function sendSignInEmail(email: string, captchaToken: string | undefined):
     email,
     options: { shouldCreateUser: true, emailRedirectTo: `${env.siteUrl()}/auth/confirm`, captchaToken },
   });
-  if (!error) return null;
+  if (!error) {
+    void trackEmailUsage("auth");
+    return null;
+  }
 
   for (const c of previous) {
     jar.set(c.name, c.value, { path: "/", sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 3600 });
@@ -65,7 +69,11 @@ async function sendSignInEmail(email: string, captchaToken: string | undefined):
   // A wrong secret in Supabase is a setup problem, not the student's fault.
   if (/invalid-input-secret|missing-input-secret/i.test(error.message)) return "captcha_setup";
   if (/captcha/i.test(error.message)) return "captcha_required";
-  if (error.status === 429) return "email_limit";
+  if (error.status === 429) {
+    void trackEmailUsage("failed", "Supabase Auth OTP rate limit (429)");
+    return "email_limit";
+  }
+  void trackEmailUsage("failed", `Supabase Auth OTP error (${error.status ?? "unknown"})`);
   return "unknown";
 }
 
@@ -81,24 +89,28 @@ async function rememberSent(email: string) {
   jar.set(SENT_COOKIE, String(Date.now()), loginCookie);
 }
 
-/** Step 1: the student enters their university email. */
+/** Step 1: the user enters their email address. */
 export async function requestCode(formData: FormData) {
   const email = normaliseEmail(String(formData.get("email") ?? ""));
-  if (!isValidEmail(email)) redirect("/login?error=invalid_email");
-
-  // Any active project's domains, or someone listed as staff / platform admin (same rule as the database trigger).
-  const admin = createAdminClient();
-  const [{ data: projects }, { data: platformAdmins }, { data: staff }] = await Promise.all([
-    admin.from("projects").select("allowed_domains").neq("status", "archived"),
-    admin.from("platform_admins").select("email").eq("email", email),
-    admin.from("project_staff").select("email").eq("email", email),
-  ]);
-  const domains = [...new Set((projects ?? []).flatMap((p) => p.allowed_domains))];
-  const listed = [...(platformAdmins ?? []), ...(staff ?? [])].map((a) => a.email);
-  if (!isAllowedEmail(email, domains, listed)) {
-    redirect("/login?error=domain_not_allowed");
-  }
   const next = safeNext(formData.get("next"));
+  const backWithError = (err: string) =>
+    next !== "/" ? `/login?next=${encodeURIComponent(next)}&error=${err}` : `/login?error=${err}`;
+  if (!isValidEmail(email)) redirect(backWithError("invalid_email"));
+
+  // Institutional self-hosted mode (OPEN_SIGNUP=false): gate sign-in globally by active labs' domains.
+  if (!env.openSignup()) {
+    const admin = createAdminClient();
+    const [{ data: projects }, { data: platformAdmins }, { data: staff }] = await Promise.all([
+      admin.from("projects").select("allowed_domains").neq("status", "archived"),
+      admin.from("platform_admins").select("email").eq("email", email),
+      admin.from("project_staff").select("email").eq("email", email),
+    ]);
+    const domains = [...new Set((projects ?? []).flatMap((p) => p.allowed_domains))];
+    const listed = [...(platformAdmins ?? []), ...(staff ?? [])].map((a) => a.email);
+    if (!isAllowedEmail(email, domains, listed)) {
+      redirect(backWithError("domain_not_allowed"));
+    }
+  }
   if (next !== "/") (await cookies()).set(NEXT_COOKIE, next, loginCookie);
 
   // Same address again within the cooldown: an email is already on its way.
@@ -107,11 +119,11 @@ export async function requestCode(formData: FormData) {
   const captchaToken = captchaFrom(formData);
   if (env.turnstileSiteKey() && !captchaToken) {
     console.warn("login: request without human-check token");
-    redirect("/login?error=captcha_required");
+    redirect(backWithError("captcha_required"));
   }
 
   const failure = await sendSignInEmail(email, captchaToken);
-  if (failure) redirect(`/login?error=${failure}`);
+  if (failure) redirect(backWithError(failure));
 
   await rememberSent(email);
   redirect("/login?step=code");

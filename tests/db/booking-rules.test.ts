@@ -78,9 +78,15 @@ run("booking rules (database)", () => {
     await service.from("platform_admins").delete().like("email", `%-${tag}@stud.th-deg.de`);
   });
 
-  it("rejects sign-up from a non-university domain", async () => {
-    const { error } = await service.auth.admin.createUser({ email: `x-${tag}@gmail.com`, password, email_confirm: true });
-    expect(error).not.toBeNull();
+  it("allows sign-up from any valid email, while restricted labs still block non-matching domains", async () => {
+    const email = `x-${tag}@gmail.com`;
+    const { data, error } = await service.auth.admin.createUser({ email, password, email_confirm: true });
+    expect(error).toBeNull();
+    const client = createClient<Database>(keys!.url, keys!.publishable, { auth: { persistSession: false } });
+    await client.auth.signInWithPassword({ email, password });
+    users.push({ id: data.user!.id, email, client });
+    const booked = await client.rpc("book_turn", { p_turn_id: turnsKitA[0], p_lab_id: labs.L1, p_kind: "solo" });
+    expect(booked.error?.message).toBe("domain_not_allowed");
   });
 
   it("books a team, lets a solo join, and blocks overbooking", async () => {

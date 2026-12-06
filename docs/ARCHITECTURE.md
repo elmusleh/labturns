@@ -28,7 +28,7 @@ LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scope
 
 ### Background jobs (`src/app/api/cron/daily/route.ts`)
 - Triggered daily by Vercel Cron (`0 15 * * *` in `vercel.json`), authenticated with `Authorization: Bearer $CRON_SECRET`.
-- Tops up active recurring session series (`topUpProjectSeries`), sends day-before reminders (`reminded_at` idempotency), per-lab capacity warnings (at most once every 3 days), and Turnstile health alerts to platform admins.
+- Tops up active recurring session series (`topUpProjectSeries`), refreshes the optional `/demo` sandbox (`refreshDemoLab`), sends day-before reminders (`reminded_at` idempotency), per-lab capacity warnings (at most once every 3 days), and Turnstile health alerts (via webhook + email) to platform admins.
 
 ---
 
@@ -43,10 +43,11 @@ Migrations live in `supabase/migrations/`. Key tables:
 - **`waitlist`** — students waiting for a freed seat on a hardware type (specific session or any upcoming session), with 10-minute anti-spam cooldown (`notified_at`).
 - **`project_staff` & `platform_admins`** — per-lab admins and platform-wide admins. `keep_one_staff()` and `keep_one_admin()` (`SECURITY DEFINER` triggers) ensure at least one admin always remains while allowing self-removal when another admin exists.
 - **`project_members`** — tracks which labs a user has opened/joined for the `/` directory and `/account`.
+- **`email_usage`** — service-role-only daily UTC email counters (`sent_count`, `auth_count`, `failed_count`, `alerted_level`), updated atomically by `record_email_usage()` to drive `/account` platform health and 80% / 95% / 100% quota alerts.
 
 ### Invariants
-- **All booking mutations run through SQL RPCs** (`book_turn`, `move_booking`, `update_booking`, `cancel_booking`, `claim_seat`) with row-level locks + advisory locks to prevent race-condition overbooking.
-- **Data retention** runs in Postgres via `pg_cron` (`purge_personal_data`), clearing personal data after `delete_after` and removing expired labs after `delete_project_after`.
+- **All booking mutations run through SQL RPCs** (`book_turn`, `move_booking`, `update_booking`, `cancel_booking`, `claim_seat`) with row-level locks + advisory locks to prevent race-condition overbooking. Per-lab `allowed_domains` (`{}` = any email; non-empty = restricted) is enforced in `_require_bookable()` and `waitlist_own_insert` (`can_participate_in_project()`).
+- **Data retention** runs in Postgres via `pg_cron` (`purge_personal_data`), clearing personal data after `delete_after`, removing expired labs after `delete_project_after`, reclaiming untouched empty drafts after 30 days, and pruning `email_usage` older than 90 days.
 
 ---
 
@@ -67,8 +68,9 @@ All app emails go through `src/lib/email/send.ts` (SMTP via Nodemailer or Resend
   8. Admin manual reservation (`bookingConfirmation` when admin enters a student email)
   9. Staff added welcome email (`staffAdded`)
   10. Capacity warning (`capacityWarning`, daily cron)
-  11. Turnstile health alert (`setupAlert`, daily cron)
-  12. Student self-booking confirmation (`bookingConfirmation`, opt-in via `SEND_BOOKING_CONFIRMATIONS=true`)
+  11. Turnstile health alert (`setupAlert`, daily cron + optional `ALERT_WEBHOOK_URL`)
+  12. Daily email quota alert (`quotaAlert` + `ALERT_WEBHOOK_URL` at 80% / 95% / 100% or provider failure, via `src/lib/email/quota-server.ts`)
+  13. Student self-booking confirmation (`bookingConfirmation`, opt-in via `SEND_BOOKING_CONFIRMATIONS=true`)
 
 ---
 

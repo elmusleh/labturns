@@ -32,7 +32,8 @@ export default async function TermsPage() {
 
       <h2 className="text-xl font-semibold">Use of the platform</h2>
       <ul className="list-disc space-y-1 pl-5">
-        <li>Access to each lab is limited to participants signing in with an email domain allowed for that lab.</li>
+        <li>Anyone with a valid email address can sign in to browse, test, or create a lab. Each lab administrator decides whether their lab is open to any email address or restricted to specific organisation domains.</li>
+        <li>Each lab administrator is responsible for their own lab&apos;s schedule, rules, and participant communication. Institutions that require a formal data processing agreement (AVV / DPA) should self-host the open-source application.</li>
         <li>Booking is completely voluntary and provides organisational priority only. Walk-in access remains possible, and on-site instructions from lab or teaching staff always take precedence.</li>
         <li>Book only seats you intend to use, and cancel or free them if your plans change. Book for teammates only with their agreement.</li>
         <li>Do not attempt to bypass booking limits, sign in as someone else, or disrupt the platform. Lab administrators may cancel bookings that break these rules.</li>

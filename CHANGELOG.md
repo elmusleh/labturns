@@ -8,6 +8,12 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-06]
 
 ### Added
+- **Broad public use, optional per-lab domains, rolling `/demo` sandbox & email quota monitoring** (`20261206000400_open_platform_and_quota.sql`, `src/lib/quota.ts`, `src/lib/email/quota-server.ts`, `src/lib/demo.ts`, `src/components/DomainMismatchBanner.tsx`, `scripts/seed-demo.mjs`):
+  - Opened platform sign-in to any valid email address by default (`OPEN_SIGNUP=true`; set `OPEN_SIGNUP=false` for locked-down campus self-hosting), while keeping per-lab `allowed_domains` enforced in Postgres (`_require_bookable`, `waitlist_own_insert`, `claim_seat`) — and allowing empty `allowed_domains` (`{}`) for open labs, workshops, and hobbyists.
+  - Added context-aware domain hints on `/login` when coming from a restricted lab, plus a friendly **DomainMismatchBanner** with one-click **Switch account** (`/auth/signout` supporting `next`) on schedule, booking, and seat-claim pages.
+  - Defaulted new labs created from scratch to open email access (`allowed_domains = {}`) with automatic 6-month data / 9-month lab deletion dates, and automatic 30-day cleanup of untouched empty drafts in `purge_personal_data`.
+  - Added daily email quota tracking (`public.email_usage` + atomic `record_email_usage` RPC) across app notifications, sign-in OTPs, and failures, with deduplicated 80% / 95% / 100% alerts via out-of-band webhook (`ALERT_WEBHOOK_URL` + optional `ALERT_WEBHOOK_TOKEN` for Discord, Slack, `ntfy.sh`, or JSON) and platform-admin email, a live **Platform health & email quota** card on `/account`, and an Emergency Operations Runbook in `docs/SELF_HOSTING.md`.
+  - Added `npm run demo:seed` (`scripts/seed-demo.mjs`), nightly demo refresh in `/api/cron/daily`, and a **Try live demo** button on `/` when the public `/demo` sandbox is live.
 - **Custom per-lab session types & refined Add Session modal** (`20261206000300_custom_session_types.sql`):
   - Replaced hardcoded `Official / Optional` session kinds with customizable per-lab `projects.session_types` (reusable dropdown with `No label`, inline `+ Add new type…` auto-saved on submit, and non-destructive chip management on **Admin → Sessions** so removing a type only hides it from future dropdowns without touching existing sessions).
   - Simplified the Repeat selector into a unified 5-option dropdown (`Does not repeat`, `Daily`, `Weekly`, `Monthly`, `Yearly`) that immediately expands step-by-step controls (no separate "Customize" button or date-stamped preset labels).

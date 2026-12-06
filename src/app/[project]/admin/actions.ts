@@ -62,7 +62,7 @@ export async function saveSettings(f: FormData) {
       status: z.enum(["draft", "open", "closed", "archived"]),
       description: z.string().max(500).default(""),
       institution_name: z.string().max(160).default(""),
-      allowed_domains: z.string().min(3),
+      allowed_domains: z.string().max(1000).default(""),
       seats_per_turn: z.coerce.number().int().min(1).max(20),
       turn_minutes: z.coerce.number().int().min(15).max(240),
       last_regular_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")),

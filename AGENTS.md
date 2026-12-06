@@ -11,7 +11,7 @@ Read the relevant doc before making changes:
 - [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md) — non-technical walkthrough of bench groups, team/solo seats, QR links, walk-in hybrid, and privacy lifecycle.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — routes, Postgres schema & RLS/RPC invariants, email triggers, and UI/design conventions.
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — local setup, testing (unit, DB, Playwright), and SQL migration workflow.
-- [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — production deployment on Supabase + Vercel + SMTP/Resend + Turnstile.
+- [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — production deployment on Supabase + Vercel + SMTP/Resend + Turnstile, plus the **Emergency Operations Runbook** (email quota limits, `OPEN_SIGNUP`, SMTP hot-swap, `/demo` pause).
 - [`docs/SEMESTER_SETUP.md`](docs/SEMESTER_SETUP.md) — coordinator checklist for rolling over to a new semester or creating a new lab.
 - [`CHANGELOG.md`](CHANGELOG.md) — Keep a Changelog history using automatic date-based releases (`## [YYYY-MM-DD]`, no `[Unreleased]` section). When making notable changes, automatically add entries directly under today's `## [YYYY-MM-DD]` heading (create it at the top if not present, and group under a single `### Added` / `### Changed` / `### Fixed` / `### Security` per date).
 - `.ai-sync/HANDOFF.md` & `SUGGESTIONS.md` — optional gitignored local developer notes (read/update if present; never commit).
