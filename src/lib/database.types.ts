@@ -309,14 +309,14 @@ isOneToOne: false
                   ]
                 },"waitlist": {
                   Row: {
-                    "created_at": string,"id": string,"lab_group_id": string | null,"lab_id": string | null,"notified_at": string | null,"project_id": string,"session_id": string | null,"user_id": string
+                    "created_at": string,"id": string,"lab_group_id": string | null,"lab_id": string | null,"min_seats": number,"notified_at": string | null,"project_id": string,"session_id": string | null,"slot_starts_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"lab_group_id"?: string | null,"lab_id"?: string | null,"notified_at"?: string | null,"project_id": string,"session_id"?: string | null,"user_id"?: string
+                    "created_at"?: string,"id"?: string,"lab_group_id"?: string | null,"lab_id"?: string | null,"min_seats"?: number,"notified_at"?: string | null,"project_id": string,"session_id"?: string | null,"slot_starts_at"?: string | null,"user_id"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"lab_group_id"?: string | null,"lab_id"?: string | null,"notified_at"?: string | null,"project_id"?: string,"session_id"?: string | null,"user_id"?: string
+                    "created_at"?: string,"id"?: string,"lab_group_id"?: string | null,"lab_id"?: string | null,"min_seats"?: number,"notified_at"?: string | null,"project_id"?: string,"session_id"?: string | null,"slot_starts_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {

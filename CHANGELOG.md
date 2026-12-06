@@ -8,6 +8,10 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-06]
 
 ### Added
+- **Precision "Notify me" waitlist alerts** (`20261206000800_waitlist_precision.sql`, `src/lib/waitlist.ts`, `src/components/NotifyMeButton.tsx`, `src/lib/notify.ts`, `tests/unit/waitlist.test.ts`):
+  - Added exact **time-slot targeting** (`slot_starts_at`) and **minimum seats needed** (`min_seats`) to `waitlist`, with inline **Notify me** buttons on individual full time slots (`ScheduleDayView`) and an instant **"Already free — Book now →"** guard inside the modal.
+  - Hid the top-bar **Notify me** button completely until at least one slot is full, and replaced the vague "Any upcoming session" option with **"New sessions or extra hardware added"** (now triggered automatically when staff add a session, restore a broken unit, or increase unit counts).
+  - Fixed waitlist reliability: real availability check before sending, self-exclusion (cancelling your own seat no longer emails yourself), direct `/book/time?s=…&at=…` links with exact time and seat count in emails, cooldown stamped only on successful sends, and automatic waitlist cleanup after booking.
 - **Schedule Filter modal & active filter chips** (`src/lib/schedule-filter.ts`, `src/components/ScheduleFilterButton.tsx`, `src/app/[project]/page.tsx`, `tests/unit/schedule-filter.test.ts`):
   - Added a **Filter** button next to **Notify me** and **View** on `/[project]` (consolidating the old standalone "Only free spots" toggle) with URL-persisted, shareable filters for **Hardware / activity** (accurately preserving open empty benches available for that hardware), **Only free spots**, **Minimum free seats on one bench**, **Day of week**, **Session type**, **Time of day** (Morning / Afternoon), **Room**, and **My bookings only** — automatically hiding facets that don't apply to a lab and showing a live matching-day count inside the modal.
   - Added a removable **ActiveFilterBar** above the schedule and automatic `hw` / `seats` preselection in `BookForm` when booking from a filtered schedule.

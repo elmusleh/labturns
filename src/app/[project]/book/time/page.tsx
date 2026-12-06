@@ -148,8 +148,9 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
         <section className="card flex flex-col gap-3" aria-labelledby="wait">
           <h2 id="wait" className="text-xl font-semibold">This time is full</h2>
           <form action={joinWaitlist} className="flex flex-col gap-3">
-            <p>Get notified by email if a place frees up on this day. The first to book gets it.</p>
+            <p>Get notified by email with a direct booking link if spots open up at <b>{formatRange(t.at, t.end)}</b>. First to book gets it.</p>
             <input type="hidden" name="sessionId" value={sessionId} />
+            <input type="hidden" name="slotAt" value={new Date(t.at).toISOString()} />
             <input type="hidden" name="return" value={ret} />
             <fieldset>
               <legend className="label">Hardware</legend>
@@ -163,6 +164,14 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
                 ))}
               </div>
             </fieldset>
+            <div className="max-w-xs">
+              <label className="label" htmlFor="wait-seats">Seats needed</label>
+              <select id="wait-seats" name="minSeats" defaultValue={1} className="field">
+                {Array.from({ length: Math.max(1, settings?.seats_per_turn ?? 5) }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>{n === 1 ? "1 — just me" : `${n} seats together`}</option>
+                ))}
+              </select>
+            </div>
             <SubmitButton className="btn-secondary" pendingLabel="Saving…">Notify me when a spot opens</SubmitButton>
           </form>
         </section>

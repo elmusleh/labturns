@@ -15,7 +15,14 @@ import { env } from "@/lib/env";
 import { isValidProjectSlug, projectHref } from "@/lib/paths";
 import { requireProject } from "@/lib/project";
 import type { Project } from "@/lib/public";
-import { notifyBookingMovedByStaff, notifySessionRoomChanged, notifyStaffCancellation, notifyWaitlistForBooking } from "@/lib/notify";
+import {
+  notifyBookingMovedByStaff,
+  notifySessionRoomChanged,
+  notifyStaffCancellation,
+  notifyWaitlistForBooking,
+  notifyWaitlistForNewSession,
+  notifyWaitlistForRestoredHardware,
+} from "@/lib/notify";
 import { normaliseSessionTypes, sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { validateRetentionDates, validateSessionAgainstRetention } from "@/lib/retention";
 import { berlinInstant, materializeSeries, topUpProjectSeries, topUpSeriesForSession } from "@/lib/series";
@@ -343,6 +350,9 @@ export async function setUnitCount(f: FormData) {
     for (const k of free.slice(0, surplus)) await supabase.rpc("set_kit_available", { p_kit_id: k.id, p_available: false });
   }
   invalidateScheduleCache(project.id);
+  if (target > inService.length) {
+    await notifyWaitlistForRestoredHardware(project.id, group.data!);
+  }
   go(`${base}/admin/hardware`, "ok", "saved");
 }
 
@@ -353,10 +363,17 @@ export async function setKitAvailable(f: FormData) {
   const available = f.get("available") === "yes";
   if (!(await inProject("kits", id.data!, project.id))) go(`${base}/admin/hardware`, "error", "unknown");
   const supabase = await createClient();
+  const { data: kitRow } = available
+    ? await supabase.from("kits").select("lab_group_id").eq("id", id.data!).maybeSingle()
+    : { data: null };
   const { data, error } = await supabase.rpc("set_kit_available", { p_kit_id: id.data!, p_available: available });
   if (error) go(`${base}/admin/hardware`, "error", ruleCode(error));
   invalidateScheduleCache(project.id);
-  if (!available && data?.length) await notifyStaffCancellation(data.map((r) => r.booking_id), "kit_unavailable");
+  if (!available && data?.length) {
+    await notifyStaffCancellation(data.map((r) => r.booking_id), "kit_unavailable");
+  } else if (available && kitRow?.lab_group_id) {
+    await notifyWaitlistForRestoredHardware(project.id, kitRow.lab_group_id);
+  }
   go(`${base}/admin/hardware`, "ok", "saved");
 }
 
@@ -529,22 +546,27 @@ export async function addSession(f: FormData) {
     go(`${base}/admin/sessions`, "ok", "series_created");
   }
 
-  const { error } = await supabase.from("sessions").insert({
-    project_id: project.id,
-    title,
-    starts_at: starts,
-    ends_at: ends,
-    kind,
-    room,
-    contact,
-    note,
-    turn_minutes: turnMinutes,
-    max_people: maxPeople,
-    gap_minutes: d.gap_minutes,
-  });
+  const { data: createdSess, error } = await supabase
+    .from("sessions")
+    .insert({
+      project_id: project.id,
+      title,
+      starts_at: starts,
+      ends_at: ends,
+      kind,
+      room,
+      contact,
+      note,
+      turn_minutes: turnMinutes,
+      max_people: maxPeople,
+      gap_minutes: d.gap_minutes,
+    })
+    .select("id")
+    .single();
   if (!error) {
     await rememberSessionType(project, kind);
     invalidateScheduleCache(project.id, { includeDirectory: true });
+    if (createdSess?.id) await notifyWaitlistForNewSession(project.id, createdSess.id);
   }
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
 }

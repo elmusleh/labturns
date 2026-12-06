@@ -11,7 +11,7 @@ import { env } from "@/lib/env";
 import { deletionCountdown, formatRetentionDate } from "@/lib/legal";
 import { projectHref } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
-import { berlinDay, formatDay, formatRange, formatShortDay, relativeTurn } from "@/lib/time";
+import { berlinDay, formatDay, formatRange, formatShortDay, formatTime, relativeTurn } from "@/lib/time";
 import { leaveWaitlist } from "../book/actions";
 import { getMyAllBookings, manageHref, type MyBooking } from "../book/data";
 import { deleteMyAccount } from "./actions";
@@ -59,7 +59,11 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
   const nowIso = new Date(nowMs).toISOString();
   const [{ upcoming, past }, { data: waitlist }, { data: staffCancelled }, blockers] = await Promise.all([
     getMyAllBookings(nowMs),
-    supabase.from("waitlist").select("id, lab_group:lab_groups(name), session:sessions(starts_at)").eq("user_id", user.id).eq("project_id", project.id),
+    supabase
+      .from("waitlist")
+      .select("id, session_id, slot_starts_at, min_seats, lab_group:lab_groups(name), session:sessions(starts_at)")
+      .eq("user_id", user.id)
+      .eq("project_id", project.id),
     supabase
       .from("bookings").select("id, turns!inner(ends_at)")
       .eq("user_id", user.id).eq("project_id", project.id).eq("status", "cancelled").in("cancel_reason", ["admin", "kit_unavailable", "session_cancelled"])
@@ -117,16 +121,40 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
       {(waitlist ?? []).length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="waiting">
           <h2 id="waiting" className="text-xl font-semibold">Waitlist</h2>
-          <p className="muted text-sm">You get an email when a seat frees up on that day. The first to book gets it.</p>
+          <p className="muted text-sm">You&apos;ll get an email with a direct booking link as soon as a matching spot opens. First to book gets it.</p>
           <ul className="flex flex-col gap-2">
             {(waitlist ?? []).map((w) => {
               const hw = (w.lab_group as unknown as { name: string } | null)?.name.split(" · ")[0];
               const session = w.session as unknown as { starts_at: string } | null;
+              const minSeats = Math.max(1, w.min_seats ?? 1);
+              const targetHref =
+                w.session_id && w.slot_starts_at
+                  ? `${base}/book/time?s=${encodeURIComponent(w.session_id)}&at=${encodeURIComponent(w.slot_starts_at)}`
+                  : session
+                    ? `${base}#day-${berlinDay(session.starts_at)}`
+                    : null;
               return (
                 <li key={w.id} className="card flex flex-wrap items-center justify-between gap-3">
-                  <span>
-                    <b>{hw ?? "Hardware"}</b> · {session ? formatShortDay(session.starts_at) : "Any upcoming session"}{" "}
-                    {session && <Link className="link text-sm" href={`${base}#day-${berlinDay(session.starts_at)}`}>see the day</Link>}
+                  <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+                    <b>{hw ?? "Hardware"}</b>
+                    <span>
+                      ·{" "}
+                      {w.slot_starts_at
+                        ? `${formatShortDay(w.slot_starts_at)}, ${formatTime(w.slot_starts_at)}`
+                        : session
+                          ? `${formatShortDay(session.starts_at)} (any time)`
+                          : "New sessions or freed spots"}
+                    </span>
+                    {minSeats > 1 && (
+                      <span className="rounded bg-surface-muted px-1.5 py-0.5 text-xs font-semibold">
+                        {minSeats}+ seats
+                      </span>
+                    )}
+                    {targetHref && (
+                      <Link className="link text-xs" href={targetHref}>
+                        {w.slot_starts_at ? "view slot" : "see the day"}
+                      </Link>
+                    )}
                   </span>
                   <form action={leaveWaitlist}>
                     <input type="hidden" name="waitlistId" value={w.id} />

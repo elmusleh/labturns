@@ -16,6 +16,8 @@ type Props = {
   mine?: Map<string, string>;
   /** Optional "Notify me" action shown in the day header when all places on this day are full. */
   notifyAction?: ReactNode;
+  /** Optional "Notify me" action shown inline on an individual full time slot row. */
+  slotNotifyAction?: (t: TimeSlot) => ReactNode;
   /** If set, slots starting after this timestamp (ms) aren't open for booking yet. */
   bookingWindowUntilMs?: number;
   /** Booking window length in days (used to compute when a future slot opens). */
@@ -28,7 +30,7 @@ type Props = {
  * One session day as a list of times. Each time shows its groups A, B, C… (one per unit
  * in service). A group shows its hardware once someone has booked it.
  */
-export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyAction, bookingWindowUntilMs, bookingWindowDays, sessionTypes }: Props) {
+export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyAction, slotNotifyAction, bookingWindowUntilMs, bookingWindowDays, sessionTypes }: Props) {
   const kindLabel = sessionKindLabel(d.kind);
   return (
     <section id={`day-${d.day}`} className={`flex scroll-mt-36 flex-col gap-3 lg:scroll-mt-20 ${d.past ? "opacity-60" : ""}`} aria-labelledby={`h-${d.day}`}>
@@ -66,6 +68,8 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
             </span>
           ) : canBook ? (
             <Link className="btn btn-sm shrink-0" href={bookHref!(t)}>{bookLabel}</Link>
+          ) : !t.ended && !tooEarly && t.free === 0 && slotNotifyAction ? (
+            slotNotifyAction(t)
           ) : null;
           const statusTitle = myGroup
             ? `Your group: ${myGroup.letter}`

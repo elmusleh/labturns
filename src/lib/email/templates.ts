@@ -57,11 +57,29 @@ export function reminder(to: string, t: TurnInfo, manageUrl: string): Email {
   return { to, subject: `Tomorrow: ${t.lab}, ${t.time}`, html, text };
 }
 
-export function waitlistOffer(to: string, lab: string, day: string, bookUrl: string): Email {
-  const { html, text } = wrap("A seat just freed up", [
-    `A seat for ${lab} on ${day} is free again. Everyone on the waitlist got this email; the first to book gets it.`,
-  ], { label: "Book now", url: bookUrl });
-  return { to, subject: `Seat free: ${lab}, ${day}`, html, text };
+export function waitlistOffer(
+  to: string,
+  lab: string,
+  day: string,
+  bookUrl: string,
+  opts?: { time?: string; freeSeats?: number; reason?: "freed" | "new_session" | "kit_restored" },
+): Email {
+  const when = opts?.time ? `${day}, ${opts.time}` : day;
+  const seats = opts?.freeSeats;
+  const seatText = seats && seats > 1 ? `${seats} seats are` : "A seat is";
+  const isNew = opts?.reason === "new_session";
+  const isRestored = opts?.reason === "kit_restored";
+
+  const heading = isNew ? "A new session just opened" : isRestored ? "More hardware is now available" : "A spot just opened";
+  const body = isNew
+    ? `A new session with ${lab} was just added on ${when} (${seatText} free). First to book gets it.`
+    : isRestored
+      ? `Extra ${lab} capacity is now available on ${when} (${seatText} free). First to book gets it.`
+      : `${seatText} free again on ${lab} for ${when}. Everyone matching this alert got this email; the first to book gets it.`;
+  const subject = isNew ? `New session: ${lab}, ${when}` : `Spot open: ${lab}, ${when}`;
+
+  const { html, text } = wrap(heading, [body], { label: "Book now", url: bookUrl });
+  return { to, subject, html, text };
 }
 
 export type StaffCancelReason = "kit_unavailable" | "session_cancelled" | "session_deleted" | "admin_cancelled";

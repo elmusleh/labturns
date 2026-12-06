@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { invalidateScheduleCache } from "@/lib/cache";
 import { isAllowedForProject } from "@/lib/domain";
 import { ruleCode } from "@/lib/errors";
-import { notifyWaitlistForBooking, sendBookingConfirmation } from "@/lib/notify";
+import { clearMatchingWaitlist, notifyWaitlistForBooking, sendBookingConfirmation } from "@/lib/notify";
 import { topUpSeriesForSession } from "@/lib/series";
 import { projectPath, rememberProject, requireProject } from "@/lib/project";
 
@@ -64,6 +64,7 @@ export async function bookGroup(formData: FormData) {
   if (error) redirect(back(ret, { error: ruleCode(error) }));
   const project = await requireProject();
   await rememberProject(project.id, user.id);
+  await clearMatchingWaitlist(user.id, project.id, d.hardwareId, d.sessionId, d.at);
   const added = await topUpSeriesForSession(d.sessionId);
   invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
   await sendBookingConfirmation(bookingId);
@@ -73,7 +74,7 @@ export async function bookGroup(formData: FormData) {
 
 /** Move a booking to another time, group or hardware in one step (the old one is kept if the move fails). */
 export async function moveBooking(formData: FormData) {
-  await requireUser();
+  const user = await requireUser();
   const parsed = bookingFields.extend({ moveId: uuid }).safeParse(Object.fromEntries(formData));
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
@@ -92,14 +93,15 @@ export async function moveBooking(formData: FormData) {
   const project = await requireProject();
   const added = await topUpSeriesForSession(d.sessionId);
   invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
-  await notifyWaitlistForBooking(d.moveId);
+  await clearMatchingWaitlist(user.id, project.id, d.hardwareId, d.sessionId, d.at);
+  await notifyWaitlistForBooking(d.moveId, user.id);
   const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
   redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=moved` : "/me?ok=moved"));
 }
 
 /** Change how many people a booking is for (1 = just me). */
 export async function updateBooking(formData: FormData) {
-  await requireUser();
+  const user = await requireUser();
   const parsed = z.object({ bookingId: uuid, seats: z.coerce.number().int().min(1).max(20) }).safeParse(Object.fromEntries(formData));
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
@@ -118,7 +120,7 @@ export async function updateBooking(formData: FormData) {
   const project = await requireProject();
   let added = 0;
   if (before && parsed.data.seats < before.seats) {
-    await notifyWaitlistForBooking(parsed.data.bookingId);
+    await notifyWaitlistForBooking(parsed.data.bookingId, user.id);
   } else if (before && parsed.data.seats > before.seats) {
     const sid = (before.turn as unknown as { session_id: string } | null)?.session_id;
     if (sid) added = await topUpSeriesForSession(sid);
@@ -128,7 +130,7 @@ export async function updateBooking(formData: FormData) {
 }
 
 export async function cancelBooking(formData: FormData) {
-  await requireUser();
+  const user = await requireUser();
   const id = uuid.safeParse(formData.get("bookingId"));
   const ret = await safeReturn(formData.get("return"));
   if (!id.success) redirect(back(ret, { error: "unknown" }));
@@ -136,15 +138,26 @@ export async function cancelBooking(formData: FormData) {
   const { error } = await supabase.rpc("cancel_booking", { p_booking_id: id.data });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
   invalidateScheduleCache((await requireProject()).id);
-  await notifyWaitlistForBooking(id.data);
+  await notifyWaitlistForBooking(id.data, user.id);
   redirect(back(ret, { ok: "cancelled" }));
 }
 
-/** Waitlist ("Notify me") for a hardware type on one session or any upcoming session ("any"). */
+/**
+ * Waitlist ("Notify me") for a hardware type on:
+ * - a specific time slot (`sessionId` + `slotAt`),
+ * - any time in a specific session (`sessionId`, empty `slotAt`), or
+ * - any newly opened/freed upcoming session (`sessionId = "any"`).
+ * Optionally requires at least `minSeats` seats free on one bench.
+ */
 export async function joinWaitlist(formData: FormData) {
   const user = await requireUser();
   const parsed = z
-    .object({ hardwareId: uuid, sessionId: z.union([uuid, z.literal("any")]) })
+    .object({
+      hardwareId: uuid,
+      sessionId: z.union([uuid, z.literal("any")]),
+      slotAt: z.string().optional().default(""),
+      minSeats: z.coerce.number().int().min(1).max(20).optional().default(1),
+    })
     .safeParse(Object.fromEntries(formData));
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
@@ -161,16 +174,34 @@ export async function joinWaitlist(formData: FormData) {
 
   const sessionId = parsed.data.sessionId === "any" ? null : parsed.data.sessionId;
   if (sessionId && !(await sessionInProject(sessionId))) redirect(back(ret, { error: "unknown" }));
-  const existing = sessionId
-    ? await supabase.from("waitlist").select("id").eq("user_id", user.id).eq("project_id", project.id).eq("lab_group_id", parsed.data.hardwareId).eq("session_id", sessionId).maybeSingle()
-    : await supabase.from("waitlist").select("id").eq("user_id", user.id).eq("project_id", project.id).eq("lab_group_id", parsed.data.hardwareId).is("session_id", null).maybeSingle();
 
-  if (!existing.data) {
+  let slotStartsAt: string | null = null;
+  if (sessionId && parsed.data.slotAt.trim()) {
+    const ms = Date.parse(parsed.data.slotAt);
+    if (!Number.isNaN(ms)) slotStartsAt = new Date(ms).toISOString();
+  }
+  const minSeats = Math.max(1, Math.min(project.seats_per_turn || 5, parsed.data.minSeats));
+
+  let existingQuery = supabase
+    .from("waitlist")
+    .select("id")
+    .eq("user_id", user.id)
+    .eq("project_id", project.id)
+    .eq("lab_group_id", parsed.data.hardwareId);
+  existingQuery = sessionId ? existingQuery.eq("session_id", sessionId) : existingQuery.is("session_id", null);
+  existingQuery = slotStartsAt ? existingQuery.eq("slot_starts_at", slotStartsAt) : existingQuery.is("slot_starts_at", null);
+  const existing = await existingQuery.maybeSingle();
+
+  if (existing.data) {
+    await supabase.from("waitlist").update({ min_seats: minSeats }).eq("id", existing.data.id);
+  } else {
     const { error } = await supabase.from("waitlist").insert({
       project_id: project.id,
       user_id: user.id,
       lab_group_id: parsed.data.hardwareId,
       session_id: sessionId,
+      slot_starts_at: slotStartsAt,
+      min_seats: minSeats,
     });
     if (error && error.code !== "23505") redirect(back(ret, { error: "unknown" }));
   }

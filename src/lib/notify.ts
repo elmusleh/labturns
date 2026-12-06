@@ -6,6 +6,8 @@ import * as tpl from "@/lib/email/templates";
 import { signToken } from "@/lib/tokens";
 import { berlinDay, formatDay, formatRange, formatShortDay } from "@/lib/time";
 import { projectLabel, projectShortName } from "@/lib/brand";
+import { groupDays, type ScheduleRow } from "@/lib/schedule";
+import { filterEligibleWaitlist, maxFreeSeatsForHardware } from "@/lib/waitlist";
 
 type ProjectRef = { id: string; project_slug: string; course_name: string; course_code: string; term_label: string; waitlist_enabled: boolean; coordinator_email: string | null };
 const PROJECT_REF = "project:projects(id, project_slug, course_name, course_code, term_label, waitlist_enabled, coordinator_email)";
@@ -84,47 +86,207 @@ export async function sendBookingConfirmation(bookingId: string): Promise<void> 
   if (email) await sendEmail(forProject(tpl.bookingConfirmation(email, turnInfo(b), manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project));
 }
 
-/** After a seat frees up: emails everyone waiting for that hardware in that session (first to book wins). */
-export async function notifyWaitlistForBooking(bookingId: string): Promise<number> {
+/** After a seat frees up: emails everyone waiting for that hardware/session/slot (excluding the person who freed it). */
+export async function notifyWaitlistForBooking(bookingId: string, actorUserId?: string | null): Promise<number> {
   const { data } = await createAdminClient()
-    .from("bookings").select("turns!inner(session_id, kits!inner(lab_group_id))").eq("id", bookingId).single();
-  const t = data?.turns as unknown as { session_id: string; kits: { lab_group_id: string } } | undefined;
-  return t ? notifyWaitlist(t.kits.lab_group_id, t.session_id) : 0;
+    .from("bookings")
+    .select("user_id, turns!inner(session_id, starts_at, ends_at, kits!inner(lab_group_id))")
+    .eq("id", bookingId)
+    .single();
+  const t = data?.turns as unknown as
+    | { session_id: string; starts_at: string; ends_at: string; kits: { lab_group_id: string } }
+    | undefined;
+  if (!t) return 0;
+  return notifyWaitlist(t.kits.lab_group_id, t.session_id, {
+    slotStartsAt: t.starts_at,
+    slotEndsAt: t.ends_at,
+    excludeUserId: actorUserId ?? data?.user_id ?? null,
+    reason: "freed",
+  });
 }
 
-/** Emails everyone waiting for this hardware in this session OR any upcoming session (first to book wins). */
-export async function notifyWaitlist(hardwareId: string, sessionId: string): Promise<number> {
+/** Computes real free seats on one bench for (projectId, sessionId, hardwareId, optional slotStartsAt). */
+async function computeAvailableSeats(
+  projectId: string,
+  sessionId: string,
+  hardwareId: string,
+  slotStartsAt: string | null,
+): Promise<{ maxFree: number; slotStartsAt: string | null; slotEndsAt: string | null }> {
+  const admin = createAdminClient();
+  const { data: sess } = await admin.from("sessions").select("starts_at, ends_at, cancelled").eq("id", sessionId).maybeSingle();
+  if (!sess || sess.cancelled || Date.parse(sess.ends_at) <= Date.now()) {
+    return { maxFree: 0, slotStartsAt, slotEndsAt: null };
+  }
+  const { data: rows } = await admin.rpc("public_schedule", {
+    p_project_id: projectId,
+    p_from: sess.starts_at,
+    p_to: sess.ends_at,
+  });
+  const sessionRows = ((rows ?? []) as unknown as ScheduleRow[]).filter((r) => r.session_id === sessionId);
+  const days = groupDays(sessionRows, Date.now());
+  const slots = days[0]?.slots ?? [];
+
+  if (slotStartsAt) {
+    const targetMs = Date.parse(slotStartsAt);
+    const slot = slots.find((s) => Date.parse(s.at) === targetMs);
+    if (!slot) return { maxFree: 0, slotStartsAt, slotEndsAt: null };
+    return { maxFree: maxFreeSeatsForHardware(slot, hardwareId), slotStartsAt: slot.at, slotEndsAt: slot.end };
+  }
+
+  let best = 0;
+  let bestSlot: { at: string; end: string } | null = null;
+  for (const s of slots) {
+    const free = maxFreeSeatsForHardware(s, hardwareId);
+    if (free > best) {
+      best = free;
+      bestSlot = { at: s.at, end: s.end };
+    }
+  }
+  return { maxFree: best, slotStartsAt: bestSlot?.at ?? null, slotEndsAt: bestSlot?.end ?? null };
+}
+
+/**
+ * Emails eligible waitlist subscribers for a hardware type on a session / time slot.
+ * Checks real availability, respects `slot_starts_at`, `min_seats`, self-exclusion, and 10-min cooldown,
+ * and only stamps `notified_at` for recipients whose email actually succeeded.
+ */
+export async function notifyWaitlist(
+  hardwareId: string,
+  sessionId: string,
+  opts?: {
+    slotStartsAt?: string | null;
+    slotEndsAt?: string | null;
+    excludeUserId?: string | null;
+    onlyNewSessions?: boolean;
+    reason?: "freed" | "new_session" | "kit_restored";
+  },
+): Promise<number> {
   const admin = createAdminClient();
   const [{ data: waiting }, { data: hw }, { data: session }] = await Promise.all([
     admin
       .from("waitlist")
-      .select("id, user_id, notified_at")
+      .select("id, user_id, lab_group_id, session_id, slot_starts_at, min_seats, notified_at")
       .eq("lab_group_id", hardwareId)
       .or(`session_id.eq.${sessionId},session_id.is.null`),
     admin.from("lab_groups").select(`name, project_id, ${PROJECT_REF}`).eq("id", hardwareId).single(),
-    admin.from("sessions").select("starts_at, ends_at, project_id").eq("id", sessionId).single(),
+    admin.from("sessions").select("starts_at, ends_at, project_id, cancelled").eq("id", sessionId).single(),
   ]);
   const project = (hw as unknown as { project: ProjectRef | null } | null)?.project ?? null;
-  if (!project || !project.waitlist_enabled || session?.project_id !== project.id) return 0;
+  if (!project || !project.waitlist_enabled || session?.project_id !== project.id || session?.cancelled) return 0;
   const lab = hw ? { title: hw.name.split(" · ")[0] } : null;
-  if (!waiting?.length || !lab || !session || new Date(session.ends_at) < new Date()) return 0;
+  if (!waiting?.length || !lab || !session || new Date(session.ends_at) <= new Date()) return 0;
 
-  // Anti-spam cooldown: skip alerts already emailed in the last 10 minutes, and send at most one email per student.
-  const cutoff = Date.now() - 10 * 60_000;
-  const eligible = waiting.filter((w) => !w.notified_at || Date.parse(w.notified_at) < cutoff);
+  const avail = await computeAvailableSeats(project.id, sessionId, hardwareId, opts?.slotStartsAt ?? null);
+  if (avail.maxFree <= 0) return 0;
+
+  const eligible = filterEligibleWaitlist(waiting, {
+    hardwareId,
+    sessionId,
+    slotStartsAt: avail.slotStartsAt,
+    availableSeats: avail.maxFree,
+    excludeUserId: opts?.excludeUserId ?? null,
+    onlyNewSessions: opts?.onlyNewSessions ?? false,
+  });
   if (eligible.length === 0) return 0;
 
-  const uniqueUserIds = [...new Set(eligible.map((w) => w.user_id))];
+  // Group eligible rows by user_id so each student gets at most 1 email per trigger.
+  const rowsByUser = new Map<string, string[]>();
+  for (const w of eligible) {
+    rowsByUser.set(w.user_id, [...(rowsByUser.get(w.user_id) ?? []), w.id]);
+  }
+  const uniqueUserIds = [...rowsByUser.keys()];
   const emails = await emailsFor(uniqueUserIds);
-  const url = `${projectHome(project)}#day-${berlinDay(session.starts_at)}`;
-  const day = formatShortDay(session.starts_at);
-  const messages: Email[] = uniqueUserIds
-    .map((uid) => emails.get(uid))
-    .filter((e): e is string => Boolean(e))
-    .map((e) => forProject(tpl.waitlistOffer(e, lab.title, day, url), project));
-  const sent = await sendMany(messages);
-  await admin.from("waitlist").update({ notified_at: new Date().toISOString() }).in("id", eligible.map((w) => w.id));
+
+  const slotStart = avail.slotStartsAt;
+  const slotEnd = opts?.slotEndsAt ?? avail.slotEndsAt;
+  const url =
+    slotStart && opts?.reason !== "new_session"
+      ? `${projectHome(project)}/book/time?s=${encodeURIComponent(sessionId)}&at=${encodeURIComponent(slotStart)}`
+      : `${projectHome(project)}#day-${berlinDay(session.starts_at)}`;
+  const day = formatShortDay(slotStart ?? session.starts_at);
+  const time = slotStart && slotEnd && opts?.reason !== "new_session" ? formatRange(slotStart, slotEnd) : undefined;
+
+  const notifiedRowIds: string[] = [];
+  let sent = 0;
+  for (const uid of uniqueUserIds) {
+    const addr = emails.get(uid);
+    if (!addr) continue;
+    const email = forProject(
+      tpl.waitlistOffer(addr, lab.title, day, url, {
+        time,
+        freeSeats: avail.maxFree,
+        reason: opts?.reason ?? "freed",
+      }),
+      project,
+    );
+    if (await sendEmail(email)) {
+      sent++;
+      notifiedRowIds.push(...(rowsByUser.get(uid) ?? []));
+    }
+  }
+  if (notifiedRowIds.length > 0) {
+    await admin.from("waitlist").update({ notified_at: new Date().toISOString() }).in("id", notifiedRowIds);
+  }
   return sent;
+}
+
+/** Notifies "New sessions" waitlist subscribers when an admin adds a new session. */
+export async function notifyWaitlistForNewSession(projectId: string, sessionId: string): Promise<number> {
+  const admin = createAdminClient();
+  const { data: groups } = await admin.from("lab_groups").select("id").eq("project_id", projectId);
+  let total = 0;
+  for (const g of groups ?? []) {
+    total += await notifyWaitlist(g.id, sessionId, { onlyNewSessions: true, reason: "new_session" });
+  }
+  return total;
+}
+
+/** Notifies waitlist subscribers when an admin restores a broken hardware unit or increases unit count. */
+export async function notifyWaitlistForRestoredHardware(projectId: string, hardwareId: string): Promise<number> {
+  const admin = createAdminClient();
+  const { data: sessions } = await admin
+    .from("sessions")
+    .select("id")
+    .eq("project_id", projectId)
+    .eq("cancelled", false)
+    .gt("ends_at", new Date().toISOString())
+    .order("starts_at")
+    .limit(15);
+  let total = 0;
+  for (const s of sessions ?? []) {
+    total += await notifyWaitlist(hardwareId, s.id, { reason: "kit_restored" });
+  }
+  return total;
+}
+
+/** Removes a user's matching waitlist entries after they successfully book that hardware/session/slot. */
+export async function clearMatchingWaitlist(
+  userId: string,
+  projectId: string,
+  hardwareId: string,
+  sessionId: string,
+  slotStartsAt?: string | null,
+): Promise<void> {
+  const admin = createAdminClient();
+  const { data: rows } = await admin
+    .from("waitlist")
+    .select("id, session_id, slot_starts_at")
+    .eq("user_id", userId)
+    .eq("project_id", projectId)
+    .eq("lab_group_id", hardwareId);
+  if (!rows?.length) return;
+  const targetMs = slotStartsAt ? Date.parse(slotStartsAt) : null;
+  const toDelete = rows
+    .filter((r) => {
+      if (r.session_id === null) return true;
+      if (r.session_id !== sessionId) return false;
+      if (r.slot_starts_at === null) return true;
+      return targetMs !== null && Date.parse(r.slot_starts_at) === targetMs;
+    })
+    .map((r) => r.id);
+  if (toDelete.length > 0) {
+    await admin.from("waitlist").delete().in("id", toDelete);
+  }
 }
 
 /** Emails students whose bookings staff cancelled (kit out of service / session cancelled or deleted / admin cancelled). */

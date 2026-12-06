@@ -23,6 +23,7 @@ import {
   parseScheduleFilters,
 } from "@/lib/schedule-filter";
 import { addDays, berlinDay, berlinMidnight, formatDay, formatRange, formatShortDay, relativeTurn } from "@/lib/time";
+import { buildNotifyCatalog } from "@/lib/waitlist";
 import { getMyUpcoming, manageHref } from "./book/data";
 import { timeHref } from "./book/time/href";
 import { rememberProject, requireProject } from "@/lib/project";
@@ -100,10 +101,11 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
     }
     return [...map.entries()].map(([id, name]) => ({ id, name }));
   })();
-  const notifySessions = upcoming.map((d) => ({
-    id: d.sessionId,
-    label: `${formatShortDay(d.first)} · ${formatRange(d.sessionStart, d.sessionEnd)}`,
-  }));
+  const { sessions: notifySessions, hasAnyFullSlot } = buildNotifyCatalog(
+    upcoming,
+    notifyHardware.map((h) => h.id),
+  );
+  const seatsPerTurn = settings?.seats_per_turn ?? 5;
 
   return (
     <div className="flex flex-col gap-6">
@@ -133,8 +135,15 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
               showAll={showAll}
             />
           )}
-          {user && domainAllowed && waitlistOn && notifyHardware.length > 0 && (
-            <NotifyMeButton hardware={notifyHardware} sessions={notifySessions} triggerLabel="Notify me" returnPath={base} />
+          {user && domainAllowed && waitlistOn && hasAnyFullSlot && notifyHardware.length > 0 && (
+            <NotifyMeButton
+              hardware={notifyHardware}
+              sessions={notifySessions}
+              basePath={base}
+              seatsPerTurn={seatsPerTurn}
+              triggerLabel="Notify me"
+              returnPath={base}
+            />
           )}
           <ScheduleViewSwitch />
         </div>
@@ -265,9 +274,31 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 bookingWindowDays={settings?.booking_window_days ?? null}
                 sessionTypes={settings?.session_types}
                 notifyAction={
-                  user && waitlistOn && notifyHardware.length > 0 ? (
-                    <NotifyMeButton hardware={notifyHardware} sessions={notifySessions} defaultSessionId={d.sessionId} returnPath={`${base}#day-${d.day}`} />
+                  user && domainAllowed && waitlistOn && notifyHardware.length > 0 ? (
+                    <NotifyMeButton
+                      hardware={notifyHardware}
+                      sessions={notifySessions}
+                      basePath={base}
+                      seatsPerTurn={seatsPerTurn}
+                      defaultSessionId={d.sessionId}
+                      returnPath={`${base}#day-${d.day}`}
+                    />
                   ) : undefined
+                }
+                slotNotifyAction={
+                  user && domainAllowed && waitlistOn && notifyHardware.length > 0
+                    ? (t) => (
+                        <NotifyMeButton
+                          hardware={notifyHardware}
+                          sessions={notifySessions}
+                          basePath={base}
+                          seatsPerTurn={seatsPerTurn}
+                          defaultSessionId={d.sessionId}
+                          defaultSlotAt={t.at}
+                          returnPath={`${base}#day-${d.day}`}
+                        />
+                      )
+                    : undefined
                 }
               />
             ))}
