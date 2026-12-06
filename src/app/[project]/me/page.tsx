@@ -100,9 +100,12 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
 
       <section className="flex flex-col gap-3" aria-labelledby="upcoming">
         <h2 id="upcoming" className="text-xl font-semibold">Upcoming</h2>
-        {upcoming.length > 0 && !env.sendBookingConfirmations() && (
+        {upcoming.length > 0 && (
           <p className="muted text-xs">
-            Bookings listed here are active immediately — no instant confirmation email is sent. You&apos;ll get a reminder email the day before each turn.
+            {!env.sendBookingConfirmations() ? "Bookings listed here are active immediately — no instant confirmation email is sent. " : ""}
+            Want a notification right before your session? Use{" "}
+            <a className="link" href={`${base}/me/ics`}>Add all to calendar</a>{" "}
+            to get alerts from your own calendar app.
           </p>
         )}
         {upcoming.length === 0 ? (

@@ -7,6 +7,7 @@ import { capacityWarning, setupAlert, withProject } from "@/lib/email/templates"
 import { checkHumanCheck } from "@/lib/health";
 import { summariseCapacity, type CapacityRow } from "@/lib/capacity";
 import { sendReminders } from "@/lib/notify";
+import { topUpProjectSeries } from "@/lib/series";
 import { addDays, berlinDay, berlinMidnight } from "@/lib/time";
 import { projectLabel, projectShortName } from "@/lib/brand";
 import { projectHref } from "@/lib/paths";
@@ -40,6 +41,12 @@ export async function GET(request: NextRequest) {
     admin.from("project_staff").select("project_id, email"),
   ]);
 
+  // Rolling recurring sessions: materialize upcoming occurrences as older sessions pass.
+  let seriesSessionsAdded = 0;
+  for (const p of projects ?? []) {
+    seriesSessionsAdded += await topUpProjectSeries(p.id);
+  }
+
   // Capacity warning per open project, to its coordinator and staff (at most every 3 days).
   let capacityEmails = 0;
   const shortGroups: string[] = [];
@@ -70,5 +77,5 @@ export async function GET(request: NextRequest) {
     setupEmails = await sendMany(to.map((addr) => setupAlert(addr, problem, `${env.siteUrl()}/`)));
   }
 
-  return NextResponse.json({ reminders, capacityEmails, shortGroups, humanCheck: humanCheck.status, setupEmails });
+  return NextResponse.json({ reminders, seriesSessionsAdded, capacityEmails, shortGroups, humanCheck: humanCheck.status, setupEmails });
 }

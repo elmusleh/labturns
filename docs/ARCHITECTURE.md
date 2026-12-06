@@ -28,7 +28,7 @@ LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scope
 
 ### Background jobs (`src/app/api/cron/daily/route.ts`)
 - Triggered daily by Vercel Cron (`0 15 * * *` in `vercel.json`), authenticated with `Authorization: Bearer $CRON_SECRET`.
-- Sends day-before reminders (`reminded_at` idempotency), per-lab capacity warnings (at most once every 3 days), and Turnstile health alerts to platform admins.
+- Tops up active recurring session series (`topUpProjectSeries`), sends day-before reminders (`reminded_at` idempotency), per-lab capacity warnings (at most once every 3 days), and Turnstile health alerts to platform admins.
 
 ---
 
@@ -36,9 +36,9 @@ LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scope
 
 Migrations live in `supabase/migrations/`. Key tables:
 
-- **`projects`** — one row per lab (`project_slug`, `status` in `draft|open|closed`, `allowed_domains`, `max_upcoming_bookings`, `booking_window_days`, `delete_after`, `delete_project_after`, `coordinator_email`, `waitlist_enabled`, etc.).
+- **`projects`** — one row per lab (`project_slug`, `status` in `draft|open|closed`, `allowed_domains`, `max_upcoming_bookings`, `booking_window_days`, `schedule_open_sessions_limit`, `delete_after`, `delete_project_after`, `coordinator_email`, `waitlist_enabled`, etc.).
 - **`lab_groups` & `kits`** — hardware categories and individual physical units (`available` flag).
-- **`sessions` & `turns`** — scheduled lab blocks and generated time slots per kit (`letter` A, B, C…).
+- **`session_series` & `sessions` & `turns`** — optional recurring schedule rules (`daily|weekly|monthly|yearly`, weekdays, `never|until|count` ends, rolling watermarks), materialized session blocks (optional `title`, `room`, `note`), and generated time slots per kit (`letter` A, B, C…). Active series automatically keep up to `schedule_open_sessions_limit` (default `10`, adjustable in Admin → Settings) upcoming non-full sessions materialized via `src/lib/series.ts` (triggered on creation, when a session fills up, when the admin raises the limit, and daily via cron).
 - **`bookings`** — active/cancelled seat reservations (`seats`, `user_id`, `status`, `reminded_at`).
 - **`waitlist`** — students waiting for a freed seat on a hardware type (specific session or any upcoming session), with 10-minute anti-spam cooldown (`notified_at`).
 - **`project_staff` & `platform_admins`** — per-lab admins and platform-wide admins. `keep_one_staff()` and `keep_one_admin()` (`SECURITY DEFINER` triggers) ensure at least one admin always remains while allowing self-removal when another admin exists.

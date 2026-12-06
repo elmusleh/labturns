@@ -1,0 +1,231 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getPublicSchedule } from "@/lib/public";
+import {
+  generateOccurrences,
+  type EndsType,
+  type MonthlyMode,
+  type RecurrenceFreq,
+  type RecurrenceRule,
+} from "@/lib/recurrence";
+import { groupDays } from "@/lib/schedule";
+import { addDays, berlinDay, berlinMidnight } from "@/lib/time";
+
+export const DEFAULT_OPEN_SESSIONS_LIMIT = 10;
+export const SERIES_LOOKAHEAD_DAYS = 180;
+
+export type SeriesRow = {
+  id: string;
+  project_id: string;
+  title: string | null;
+  kind: string;
+  start_time: string;
+  end_time: string;
+  room: string | null;
+  contact: string | null;
+  note: string | null;
+  turn_minutes: number | null;
+  gap_minutes: number;
+  max_people: number | null;
+  freq: string;
+  interval_n: number;
+  weekdays: number[] | null;
+  monthly_mode: string;
+  start_date: string;
+  ends_type: string;
+  ends_on: string | null;
+  ends_count: number | null;
+  active: boolean;
+  generated_count: number;
+  last_generated_date: string | null;
+};
+
+/** "2026-12-16" + "09:45" (or "09:45:00" from Postgres time) in Berlin time → ISO instant. */
+export function berlinInstant(day: string, time: string): string {
+  const [h, m] = time.split(":").map(Number);
+  return new Date(berlinMidnight(day).getTime() + (h * 60 + m) * 60_000).toISOString();
+}
+
+export function seriesToRule(s: SeriesRow): RecurrenceRule {
+  return {
+    freq: s.freq as RecurrenceFreq,
+    interval: s.interval_n,
+    weekdays: s.weekdays,
+    monthlyMode: (s.monthly_mode as MonthlyMode) || "day_of_month",
+    startDate: s.start_date,
+    endsType: s.ends_type as EndsType,
+    endsOn: s.ends_on,
+    endsCount: s.ends_count,
+  };
+}
+
+/** True when a finite series has already emitted its last occurrence (or passed its end date). */
+export function isSeriesExhausted(s: SeriesRow, today = berlinDay(new Date())): boolean {
+  if (s.ends_type === "count" && s.ends_count !== null) {
+    return s.generated_count >= s.ends_count;
+  }
+  if (s.ends_type === "until" && s.ends_on !== null) {
+    const watermark = s.last_generated_date;
+    if (today > s.ends_on) return true;
+    if (watermark && watermark >= s.ends_on) return true;
+    const probe = generateOccurrences(seriesToRule(s), {
+      afterDate: watermark,
+      minDate: watermark ? today : null,
+      maxDate: s.ends_on,
+      maxCount: 1,
+      alreadyGenerated: s.generated_count,
+    });
+    return probe.length === 0;
+  }
+  return false;
+}
+
+/**
+ * Ensures an active recurring series has up to `targetOpen` upcoming non-full sessions materialized
+ * (within SERIES_LOOKAHEAD_DAYS). Idempotent and race-safe via the unique (series_id, series_occurrence_date) key.
+ */
+export async function materializeSeries(seriesId: string): Promise<number> {
+  const admin = createAdminClient();
+  const { data: series } = await admin
+    .from("session_series")
+    .select("*")
+    .eq("id", seriesId)
+    .maybeSingle();
+
+  if (!series || !series.active) return 0;
+
+  const { data: project } = await admin
+    .from("projects")
+    .select("id, status, schedule_open_sessions_limit")
+    .eq("id", series.project_id)
+    .maybeSingle();
+
+  if (!project || project.status === "archived") return 0;
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const today = berlinDay(new Date(nowMs));
+  const targetOpen = Math.max(1, Math.min(50, project.schedule_open_sessions_limit ?? DEFAULT_OPEN_SESSIONS_LIMIT));
+  const maxFutureCeiling = Math.max(targetOpen + 15, 25);
+
+  const [{ data: upcomingRows }, { count: availableKitsCount }] = await Promise.all([
+    admin
+      .from("sessions")
+      .select("id, starts_at, ends_at")
+      .eq("series_id", series.id)
+      .eq("project_id", series.project_id)
+      .eq("cancelled", false)
+      .gt("ends_at", nowIso),
+    admin
+      .from("kits")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", series.project_id)
+      .eq("available", true),
+  ]);
+
+  const upcoming = upcomingRows ?? [];
+  let openUpcomingCount = upcoming.length;
+
+  // When hardware units are configured, count only upcoming sessions that still have free seats.
+  if (upcoming.length > 0 && (availableKitsCount ?? 0) > 0) {
+    const schedRows = await getPublicSchedule(
+      berlinMidnight(today),
+      berlinMidnight(addDays(today, 195)),
+      series.project_id,
+    );
+    const freeBySession = new Map(groupDays(schedRows, nowMs).map((d) => [d.sessionId, d.free]));
+    openUpcomingCount = upcoming.filter((u) => (freeBySession.get(u.id) ?? 0) > 0).length;
+  }
+
+  const needed = Math.max(0, targetOpen - openUpcomingCount);
+  const allowed = Math.max(0, Math.min(needed, maxFutureCeiling - upcoming.length));
+  if (allowed === 0) return 0;
+
+  const dates = generateOccurrences(seriesToRule(series), {
+    afterDate: series.last_generated_date,
+    minDate: series.last_generated_date ? today : null,
+    maxDate: addDays(today, SERIES_LOOKAHEAD_DAYS),
+    maxCount: allowed,
+    alreadyGenerated: series.generated_count,
+  });
+  if (dates.length === 0) return 0;
+
+  const toInsert = dates.map((day) => ({
+    project_id: series.project_id,
+    series_id: series.id,
+    series_occurrence_date: day,
+    title: series.title,
+    kind: series.kind,
+    starts_at: berlinInstant(day, series.start_time),
+    ends_at: berlinInstant(day, series.end_time),
+    room: series.room,
+    contact: series.contact,
+    note: series.note,
+    turn_minutes: series.turn_minutes,
+    gap_minutes: series.gap_minutes,
+    max_people: series.max_people,
+  }));
+
+  const { data: inserted, error } = await admin
+    .from("sessions")
+    .upsert(toInsert, { onConflict: "series_id,series_occurrence_date", ignoreDuplicates: true })
+    .select("id, series_occurrence_date");
+
+  if (error) {
+    console.error("series: materialize failed", error.message);
+    return 0;
+  }
+
+  const addedCount = inserted?.length ?? 0;
+  const lastDate = dates[dates.length - 1];
+  const nextWatermark =
+    !series.last_generated_date || lastDate > series.last_generated_date
+      ? lastDate
+      : series.last_generated_date;
+
+  await admin
+    .from("session_series")
+    .update({
+      last_generated_date: nextWatermark,
+      generated_count: series.generated_count + addedCount,
+    })
+    .eq("id", series.id);
+
+  return addedCount;
+}
+
+/** Tops up every active recurring series in one project (used by cron and when admin increases the rolling limit). */
+export async function topUpProjectSeries(projectId: string): Promise<number> {
+  const admin = createAdminClient();
+  const { data: rows } = await admin
+    .from("session_series")
+    .select("id")
+    .eq("project_id", projectId)
+    .eq("active", true);
+  let total = 0;
+  for (const r of rows ?? []) {
+    total += await materializeSeries(r.id);
+  }
+  return total;
+}
+
+/**
+ * Fast hook called after bookings fill seats in a session.
+ * If the session belongs to a recurring series and is now full, immediately reveals the next occurrence ahead.
+ * Never throws so a top-up issue can never disrupt a student booking.
+ */
+export async function topUpSeriesForSession(sessionId: string): Promise<number> {
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from("sessions")
+      .select("series_id")
+      .eq("id", sessionId)
+      .maybeSingle();
+    if (!data?.series_id) return 0;
+    return await materializeSeries(data.series_id);
+  } catch (err) {
+    console.error("series: topUpSeriesForSession error", err);
+    return 0;
+  }
+}

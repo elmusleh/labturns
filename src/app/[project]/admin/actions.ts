@@ -16,7 +16,9 @@ import { requireProject } from "@/lib/project";
 import type { Project } from "@/lib/public";
 import { notifyBookingMovedByStaff, notifySessionRoomChanged, notifyStaffCancellation, notifyWaitlistForBooking } from "@/lib/notify";
 import { splitGroupName } from "@/lib/schedule";
-import { berlinMidnight, formatDay, formatRange } from "@/lib/time";
+import { berlinInstant, materializeSeries, topUpProjectSeries, topUpSeriesForSession } from "@/lib/series";
+import { isoWeekday } from "@/lib/recurrence";
+import { formatDay, formatRange } from "@/lib/time";
 
 const uuid = z.uuid();
 const go = (path: string, key: "ok" | "error", code: string): never => redirect(`${path}${path.includes("?") ? "&" : "?"}${key}=${code}`);
@@ -48,12 +50,6 @@ const text = (f: FormData, k: string) => {
   return v === "" ? null : v;
 };
 
-/** "2026-12-16" + "09:45" in Berlin time → ISO instant. */
-function berlinInstant(day: string, time: string): string {
-  const [h, m] = time.split(":").map(Number);
-  return new Date(berlinMidnight(day).getTime() + (h * 60 + m) * 60_000).toISOString();
-}
-
 // ---------------------------------------------------------------- settings
 export async function saveSettings(f: FormData) {
   const { base, project } = await adminContext();
@@ -76,6 +72,7 @@ export async function saveSettings(f: FormData) {
       submission_label: z.string().max(120).default("Final report submission"),
       max_upcoming_bookings: z.string().default(""),
       booking_window_days: z.string().default(""),
+      schedule_open_sessions_limit: z.string().default(""),
       coordinator_email: z.string().max(254),
       contact_note: z.string().max(500),
       schedule_intro: z.string().min(1).max(300),
@@ -130,6 +127,9 @@ export async function saveSettings(f: FormData) {
       submission_label: d.submission_label.trim(),
       max_upcoming_bookings: /^\d+$/.test(d.max_upcoming_bookings) && Number(d.max_upcoming_bookings) >= 1 ? Math.min(Number(d.max_upcoming_bookings), 50) : null,
       booking_window_days: /^\d+$/.test(d.booking_window_days) && Number(d.booking_window_days) >= 1 ? Math.min(Number(d.booking_window_days), 180) : null,
+      schedule_open_sessions_limit: /^\d+$/.test(d.schedule_open_sessions_limit) && Number(d.schedule_open_sessions_limit) >= 1
+        ? Math.min(Number(d.schedule_open_sessions_limit), 50)
+        : null,
       coordinator_email: d.coordinator_email.trim() || null,
       contact_note: d.contact_note.trim() || null,
       schedule_intro: d.schedule_intro.trim(),
@@ -145,6 +145,8 @@ export async function saveSettings(f: FormData) {
     })
     .eq("id", project.id);
   if (error) go(`${base}/admin/settings`, "error", error.message.includes("project_code_taken") || error.code === "23505" ? "project_code_taken" : "unknown");
+  // If the admin increased the rolling open-session target, top up active recurring schedules right away.
+  await topUpProjectSeries(project.id);
   // Same address: refresh the project frame (status banner, badge, footer). A new code is a
   // different URL, which renders the frame fresh anyway.
   if (d.project_slug === oldSlug) revalidatePath(projectHref(oldSlug), "layout");
@@ -308,16 +310,25 @@ export async function addSession(f: FormData) {
   const { base, project } = await adminContext();
   const parsed = z
     .object({
+      title: z.string().max(80).default(""),
       day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       start: z.string().regex(/^\d{2}:\d{2}$/),
       end: z.string().regex(/^\d{2}:\d{2}$/),
       kind: z.enum(["official", "optional"]),
       room: z.string().max(80).default(""),
       contact: z.string().max(160).default(""),
-      note: z.string().max(300).default(""),
+      note: z.string().max(500).default(""),
       turn_minutes: z.string().default(""),
       max_people: z.string().default(""),
       gap_minutes: z.coerce.number().int().min(0).max(120).default(0),
+      repeat_enabled: z.enum(["no", "yes"]).default("no"),
+      freq: z.enum(["daily", "weekly", "monthly", "yearly"]).default("weekly"),
+      interval: z.coerce.number().int().min(1).max(52).default(1),
+      weekdays: z.string().default(""),
+      monthly_mode: z.enum(["day_of_month", "nth_weekday"]).default("day_of_month"),
+      ends_type: z.enum(["never", "until", "count"]).default("never"),
+      ends_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
+      ends_count: z.string().default(""),
     })
     .safeParse(Object.fromEntries(f));
   if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
@@ -325,13 +336,76 @@ export async function addSession(f: FormData) {
   const starts = berlinInstant(d.day, d.start);
   const ends = berlinInstant(d.day, d.end);
   if (ends <= starts) go(`${base}/admin/sessions`, "error", "session_times");
+
   const minutes = d.turn_minutes ? Number(d.turn_minutes) : null;
+  const turnMinutes = minutes && minutes >= 15 && minutes <= 240 ? minutes : null;
+  const maxPeople = peopleLimit(d.max_people);
+  const title = d.title.trim() || null;
+  const room = d.room.trim() || null;
+  const contact = d.contact.trim() || null;
+  const note = d.note.trim() || null;
   const supabase = await createClient();
+
+  if (d.repeat_enabled === "yes") {
+    const parsedWeekdays = d.weekdays
+      .split(",")
+      .map((x) => Number(x.trim()))
+      .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7);
+    const weekdays = d.freq === "weekly" ? (parsedWeekdays.length > 0 ? [...new Set(parsedWeekdays)].sort((a, b) => a - b) : [isoWeekday(d.day)]) : null;
+
+    let endsOn: string | null = null;
+    let endsCount: number | null = null;
+    if (d.ends_type === "until") {
+      if (!d.ends_on || d.ends_on < d.day) go(`${base}/admin/sessions`, "error", "recurrence_end_before_start");
+      endsOn = d.ends_on;
+    } else if (d.ends_type === "count") {
+      const n = Number(d.ends_count);
+      if (!Number.isInteger(n) || n < 1 || n > 200) go(`${base}/admin/sessions`, "error", "unknown");
+      endsCount = n;
+    }
+
+    const { data: created, error } = await supabase
+      .from("session_series")
+      .insert({
+        project_id: project.id,
+        title,
+        kind: d.kind,
+        start_time: d.start,
+        end_time: d.end,
+        room,
+        contact,
+        note,
+        turn_minutes: turnMinutes,
+        gap_minutes: d.gap_minutes,
+        max_people: maxPeople,
+        freq: d.freq,
+        interval_n: d.interval,
+        weekdays,
+        monthly_mode: d.freq === "monthly" ? d.monthly_mode : "day_of_month",
+        start_date: d.day,
+        ends_type: d.ends_type,
+        ends_on: endsOn,
+        ends_count: endsCount,
+      })
+      .select("id")
+      .single();
+
+    if (error || !created) go(`${base}/admin/sessions`, "error", "unknown");
+    await materializeSeries(created!.id);
+    go(`${base}/admin/sessions`, "ok", "series_created");
+  }
+
   const { error } = await supabase.from("sessions").insert({
     project_id: project.id,
-    starts_at: starts, ends_at: ends, kind: d.kind, room: d.room.trim() || null, contact: d.contact.trim() || null, note: d.note.trim() || null,
-    turn_minutes: minutes && minutes >= 15 && minutes <= 240 ? minutes : null,
-    max_people: peopleLimit(d.max_people),
+    title,
+    starts_at: starts,
+    ends_at: ends,
+    kind: d.kind,
+    room,
+    contact,
+    note,
+    turn_minutes: turnMinutes,
+    max_people: maxPeople,
     gap_minutes: d.gap_minutes,
   });
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
@@ -343,11 +417,18 @@ function peopleLimit(v: string): number | null {
   return v.trim() && Number.isInteger(n) && n >= 1 && n <= 500 ? n : null;
 }
 
-/** Change a session's room text, room limit (people at the same time), contact, and note. */
+/** Change a session's title, room text, room limit (people at the same time), contact, and note. */
 export async function updateSessionRoom(f: FormData) {
   const { base, project } = await adminContext();
   const parsed = z
-    .object({ sessionId: uuid, room: z.string().max(80).default(""), max_people: z.string().default(""), contact: z.string().max(160).default(""), note: z.string().max(300).default("") })
+    .object({
+      sessionId: uuid,
+      title: z.string().max(80).default(""),
+      room: z.string().max(80).default(""),
+      max_people: z.string().default(""),
+      contact: z.string().max(160).default(""),
+      note: z.string().max(500).default(""),
+    })
     .safeParse(Object.fromEntries(f));
   if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
   const d = parsed.data!;
@@ -362,13 +443,72 @@ export async function updateSessionRoom(f: FormData) {
   const oldRoom = prev?.room?.trim() || null;
   const { error } = await supabase
     .from("sessions")
-    .update({ room: newRoom, max_people: peopleLimit(d.max_people), contact: d.contact.trim() || null, note: d.note.trim() || null })
+    .update({
+      title: d.title.trim() || null,
+      room: newRoom,
+      max_people: peopleLimit(d.max_people),
+      contact: d.contact.trim() || null,
+      note: d.note.trim() || null,
+    })
     .eq("id", d.sessionId)
     .eq("project_id", project.id);
   if (!error && oldRoom !== newRoom) {
     await notifySessionRoomChanged(d.sessionId, oldRoom);
   }
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+/** Pause or resume automatic rolling generation for a recurring series. */
+export async function setSeriesActive(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("seriesId"));
+  if (!id.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const active = f.get("active") === "yes";
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("session_series")
+    .update({ active })
+    .eq("id", id.data!)
+    .eq("project_id", project.id);
+  if (error) go(`${base}/admin/sessions`, "error", "unknown");
+  if (active) await materializeSeries(id.data!);
+  go(`${base}/admin/sessions`, "ok", active ? "series_resumed" : "series_paused");
+}
+
+/** Stop a recurring series, optionally deleting its upcoming occurrences (notifying booked students first). */
+export async function deleteSeries(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("seriesId"));
+  if (!id.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const deleteFuture = f.get("delete_future") === "yes";
+  const supabase = await createClient();
+
+  if (deleteFuture) {
+    const nowIso = new Date().toISOString();
+    const { data: futureSessions } = await supabase
+      .from("sessions")
+      .select("id")
+      .eq("series_id", id.data!)
+      .eq("project_id", project.id)
+      .gt("ends_at", nowIso);
+    const futureIds = (futureSessions ?? []).map((s) => s.id);
+    if (futureIds.length > 0) {
+      const { data: activeBookings } = await supabase
+        .from("bookings")
+        .select("id, turns!inner(session_id)")
+        .eq("project_id", project.id)
+        .eq("status", "active")
+        .in("turns.session_id", futureIds);
+      const affectedIds = (activeBookings ?? []).map((b) => b.id);
+      if (affectedIds.length > 0) {
+        await notifyStaffCancellation(affectedIds, "session_deleted");
+      }
+      await supabase.from("sessions").delete().in("id", futureIds).eq("project_id", project.id);
+    }
+  }
+
+  const { error } = await supabase.from("session_series").delete().eq("id", id.data!).eq("project_id", project.id);
+  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "series_stopped");
 }
 
 export async function setSessionCancelled(f: FormData) {
@@ -508,6 +648,7 @@ export async function adminReserve(f: FormData) {
     p_note: "",
   });
   if (error) go(ret, "error", ruleCode(error));
+  await topUpSeriesForSession(d.sessionId);
 
   if (notifyEmail) {
     const { data: updated } = await supabase.from("turns").select("letter").eq("id", picked!.id).single();

@@ -8,6 +8,7 @@ export type ScheduleRow = {
   session_room: string | null;
   session_note: string | null;
   session_contact?: string | null;
+  session_title?: string | null;
   session_max_people: number | null;
   session_starts_at: string;
   session_ends_at: string;
@@ -82,6 +83,7 @@ export type ScheduleDay = {
   sessionEnd: string;
   kind: string;
   room: string | null;
+  title?: string | null;
   note: string | null;
   contact: string | null;
   maxPeople: number | null;
@@ -189,7 +191,7 @@ export function groupDays(rows: ScheduleRow[], nowMs: number): ScheduleDay[] {
     days.push({
       day: berlinDay(s.starts_at), sessionId: s.session_id, first: slots[0].at, last,
       sessionStart: s.session_starts_at, sessionEnd: s.session_ends_at, kind: s.session_kind,
-      room: s.session_room, note: s.session_note, contact: s.session_contact ?? null, maxPeople: s.session_max_people,
+      room: s.session_room, title: s.session_title ?? null, note: s.session_note, contact: s.session_contact ?? null, maxPeople: s.session_max_people,
       past: new Date(last).getTime() <= nowMs,
       free: slots.reduce((n, t) => n + (t.ended ? 0 : t.free), 0),
       slots,

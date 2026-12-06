@@ -122,7 +122,16 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
         )}
         {!ended && !env.sendBookingConfirmations() && (
           <p className="muted text-xs">
-            Your booking is active immediately — no confirmation email is sent right away. You&apos;ll get a reminder email the day before (and any room or schedule changes).
+            Your booking is active immediately — no instant confirmation email is sent. Want a reminder right before your turn? Use{" "}
+            <a className="link" href={`${base}/me/booking/${b.id}/ics`}>Add to calendar</a>{" "}
+            to get notifications directly from your calendar app.
+          </p>
+        )}
+        {!ended && env.sendBookingConfirmations() && (
+          <p className="muted text-xs">
+            Want a reminder right before your turn? Use{" "}
+            <a className="link" href={`${base}/me/booking/${b.id}/ics`}>Add to calendar</a>{" "}
+            to get notifications directly from your calendar app.
           </p>
         )}
 

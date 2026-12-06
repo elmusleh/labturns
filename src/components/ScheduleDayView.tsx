@@ -32,6 +32,7 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 id={`h-${d.day}`} className="text-xl font-semibold">{formatDay(d.first)}</h2>
+          {d.title && <span className="text-base font-semibold text-fg">{d.title}</span>}
           <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${d.kind === "official" ? "border-accent-border bg-accent-soft text-accent" : "border-warn-border bg-warn-bg text-warn"}`}>
             {d.kind === "official" ? "Official session" : "Optional slot"}
           </span>

@@ -7,6 +7,7 @@ import { ScheduleDayView } from "@/components/ScheduleDayView";
 import { ScheduleViewSwitch } from "@/components/ScheduleViewSwitch";
 import { getUser } from "@/lib/auth";
 import { getPublicSchedule, getPublicSettings } from "@/lib/public";
+import { applyRollingScheduleWindow } from "@/lib/recurrence";
 import { groupDays, withoutBooking } from "@/lib/schedule";
 import { addDays, berlinDay, berlinMidnight, formatDay, formatRange, formatShortDay, relativeTurn } from "@/lib/time";
 import { getMyUpcoming, manageHref } from "./book/data";
@@ -38,6 +39,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   ]);
   const moveId = typeof sp.move === "string" ? sp.move : undefined;
   const onlyFree = sp.free === "1";
+  const showAll = sp.all === "1";
   const moving = moveId ? mineList.find((b) => b.id === moveId) : undefined;
   const nextBooking = !moving ? mineList[0] : undefined;
   // While moving, the booking being moved doesn't block its own time.
@@ -56,12 +58,23 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
         .map((t) => (moving ? withoutBooking(t, moving.turnId, moving.seats) : t)),
     }))
     .filter((d) => d.slots.length > 0);
+  const openLimit = settings?.schedule_open_sessions_limit ?? null;
+  const { visible: windowedUpcoming, hiddenCount } = applyRollingScheduleWindow(upcoming, openLimit, mineDays, showAll);
+  const canCollapse = showAll && openLimit !== null && applyRollingScheduleWindow(upcoming, openLimit, mineDays, false).hiddenCount > 0;
   const visibleDays = onlyFree
-    ? upcoming
+    ? windowedUpcoming
         .map((d) => ({ ...d, slots: d.slots.filter((t) => t.free > 0) }))
         .filter((d) => d.slots.length > 0)
-    : upcoming;
-  const hasFullDays = upcoming.some((d) => d.slots.some((t) => t.free === 0));
+    : windowedUpcoming;
+  const hasFullDays = windowedUpcoming.some((d) => d.slots.some((t) => t.free === 0));
+  const scheduleHref = (opts: { free?: boolean; all?: boolean }) => {
+    const q = new URLSearchParams();
+    if (moving) q.set("move", moving.id);
+    if (opts.free) q.set("free", "1");
+    if (opts.all) q.set("all", "1");
+    const qs = q.toString();
+    return qs ? `${base}?${qs}` : base;
+  };
   const submission = settings?.submission_date ? new Date(`${settings.submission_date}T12:00:00Z`) : null;
   const waitlistOn = settings?.waitlist_enabled ?? true;
   const notifyHardware = (() => {
@@ -100,7 +113,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
           {hasFullDays && (
             <Link
               className={onlyFree ? "btn btn-sm" : "btn-secondary btn-sm"}
-              href={onlyFree ? (moving ? `${base}?move=${moving.id}` : base) : (moving ? `${base}?move=${moving.id}&free=1` : `${base}?free=1`)}
+              href={scheduleHref({ free: !onlyFree, all: showAll })}
             >
               {onlyFree ? "Free spots only ×" : "Only free spots"}
             </Link>
@@ -226,6 +239,29 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 }
               />
             ))}
+
+            {(hiddenCount > 0 || canCollapse) && (
+              <div className="card flex flex-wrap items-center justify-between gap-3 bg-surface-muted/40">
+                <p className="muted text-sm">
+                  {hiddenCount > 0 ? (
+                    <>
+                      Showing the next <b className="text-fg">{openLimit}</b> upcoming sessions with free spots.{" "}
+                      <span className="tabular-nums">{hiddenCount}</span> later {hiddenCount === 1 ? "session is" : "sessions are"} scheduled further ahead.
+                    </>
+                  ) : (
+                    <>Showing all upcoming scheduled sessions.</>
+                  )}
+                </p>
+                <Link
+                  className="btn-secondary btn-sm shrink-0"
+                  href={scheduleHref({ free: onlyFree, all: hiddenCount > 0 })}
+                >
+                  {hiddenCount > 0
+                    ? `Show ${hiddenCount} later ${hiddenCount === 1 ? "session" : "sessions"}`
+                    : `Show next ${openLimit} open sessions`}
+                </Link>
+              </div>
+            )}
 
             {(settings?.schedule_end_enabled ?? false) && (
               <aside className="card flex flex-col gap-2 border-accent bg-accent-soft" aria-labelledby="end-title">

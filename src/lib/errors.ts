@@ -50,6 +50,7 @@ const MESSAGES: Record<string, string> = {
   kit_has_bookings: "This kit has bookings. Switch it off instead of deleting it.",
   session_has_bookings: "This session has active bookings. Cancel the session instead.",
   session_times: "The end time must be after the start time.",
+  recurrence_end_before_start: "The repeat end date must be on or after the first session date.",
   last_admin: "Could not remove: at least one admin must remain.",
   unknown: "Something went wrong. Try again, or walk in — the lab is open to everyone.",
 };
@@ -78,6 +79,10 @@ export const SUCCESS: Record<string, string> = {
   unwaitlisted: "Removed from the waitlist.",
   walkin: "Saved. Thanks, that helps us plan capacity.",
   saved: "Saved.",
+  series_created: "Recurring schedule created and upcoming sessions added.",
+  series_paused: "Recurring schedule paused. Existing sessions stay on the schedule.",
+  series_resumed: "Recurring schedule resumed and upcoming sessions topped up.",
+  series_stopped: "Recurring schedule stopped.",
   project_removed: "Removed from Your projects. Your bookings are unchanged; open the project again to add it back.",
   project_archived: "Project archived: closed for booking and no longer listed for students (its link still shows the schedule read-only). Restore it from the Archived tab.",
   project_restored: "Project restored.",

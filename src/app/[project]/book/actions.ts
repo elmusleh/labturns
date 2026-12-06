@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth";
 import { ruleCode } from "@/lib/errors";
 import { notifyWaitlistForBooking, sendBookingConfirmation } from "@/lib/notify";
+import { topUpSeriesForSession } from "@/lib/series";
 import { projectPath, rememberProject, requireProject } from "@/lib/project";
 
 const uuid = z.uuid();
@@ -60,6 +61,7 @@ export async function bookGroup(formData: FormData) {
   });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
   await rememberProject((await requireProject()).id, user.id);
+  await topUpSeriesForSession(d.sessionId);
   await sendBookingConfirmation(bookingId);
   const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
   redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=booked` : "/me?ok=booked"));
@@ -83,6 +85,7 @@ export async function moveBooking(formData: FormData) {
     p_group_id: d.hardwareId,
   });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
+  await topUpSeriesForSession(d.sessionId);
   await notifyWaitlistForBooking(d.moveId);
   const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
   redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=moved` : "/me?ok=moved"));
@@ -95,7 +98,11 @@ export async function updateBooking(formData: FormData) {
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
   const supabase = await createClient();
-  const { data: before } = await supabase.from("bookings").select("seats").eq("id", parsed.data.bookingId).maybeSingle();
+  const { data: before } = await supabase
+    .from("bookings")
+    .select("seats, turn:turns(session_id)")
+    .eq("id", parsed.data.bookingId)
+    .maybeSingle();
   const { error } = await supabase.rpc("update_booking", {
     p_booking_id: parsed.data.bookingId,
     p_seats: parsed.data.seats,
@@ -104,6 +111,9 @@ export async function updateBooking(formData: FormData) {
   if (error) redirect(back(ret, { error: ruleCode(error) }));
   if (before && parsed.data.seats < before.seats) {
     await notifyWaitlistForBooking(parsed.data.bookingId);
+  } else if (before && parsed.data.seats > before.seats) {
+    const sid = (before.turn as unknown as { session_id: string } | null)?.session_id;
+    if (sid) await topUpSeriesForSession(sid);
   }
   redirect(back(ret, { ok: "updated" }));
 }
