@@ -13,7 +13,7 @@ import { listProjects, type ProjectListItem } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deleteMyPlatformAccount } from "../actions";
 
-export const metadata: Metadata = { title: "Account & settings" };
+export const metadata: Metadata = { title: "My account" };
 
 const PAGE_SIZE = 6;
 

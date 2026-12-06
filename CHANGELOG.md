@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-DD`).
 
+## [2026-12-07]
+
+### Changed
+- **One-row header with a labeled Account menu on phone and desktop** (`src/components/SiteNav.tsx`, `src/components/SiteFrame.tsx`, `src/app/(platform)/account/page.tsx`):
+  - Removed the mobile hamburger menu and the top-bar **Schedule** / **Guide** links (the lab name already returns to the schedule, and **Read the guide** sits in the lab header).
+  - The Account menu now groups **Schedule**, **My bookings**, and **Lab admin** (staff only) under the lab's short name, and **My account** and **Sign out** under **Account**; the trigger shows an initial badge on phones and `Account` on larger screens.
+  - Removed the duplicate **Create a lab** item (still in the lab switcher) and renamed the account page title to **My account**.
+
 ## [2026-12-06]
 
 ### Added

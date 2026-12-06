@@ -31,10 +31,12 @@ async function HeaderBrand({ slug }: { slug: string | null }) {
 }
 
 async function Nav({ slug }: { slug: string | null }) {
-  const user = await getUser();
+  const [s, user] = await Promise.all([slug ? getPublicSettings() : Promise.resolve(null), getUser()]);
+  const matched = s && slug && s.project_slug === slug ? s : null;
   return (
     <SiteNav
       base={slug ? projectHref(slug) : null}
+      labLabel={matched ? projectShortName(matched) : null}
       signedIn={Boolean(user)}
       email={user?.email ?? null}
       isAdmin={Boolean(user?.isAdmin)}

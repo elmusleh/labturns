@@ -20,14 +20,17 @@ function NavLinkContent({ icon, label }: { icon: IconName; label: string }) {
 type Item = { href: string; label: string; icon: IconName; match: (p: string) => boolean };
 
 const navBtn =
-  "inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold no-underline transition whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "inline-flex min-h-9 items-center gap-2 rounded-xl px-2.5 text-sm font-semibold no-underline transition whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const idle = "text-fg hover:bg-accent-soft/60 hover:text-accent";
 const active = "bg-accent-soft text-accent";
 const triggerIdle =
   "border border-line bg-surface-muted text-fg shadow-[var(--shadow-xs)] hover:border-line-strong hover:bg-accent-soft/60 hover:text-accent group-open:border-line-strong group-open:bg-surface";
 const triggerActive =
   "border border-accent/40 bg-accent-soft text-accent shadow-[var(--shadow-xs)] hover:border-accent";
-const menuItem = "flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold no-underline hover:bg-accent-soft hover:text-accent";
+const menuItem =
+  "flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-semibold no-underline transition";
+const sectionLabel =
+  "muted px-2.5 pb-0.5 pt-1 text-[11px] font-semibold uppercase tracking-wider";
 
 /** Closes a <details> menu after navigation and on outside click or Escape. */
 function useCloseOnNavigate(path: string) {
@@ -52,17 +55,20 @@ function useCloseOnNavigate(path: string) {
 }
 
 /**
- * Top bar: inside a lab shows Schedule and Guide; Account menu shows your signed-in
- * email, lab-specific links (My bookings, Admin, Schedule sheet), platform links
- * (Create a lab, Account & settings), and Sign out.
+ * Compact 1-row top-right navigation: identical on smartphone and desktop.
+ * Shows Sign in when logged out, or a single Account dropdown with clearly labeled
+ * lab-specific items (Schedule, My bookings, Lab admin) and global items (My account, Sign out).
+ * Lab switching and "+ Create a lab" live in the top-left LabSwitcher; Guide lives in the lab header.
  */
 export function SiteNav({
   base,
+  labLabel,
   signedIn,
   email,
   isAdmin,
 }: {
   base: string | null;
+  labLabel: string | null;
   signedIn: boolean;
   email: string | null;
   isAdmin: boolean;
@@ -71,71 +77,61 @@ export function SiteNav({
   const inProject = base !== null;
   const path = inProject ? pathInProject(full, base.slice(1)) : full;
   const href = (p: string) => (!inProject ? p : p === "/" ? (base ?? "/") : `${base ?? ""}${p}`);
-  const MAIN: Item[] = inProject
-    ? [
-        { href: "/", label: "Schedule", icon: "calendar", match: (p) => p === "/" || p.startsWith("/book") },
-        { href: "/guide", label: "Guide", icon: "help", match: (p) => p === "/guide" },
-      ]
-    : [];
   const account = useCloseOnNavigate(full);
-  const phone = useCloseOnNavigate(full);
   const signOutDialog = useRef<HTMLDialogElement>(null);
 
-  const projectAccountItems: Item[] =
+  const labItems: Item[] =
     signedIn && inProject
       ? [
+          { href: "/", label: "Schedule", icon: "calendar", match: (p) => p === "/" || p.startsWith("/book") },
           { href: "/me", label: "My bookings", icon: "bookings", match: (p) => p.startsWith("/me") },
           ...(isAdmin
-            ? [{ href: "/admin/bookings", label: "Admin", icon: "shield" as const, match: (p: string) => p.startsWith("/admin") }]
+            ? [{ href: "/admin/bookings", label: "Lab admin", icon: "shield" as const, match: (p: string) => p.startsWith("/admin") }]
             : []),
         ]
       : [];
-  const platformAccountItems: Item[] = signedIn
-    ? [
-        { href: "/new", label: "Create a lab", icon: "plus", match: (p) => p === "/new" },
-        { href: "/account", label: "Account & settings", icon: "user", match: (p) => p === "/account" },
-      ]
-    : [];
 
-  const link = (i: Item, cls: string) => (
-    <Link key={i.href} href={href(i.href)} aria-current={i.match(path) ? "page" : undefined} className={`${cls} ${i.match(path) ? active : idle}`}>
+  const link = (i: Item) => (
+    <Link
+      key={i.href}
+      href={href(i.href)}
+      aria-current={i.match(path) ? "page" : undefined}
+      className={`${menuItem} ${i.match(path) ? active : idle}`}
+    >
       <NavLinkContent icon={i.icon} label={i.label} />
     </Link>
   );
-  const platformLink = (i: Item, cls: string) => (
-    <Link key={i.href} href={i.href} aria-current={i.match(full) ? "page" : undefined} className={`${cls} ${i.match(full) ? active : idle}`}>
-      <NavLinkContent icon={i.icon} label={i.label} />
-    </Link>
-  );
+
   const openSignOut = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.closest("details")?.removeAttribute("open");
     signOutDialog.current?.showModal();
   };
-  const signOut = (
-    <button type="button" onClick={openSignOut} className={`${menuItem} w-full cursor-pointer text-left`}>
-      <Icon name="logout" />
-      Sign out
-    </button>
-  );
-  const signIn = (
-    <Link href="/login" className="btn btn-sm !gap-1.5">
-      <Icon name="login" />
-      Sign in
-    </Link>
-  );
-  const accountActive = projectAccountItems.some((i) => i.match(path)) || platformAccountItems.some((i) => i.match(full));
-  const hasMobileMenu = MAIN.length > 0 || signedIn;
+
+  const initial = email?.trim().charAt(0).toUpperCase() || null;
+  const onAccountPage = full === "/account";
+  const accountActive =
+    onAccountPage || (inProject && (path.startsWith("/me") || path.startsWith("/admin")));
 
   return (
     <>
-      <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
-        {MAIN.map((i) => link(i, navBtn))}
-        {MAIN.length > 0 && <span className="mx-1 h-6 w-px bg-line" aria-hidden="true" />}
+      <nav aria-label="Main" className="flex items-center">
         {signedIn ? (
           <details ref={account} className="group relative">
-            <summary className={`${navBtn} ${accountActive ? triggerActive : triggerIdle} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
-              <Icon name="user" />
-              Account
+            <summary
+              aria-label="Account menu"
+              className={`${navBtn} ${accountActive ? triggerActive : triggerIdle} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
+            >
+              {initial ? (
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-accent-border bg-accent-soft text-xs font-extrabold text-accent"
+                >
+                  {initial}
+                </span>
+              ) : (
+                <Icon name="user" />
+              )}
+              <span className="hidden sm:inline">Account</span>
               <svg
                 width={14}
                 height={14}
@@ -151,52 +147,50 @@ export function SiteNav({
                 <path d="M4 6l4 4 4-4" />
               </svg>
             </summary>
-            <div className="absolute right-0 mt-2 flex w-64 flex-col gap-1 rounded-xl border border-line bg-surface p-2 shadow-lg">
+
+            <div className="absolute right-0 mt-2 flex w-64 max-w-[calc(100vw-2rem)] flex-col gap-0.5 rounded-xl border border-line-strong bg-surface p-2 shadow-xl">
               {email && (
-                <div className="border-b border-line px-3 pb-2 pt-1">
+                <div className="mb-1 border-b border-line px-2.5 pb-2 pt-1">
                   <p className="muted text-[11px] font-semibold uppercase tracking-wider">Signed in as</p>
                   <p className="truncate text-xs font-medium text-fg" title={email}>{email}</p>
                 </div>
               )}
-              {projectAccountItems.map((i) => link(i, menuItem))}
-              {projectAccountItems.length > 0 && <div className="my-1 border-t border-line" />}
-              {platformAccountItems.map((i) => platformLink(i, menuItem))}
-              <div className="mt-1 border-t border-line pt-1">{signOut}</div>
+
+              {labItems.length > 0 && (
+                <>
+                  <p className={sectionLabel}>{labLabel ?? "This lab"}</p>
+                  {labItems.map(link)}
+                  <div className="my-1.5 border-t border-line" />
+                  <p className={sectionLabel}>Account</p>
+                </>
+              )}
+
+              <Link
+                href="/account"
+                aria-current={onAccountPage ? "page" : undefined}
+                className={`${menuItem} justify-between ${onAccountPage ? active : idle}`}
+              >
+                <NavLinkContent icon="user" label="My account" />
+                <span className="muted text-[11px] font-medium">All labs</span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={openSignOut}
+                className={`${menuItem} w-full cursor-pointer text-left text-fg hover:bg-bad-bg hover:text-bad`}
+              >
+                <Icon name="logout" />
+                Sign out
+              </button>
             </div>
           </details>
         ) : (
-          signIn
+          <Link href="/login" className="btn btn-sm !gap-1.5">
+            <Icon name="login" />
+            Sign in
+          </Link>
         )}
       </nav>
-
-      <div className="flex items-center gap-2 md:hidden">
-        {!signedIn && signIn}
-        {hasMobileMenu && (
-          <details ref={phone} className="group relative">
-            <summary className={`${navBtn} ${triggerIdle} cursor-pointer list-none [&::-webkit-details-marker]:hidden`} aria-label="Menu">
-              <Icon name="menu" />
-              Menu
-            </summary>
-            <nav aria-label="Main" className="absolute right-0 mt-2 flex w-64 flex-col gap-1 rounded-xl border border-line bg-surface p-2 shadow-lg">
-              {email && (
-                <div className="border-b border-line px-3 pb-2 pt-1">
-                  <p className="muted text-[11px] font-semibold uppercase tracking-wider">Signed in as</p>
-                  <p className="truncate text-xs font-medium text-fg" title={email}>{email}</p>
-                </div>
-              )}
-              {MAIN.map((i) => link(i, menuItem))}
-              {signedIn && (
-                <div className={`${MAIN.length > 0 ? "mt-1 border-t border-line pt-1" : ""} flex flex-col gap-1`}>
-                  {projectAccountItems.map((i) => link(i, menuItem))}
-                  {projectAccountItems.length > 0 && <div className="my-1 border-t border-line" />}
-                  {platformAccountItems.map((i) => platformLink(i, menuItem))}
-                  <div className="mt-1 border-t border-line pt-1">{signOut}</div>
-                </div>
-              )}
-            </nav>
-          </details>
-        )}
-      </div>
 
       {signedIn && (
         <dialog
