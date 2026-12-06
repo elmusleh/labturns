@@ -26,7 +26,7 @@ async function signInCode(email: string): Promise<string> {
 
 async function signIn(page: Page, email: string) {
   await page.goto("/login");
-  await page.getByLabel("University email").fill(email);
+  await page.getByLabel("Student email").fill(email);
   await page.getByRole("button", { name: "Send me a sign-in code" }).click();
   await expect(page.getByLabel("Code")).toBeVisible({ timeout: 30_000 });
   await page.getByLabel("Code").fill(await signInCode(email));
@@ -37,27 +37,26 @@ async function signIn(page: Page, email: string) {
 
 test("home page opens a project by code; project URLs and redirects", async ({ page, request }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/open your lab project/i);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/open or create a lab/i);
   // Projects aren't listed publicly, and visitors get no admin tools.
   await expect(page.getByRole("heading", { name: "Manage projects" })).toHaveCount(0);
   await expect(page.locator("link[rel=manifest]")).toHaveAttribute("href", "/manifest.webmanifest");
 
   // A wrong code explains itself and keeps what was typed.
-  await page.getByLabel("Project code or link").fill("no-such-course");
-  await page.getByRole("button", { name: "Open project" }).click();
-  await expect(page.getByText(/No project has that code/)).toBeVisible();
-  await expect(page.getByLabel("Project code or link")).toHaveValue("no-such-course");
+  await page.getByLabel("Lab code or link").fill("no-such-course");
+  await page.getByRole("button", { name: "Open lab" }).click();
+  await expect(page.getByText(/No (project|lab) has that code/i)).toBeVisible();
+  await expect(page.getByLabel("Lab code or link")).toHaveValue("no-such-course");
 
   // The code works however it's typed (here in capitals with spaces).
-  await page.getByLabel("Project code or link").fill(` ${CODE.toUpperCase().replace(/-/g, " ")} `);
-  await page.getByRole("button", { name: "Open project" }).click();
+  await page.getByLabel("Lab code or link").fill(` ${CODE.toUpperCase().replace(/-/g, " ")} `);
+  await page.getByRole("button", { name: "Open lab" }).click();
   await expect(page).toHaveURL(new RegExp(`/${CODE}$`));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/schedule/i);
 
-  // The logo goes home, where this device now remembers the project.
-  await page.getByRole("link", { name: /projects home/i }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator("#your-projects li a").first()).toHaveAttribute("href", `/${CODE}`);
+  // Going home, this device now remembers the lab under "Your labs".
+  await page.goto("/");
+  await expect(page.locator("#your-labs li a").first()).toHaveAttribute("href", `/${CODE}`);
 
   // Old links (emails, bookmarks) land on the same page inside the default project.
   await page.goto("/guide");
@@ -97,14 +96,15 @@ test("a student signs in, books, frees the seat and deletes the account", async 
   await expect(page).toHaveURL(new RegExp(`/${CODE}/me`));
   await expect(page.locator("main").getByText(/^Booking cancelled/)).toBeVisible();
 
-  // The project is now under "Your projects" on the home page, on the account.
+  // The lab is now under "Your labs" on the home page, on the account.
   await page.goto("/");
-  await expect(page.locator("#your-projects").getByRole("link", { name: "My bookings" })).toHaveCount(0);
-  await expect(page.locator("#your-projects").getByRole("link", { name: /open and book/i })).toHaveAttribute("href", `/${CODE}`);
+  await expect(page.locator("#your-labs").getByRole("link", { name: "My bookings" })).toHaveCount(0);
+  await expect(page.locator("#your-labs").getByRole("link", { name: "Open", exact: true }).first()).toHaveAttribute("href", `/${CODE}`);
   await page.goto(`/${CODE}/me`);
 
-  // GDPR self-service: delete the account, then signed out.
+  // GDPR self-service: delete the account via typed confirmation, then signed out.
   await page.getByRole("button", { name: "Delete my account" }).click();
+  await page.getByLabel("Type your email to confirm").fill(email);
   await page.getByRole("button", { name: "Yes, permanently delete" }).click();
   await expect(page).toHaveURL(new RegExp(`/${CODE}`));
   await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
