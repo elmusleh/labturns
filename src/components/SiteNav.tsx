@@ -57,8 +57,8 @@ function useCloseOnNavigate(path: string) {
 /**
  * Compact 1-row top-right navigation: identical on smartphone and desktop.
  * Shows Sign in when logged out, or a single Account dropdown with clearly labeled
- * lab-specific items (Schedule, My bookings, Lab admin) and global items (My account, Sign out).
- * Lab switching and "+ Create a lab" live in the top-left LabSwitcher; Guide lives in the lab header.
+ * lab-specific items (Schedule, My bookings, Guide, Lab admin) and global items (My account, Sign out).
+ * Lab switching and "+ Create a lab" live in the top-left LabSwitcher; Guide is also linked from the lab header.
  */
 export function SiteNav({
   base,
@@ -85,6 +85,7 @@ export function SiteNav({
       ? [
           { href: "/", label: "Schedule", icon: "calendar", match: (p) => p === "/" || p.startsWith("/book") },
           { href: "/me", label: "My bookings", icon: "bookings", match: (p) => p.startsWith("/me") },
+          { href: "/guide", label: "Guide", icon: "help", match: (p) => p.startsWith("/guide") },
           ...(isAdmin
             ? [{ href: "/admin/bookings", label: "Lab admin", icon: "shield" as const, match: (p: string) => p.startsWith("/admin") }]
             : []),
