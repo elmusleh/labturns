@@ -3,7 +3,7 @@ import { PLATFORM_NAME } from "./brand";
 export type IcsEvent = { uid: string; start: string; end: string; summary: string; location?: string | null; description?: string; url?: string };
 
 const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-const escape = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+const escape = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 
 /** Lines longer than 75 octets are folded as the standard requires. */
 function fold(line: string): string {
