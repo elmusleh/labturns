@@ -136,6 +136,7 @@ export async function materializeSeries(seriesId: string): Promise<number> {
       berlinMidnight(today),
       berlinMidnight(addDays(today, 195)),
       series.project_id,
+      { fresh: true },
     );
     const freeBySession = new Map(groupDays(schedRows, nowMs).map((d) => [d.sessionId, d.free]));
     openUpcomingCount = upcoming.filter((u) => (freeBySession.get(u.id) ?? 0) > 0).length;

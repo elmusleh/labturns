@@ -45,9 +45,9 @@ export async function bookingProjectPath(bookingId: string | null | undefined): 
 /** Keeps a project on the signed-in student's home page ("Your projects"). Never fails the caller. */
 export async function rememberProject(projectId: string, userId: string): Promise<void> {
   try {
-    const { createClient } = await import("@/lib/supabase/server");
-    const supabase = await createClient();
-    await supabase.from("project_members").upsert({ project_id: projectId, user_id: userId }, { onConflict: "project_id,user_id", ignoreDuplicates: true });
+    await createAdminClient()
+      .from("project_members")
+      .upsert({ project_id: projectId, user_id: userId }, { onConflict: "project_id,user_id", ignoreDuplicates: true });
   } catch {
     /* a convenience only */
   }

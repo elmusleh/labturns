@@ -5,6 +5,7 @@ import { env } from "@/lib/env";
 import { sendMany } from "@/lib/email/send";
 import { getTodayEmailQuota, sendWebhookAlert } from "@/lib/email/quota-server";
 import { capacityWarning, prePurgeWarning, setupAlert, withProject } from "@/lib/email/templates";
+import { invalidateScheduleCache } from "@/lib/cache";
 import { refreshDemoLab } from "@/lib/demo";
 import { checkHumanCheck } from "@/lib/health";
 import { summariseCapacity, type CapacityRow } from "@/lib/capacity";
@@ -58,11 +59,18 @@ export async function GET(request: NextRequest) {
   // Rolling recurring sessions: materialize upcoming occurrences as older sessions pass.
   let seriesSessionsAdded = 0;
   for (const p of projects ?? []) {
-    seriesSessionsAdded += await topUpProjectSeries(p.id);
+    const added = await topUpProjectSeries(p.id);
+    if (added > 0) {
+      seriesSessionsAdded += added;
+      invalidateScheduleCache(p.id, { includeDirectory: true, mode: "route" });
+    }
   }
 
   // Optional public sandbox (/demo): clear bookings older than 24h and keep rolling sessions fresh.
   const demo = await refreshDemoLab();
+  if (demo.projectId && (demo.clearedBookings > 0 || demo.sessionsAdded > 0)) {
+    invalidateScheduleCache(demo.projectId, { includeDirectory: demo.sessionsAdded > 0, mode: "route" });
+  }
 
   // Capacity warning per open project, to its coordinator and staff (at most every 3 days).
   let capacityEmails = 0;

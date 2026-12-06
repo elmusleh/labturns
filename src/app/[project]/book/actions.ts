@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth";
+import { invalidateScheduleCache } from "@/lib/cache";
 import { isAllowedForProject } from "@/lib/domain";
 import { ruleCode } from "@/lib/errors";
 import { notifyWaitlistForBooking, sendBookingConfirmation } from "@/lib/notify";
@@ -61,8 +62,10 @@ export async function bookGroup(formData: FormData) {
     p_open: true,
   });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
-  await rememberProject((await requireProject()).id, user.id);
-  await topUpSeriesForSession(d.sessionId);
+  const project = await requireProject();
+  await rememberProject(project.id, user.id);
+  const added = await topUpSeriesForSession(d.sessionId);
+  invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
   await sendBookingConfirmation(bookingId);
   const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
   redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=booked` : "/me?ok=booked"));
@@ -86,7 +89,9 @@ export async function moveBooking(formData: FormData) {
     p_group_id: d.hardwareId,
   });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
-  await topUpSeriesForSession(d.sessionId);
+  const project = await requireProject();
+  const added = await topUpSeriesForSession(d.sessionId);
+  invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
   await notifyWaitlistForBooking(d.moveId);
   const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
   redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=moved` : "/me?ok=moved"));
@@ -110,12 +115,15 @@ export async function updateBooking(formData: FormData) {
     p_open: true,
   });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
+  const project = await requireProject();
+  let added = 0;
   if (before && parsed.data.seats < before.seats) {
     await notifyWaitlistForBooking(parsed.data.bookingId);
   } else if (before && parsed.data.seats > before.seats) {
     const sid = (before.turn as unknown as { session_id: string } | null)?.session_id;
-    if (sid) await topUpSeriesForSession(sid);
+    if (sid) added = await topUpSeriesForSession(sid);
   }
+  invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
   redirect(back(ret, { ok: "updated" }));
 }
 
@@ -127,6 +135,7 @@ export async function cancelBooking(formData: FormData) {
   const supabase = await createClient();
   const { error } = await supabase.rpc("cancel_booking", { p_booking_id: id.data });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
+  invalidateScheduleCache((await requireProject()).id);
   await notifyWaitlistForBooking(id.data);
   redirect(back(ret, { ok: "cancelled" }));
 }

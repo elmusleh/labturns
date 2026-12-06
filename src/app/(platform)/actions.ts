@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { getUser, requirePlatformAdmin, requireUser } from "@/lib/auth";
+import { invalidateProjectCache, invalidateScheduleCache } from "@/lib/cache";
 import { isValidEmail, normaliseEmail } from "@/lib/domain";
 import { isDemoCode, parseProjectCode, projectHref } from "@/lib/paths";
 import { rememberProject } from "@/lib/project";
@@ -87,18 +88,19 @@ export async function deleteProject(f: FormData) {
   const id = String(f.get("projectId") ?? "");
   const typed = String(f.get("confirm") ?? "").trim().toLowerCase();
   const returnTo = String(f.get("returnTo") ?? "");
-  const back = (err: string) => redirect(returnTo.startsWith("/") && !returnTo.startsWith("//") ? `${returnTo}?error=${err}#danger-zone` : `/?error=${err}`);
+  const back = (err: string): never => redirect(returnTo.startsWith("/") && !returnTo.startsWith("//") ? `${returnTo}?error=${err}#danger-zone` : `/?error=${err}`);
 
   if (!uuid.test(id)) back("unknown");
   const supabase = await createClient();
   const { data: isAdmin } = await supabase.rpc("is_project_admin", { p_project_id: id });
   if (!isAdmin) back("admin_only");
 
-  const { data: p } = await supabase.from("projects").select("project_slug").eq("id", id).single();
-  if (!p || typed !== p.project_slug) back("confirm_code_mismatch");
+  const { data: p } = await supabase.from("projects").select("project_slug, previous_project_slugs").eq("id", id).single();
+  if (!p || typed !== p.project_slug) return back("confirm_code_mismatch");
 
   const { error } = await supabase.from("projects").delete().eq("id", id);
   if (error) back("unknown");
+  invalidateProjectCache({ id, slugs: [p.project_slug, ...(p.previous_project_slugs ?? [])], includeSchedule: true });
   redirect("/?ok=project_deleted");
 }
 
@@ -126,7 +128,15 @@ export async function deleteMyPlatformAccount(f: FormData) {
     redirect("/account?error=last_admin#del-account");
   }
 
+  const { data: userBookings } = await admin
+    .from("bookings")
+    .select("project_id")
+    .eq("user_id", user.id)
+    .eq("status", "active");
   await admin.from("bookings").delete().eq("user_id", user.id);
+  for (const pid of new Set((userBookings ?? []).map((b) => b.project_id))) {
+    invalidateScheduleCache(pid);
+  }
   await admin.from("waitlist").delete().eq("user_id", user.id);
   await admin.from("walkin_done").delete().eq("user_id", user.id);
   await admin.from("project_members").delete().eq("user_id", user.id);

@@ -86,7 +86,7 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   if (format === "xlsx") {
     const now = Date.now();
     const today = berlinDay(new Date(now));
-    const schedRows = await getPublicSchedule(berlinMidnight(addDays(today, -60)), berlinMidnight(addDays(today, 139)));
+    const schedRows = await getPublicSchedule(berlinMidnight(addDays(today, -60)), berlinMidnight(addDays(today, 139)), p.id, { fresh: true });
     const allDays = groupDays(schedRows, now);
     const days = scope === "all" ? allDays : allDays.filter((d) => !d.past);
     const buf = await buildAdminExportWorkbook(projectLabel(p), rows, days);

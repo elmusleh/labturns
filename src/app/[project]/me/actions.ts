@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { invalidateScheduleCache } from "@/lib/cache";
 import { notifyWaitlistForBooking } from "@/lib/notify";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -34,15 +35,20 @@ export async function deleteMyAccount(f: FormData) {
   const nowIso = new Date().toISOString();
   const { data: upcoming } = await supabase
     .from("bookings")
-    .select("id, turns!inner(ends_at)")
+    .select("id, project_id, turns!inner(ends_at)")
     .eq("user_id", user.id)
     .eq("status", "active")
     .gt("turns.ends_at", nowIso);
 
+  const affectedProjects = new Set<string>();
   for (const b of upcoming ?? []) {
     const { error } = await supabase.rpc("cancel_booking", { p_booking_id: b.id });
-    if (!error) await notifyWaitlistForBooking(b.id);
+    if (!error) {
+      affectedProjects.add(b.project_id);
+      await notifyWaitlistForBooking(b.id);
+    }
   }
+  for (const pid of affectedProjects) invalidateScheduleCache(pid);
 
   await admin.from("waitlist").delete().eq("user_id", user.id);
   await admin.from("project_staff").delete().eq("email", email);

@@ -1,5 +1,5 @@
 import "server-only";
-import { listProjects, type ProjectListItem } from "@/lib/public";
+import { listProjectsSummary, type ProjectSummary } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -8,21 +8,31 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * lockout or stranding of active student bookings on account deletion.
  */
 export async function accountDeletionBlockers(email: string, isPlatformAdmin: boolean): Promise<{
-  soleAdminLabs: ProjectListItem[];
+  soleAdminLabs: ProjectSummary[];
   solePlatformAdmin: boolean;
 }> {
   const lower = email.toLowerCase();
   const admin = createAdminClient();
-  const [projects, { data: myStaff }, { data: allStaff }, { count: paCount }] = await Promise.all([
-    listProjects(),
+  const [{ data: myStaff }, { count: paCount }] = await Promise.all([
     admin.from("project_staff").select("project_id").eq("email", lower),
-    admin.from("project_staff").select("project_id"),
     isPlatformAdmin
       ? admin.from("platform_admins").select("email", { count: "exact", head: true })
       : Promise.resolve({ count: 0 }),
   ]);
 
   const myStaffIds = new Set((myStaff ?? []).map((r) => r.project_id));
+  const solePlatformAdmin = isPlatformAdmin && (paCount ?? 0) <= 1;
+
+  // Fast path for regular students: zero staff rows → skip scanning all projects and all staff.
+  if (myStaffIds.size === 0) {
+    return { soleAdminLabs: [], solePlatformAdmin };
+  }
+
+  const [projects, { data: allStaff }] = await Promise.all([
+    listProjectsSummary(),
+    admin.from("project_staff").select("project_id").in("project_id", [...myStaffIds]),
+  ]);
+
   const staffCounts = new Map<string, number>();
   for (const r of allStaff ?? []) {
     staffCounts.set(r.project_id, (staffCounts.get(r.project_id) ?? 0) + 1);
@@ -31,7 +41,6 @@ export async function accountDeletionBlockers(email: string, isPlatformAdmin: bo
   const soleAdminLabs = projects.filter(
     (p) => p.status !== "archived" && myStaffIds.has(p.id) && (staffCounts.get(p.id) ?? 0) <= 1,
   );
-  const solePlatformAdmin = isPlatformAdmin && (paCount ?? 0) <= 1;
 
   return { soleAdminLabs, solePlatformAdmin };
 }

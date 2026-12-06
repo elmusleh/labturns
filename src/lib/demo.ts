@@ -8,9 +8,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * clears stale demo bookings/waitlists older than 24 hours so visitors always find
  * open spots, and tops up rolling recurring sessions. Never touches any other lab.
  */
-export async function refreshDemoLab(): Promise<{ found: boolean; clearedBookings: number; sessionsAdded: number }> {
+export async function refreshDemoLab(): Promise<{ found: boolean; projectId: string | null; clearedBookings: number; sessionsAdded: number }> {
   const slug = env.demoLabSlug();
-  if (!slug) return { found: false, clearedBookings: 0, sessionsAdded: 0 };
+  if (!slug) return { found: false, projectId: null, clearedBookings: 0, sessionsAdded: 0 };
 
   const admin = createAdminClient();
   const { data: demo } = await admin
@@ -21,7 +21,7 @@ export async function refreshDemoLab(): Promise<{ found: boolean; clearedBooking
 
   // Safety guard: only auto-reset if the project exists, is open, and is genuinely open-access.
   if (!demo || demo.status !== "open" || (demo.allowed_domains?.length ?? 0) > 0) {
-    return { found: false, clearedBookings: 0, sessionsAdded: 0 };
+    return { found: false, projectId: null, clearedBookings: 0, sessionsAdded: 0 };
   }
 
   const cutoff = new Date(Date.now() - 24 * 3600_000).toISOString();
@@ -41,6 +41,7 @@ export async function refreshDemoLab(): Promise<{ found: boolean; clearedBooking
   const sessionsAdded = await topUpProjectSeries(demo.id);
   return {
     found: true,
+    projectId: demo.id,
     clearedBookings: deletedBookings?.length ?? 0,
     sessionsAdded,
   };

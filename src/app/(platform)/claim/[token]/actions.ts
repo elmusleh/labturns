@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { invalidateScheduleCache } from "@/lib/cache";
 import { env } from "@/lib/env";
 import { ruleCode } from "@/lib/errors";
 import { notifySeatClaimed, sendBookingConfirmation } from "@/lib/notify";
@@ -27,9 +28,10 @@ export async function claimSeatAction(formData: FormData) {
 
   const admin = createAdminClient();
   const [{ data: src }, { data: created }] = await Promise.all([
-    admin.from("bookings").select("seats").eq("id", payload.b).maybeSingle(),
+    admin.from("bookings").select("seats, project_id").eq("id", payload.b).maybeSingle(),
     admin.from("bookings").select("turn_id").eq("id", newBookingId).maybeSingle(),
   ]);
+  if (src?.project_id) invalidateScheduleCache(src.project_id);
 
   await Promise.all([
     sendBookingConfirmation(newBookingId),

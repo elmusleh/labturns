@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
+import { getUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { icsEvent } from "@/lib/ics";
 import { PLATFORM_SLUG, projectShortName } from "@/lib/brand";
 import { getPublicSettings } from "@/lib/public";
-import { createClient } from "@/lib/supabase/server";
 import { getMyBookings } from "@/app/[project]/book/data";
 import { projectForSegment, projectPath } from "@/lib/project";
 
@@ -11,9 +11,8 @@ import { projectForSegment, projectPath } from "@/lib/project";
 export async function GET(_req: Request, ctx: RouteContext<"/[project]/me/booking/[id]/ics">) {
   const { id, project } = await ctx.params;
   if (!(await projectForSegment(project))) return new NextResponse("Not found", { status: 404 });
-  const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return NextResponse.redirect(new URL("/login", env.siteUrl()));
+  const user = await getUser();
+  if (!user) return NextResponse.redirect(new URL("/login", env.siteUrl()));
   const [mine, settings, base] = await Promise.all([getMyBookings("upcoming"), getPublicSettings(), projectPath()]);
   const b = mine.find((x) => x.id === id);
   if (!b) return new NextResponse("Booking not found", { status: 404 });

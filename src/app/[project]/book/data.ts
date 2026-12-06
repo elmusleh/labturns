@@ -1,4 +1,6 @@
 import "server-only";
+import { cache } from "react";
+import { getUser } from "@/lib/auth";
 import { getPublicSettings } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
 
@@ -87,17 +89,15 @@ function toMyBooking(b: BookingQueryRow): MyBooking {
 }
 
 /** The signed-in student's active bookings in the project in the URL (RLS: own rows only), upcoming or past. */
-export async function getMyBookings(scope: "upcoming" | "past" = "upcoming"): Promise<MyBooking[]> {
-  const project = await getPublicSettings();
-  if (!project) return [];
+export const getMyBookings = cache(async (scope: "upcoming" | "past" = "upcoming"): Promise<MyBooking[]> => {
+  const [project, user] = await Promise.all([getPublicSettings(), getUser()]);
+  if (!project || !user) return [];
   const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return [];
-  const q = supabase.from("bookings").select(MY_SELECT).eq("user_id", auth.user.id).eq("project_id", project.id).eq("status", "active");
+  const q = supabase.from("bookings").select(MY_SELECT).eq("user_id", user.id).eq("project_id", project.id).eq("status", "active");
   const nowIso = new Date().toISOString();
   const { data } = await (scope === "upcoming" ? q.gt("turns.ends_at", nowIso) : q.lte("turns.ends_at", nowIso));
   return ((data ?? []) as unknown as BookingQueryRow[]).map(toMyBooking).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-}
+});
 
 export const getMyUpcoming = () => getMyBookings("upcoming");
 

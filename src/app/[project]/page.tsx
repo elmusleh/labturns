@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { AutoRefreshOnFocus } from "@/components/AutoRefreshOnFocus";
 import { DayNav } from "@/components/DayNav";
 import { DomainMismatchBanner } from "@/components/DomainMismatchBanner";
@@ -8,13 +9,14 @@ import { ScheduleDayView } from "@/components/ScheduleDayView";
 import { ScheduleViewSwitch } from "@/components/ScheduleViewSwitch";
 import { getUser } from "@/lib/auth";
 import { isAllowedForProject } from "@/lib/domain";
-import { getPublicSchedule, getPublicSettings } from "@/lib/public";
+import { projectHref } from "@/lib/paths";
+import { getPublicSchedule } from "@/lib/public";
 import { applyRollingScheduleWindow } from "@/lib/recurrence";
 import { groupDays, withoutBooking } from "@/lib/schedule";
 import { addDays, berlinDay, berlinMidnight, formatDay, formatRange, formatShortDay, relativeTurn } from "@/lib/time";
 import { getMyUpcoming, manageHref } from "./book/data";
 import { timeHref } from "./book/time/href";
-import { projectPath, rememberProject, requireProject } from "@/lib/project";
+import { rememberProject, requireProject } from "@/lib/project";
 
 /** Request time, read once per render outside the component body. */
 function requestTime(): number {
@@ -26,19 +28,19 @@ function requestTime(): number {
  * Ends with a note that the schedule is complete and when the final submission is due.
  */
 export default async function Home({ searchParams }: PageProps<"/[project]">) {
-  const sp = await searchParams;
-  const user = await getUser();
-  const base = await projectPath();
-  const project = await requireProject();
-  // Opening a project while signed in keeps it under "Your projects" on the home page.
-  if (user && project.status !== "draft") await rememberProject(project.id, user.id);
+  const [sp, user, project] = await Promise.all([searchParams, getUser(), requireProject()]);
+  const base = projectHref(project.project_slug);
+  // Opening a project while signed in keeps it under "Your projects" on the home page (runs after streaming the response).
+  if (user && project.status !== "draft") {
+    after(() => rememberProject(project.id, user.id));
+  }
   const now = requestTime();
   const today = berlinDay(new Date(now));
-  const [rows, mineList, settings] = await Promise.all([
-    getPublicSchedule(berlinMidnight(today), berlinMidnight(addDays(today, 199))),
+  const [rows, mineList] = await Promise.all([
+    getPublicSchedule(berlinMidnight(today), berlinMidnight(addDays(today, 199)), project.id),
     user ? getMyUpcoming() : Promise.resolve([]),
-    getPublicSettings(),
   ]);
+  const settings = project;
   const moveId = typeof sp.move === "string" ? sp.move : undefined;
   const onlyFree = sp.free === "1";
   const showAll = sp.all === "1";

@@ -8,7 +8,7 @@ import { PLATFORM_NAME, projectLabel, projectShortName } from "@/lib/brand";
 import { getRepoUrl } from "@/lib/legal";
 import { projectHref } from "@/lib/paths";
 import { getProjectSlug } from "@/lib/project";
-import { getPublicSettings, listProjects } from "@/lib/public";
+import { getPublicSettings, listProjectsSummary } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const COPYRIGHT_YEAR = 2026;
@@ -30,17 +30,22 @@ async function HeaderBrand({ slug }: { slug: string | null }) {
 
   let labs: SwitcherLab[] = current ? [current] : [];
   if (user) {
-    const admin = createAdminClient();
-    const email = user.email.toLowerCase();
-    const [allProjects, { data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
-      listProjects(),
-      admin.from("project_staff").select("project_id").eq("email", email),
-      admin.from("project_members").select("project_id").eq("user_id", user.id),
-      admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active"),
-    ]);
-    const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
-    const memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
-    const bookedIn = new Set((bookingRows ?? []).map((r) => r.project_id));
+    const allProjects = await listProjectsSummary();
+    let staffOf = new Set<string>();
+    let memberOf = new Set<string>();
+    let bookedIn = new Set<string>();
+    if (!user.isPlatformAdmin) {
+      const admin = createAdminClient();
+      const email = user.email.toLowerCase();
+      const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
+        admin.from("project_staff").select("project_id").eq("email", email),
+        admin.from("project_members").select("project_id").eq("user_id", user.id),
+        admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active"),
+      ]);
+      staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
+      memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
+      bookedIn = new Set((bookingRows ?? []).map((r) => r.project_id));
+    }
     const canManage = (id: string) => user.isPlatformAdmin || staffOf.has(id);
 
     const mine = allProjects

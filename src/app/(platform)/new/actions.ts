@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { invalidateProjectCache } from "@/lib/cache";
 import { env } from "@/lib/env";
 import { ruleCode } from "@/lib/errors";
 import { applyLabTemplateToProject, getSandboxTemplate } from "@/lib/lab-import";
@@ -107,8 +108,10 @@ export async function createProject(f: FormData) {
     await applyLabTemplateToProject(supabase, projectId, importTemplate, {
       includeSampleReservations: includeSamples,
     });
+    invalidateProjectCache({ id: projectId, slugs: [d.project_slug], includeSchedule: true });
     redirect(projectHref(d.project_slug, "/admin/settings?ok=template_imported"));
   }
 
+  invalidateProjectCache({ id: projectId, slugs: [d.project_slug], includeSchedule: true });
   redirect(projectHref(d.project_slug, "/admin/settings?ok=project_created"));
 }

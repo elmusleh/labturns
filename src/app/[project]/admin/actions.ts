@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAdmin, type SessionUser } from "@/lib/auth";
+import { invalidateProjectCache, invalidateScheduleCache } from "@/lib/cache";
 import { createClient } from "@/lib/supabase/server";
 import { ruleCode } from "@/lib/errors";
 import { normaliseEmail, isValidEmail } from "@/lib/domain";
@@ -178,6 +179,11 @@ export async function saveSettings(f: FormData) {
   if (error) go(`${base}/admin/settings`, "error", error.message.includes("project_code_taken") || error.code === "23505" ? "project_code_taken" : "unknown");
   // If the admin increased the rolling open-session target, top up active recurring schedules right away.
   await topUpProjectSeries(project.id);
+  invalidateProjectCache({
+    id: project.id,
+    slugs: [oldSlug, d.project_slug, ...project.previous_project_slugs],
+    includeSchedule: true,
+  });
   // Same address: refresh the project frame (status banner, badge, footer). A new code is a
   // different URL, which renders the frame fresh anyway.
   if (d.project_slug === oldSlug) revalidatePath(projectHref(oldSlug), "layout");
@@ -205,6 +211,7 @@ export async function addLabGroup(f: FormData) {
     const { error: kitErr } = await supabase.from("kits").insert(fresh);
     if (kitErr) go(`${base}/admin/hardware`, "error", "unknown");
   }
+  invalidateScheduleCache(project.id);
   go(`${base}/admin/hardware`, "ok", "saved");
 }
 
@@ -221,6 +228,7 @@ export async function updateLabGroup(f: FormData) {
     .update({ name: fullName, note: text(f, "note") })
     .eq("id", id.data!)
     .eq("project_id", project.id);
+  if (!error) invalidateScheduleCache(project.id);
   go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
 
@@ -259,6 +267,7 @@ export async function deleteLabGroup(f: FormData) {
   // Clean up any legacy lab rows pointing to this hardware type so FK restrict doesn't block deletion.
   await supabase.from("labs").delete().eq("lab_group_id", id.data!).eq("project_id", project.id);
   const { error } = await supabase.from("lab_groups").delete().eq("id", id.data!).eq("project_id", project.id);
+  invalidateScheduleCache(project.id);
   go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "hardware_deleted");
 }
 
@@ -279,6 +288,7 @@ export async function saveLab(f: FormData) {
   const row = { project_id: project.id, code: d.code.trim(), title: d.title.trim(), lab_group_id: d.lab_group_id, sort: d.sort, note: d.note.trim() || null, active: f.get("active") === "on" };
   const supabase = await createClient();
   const { error } = d.id ? await supabase.from("labs").update(row).eq("id", d.id).eq("project_id", project.id) : await supabase.from("labs").insert(row);
+  if (!error) invalidateScheduleCache(project.id);
   go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
 
@@ -289,6 +299,7 @@ export async function addKit(f: FormData) {
   if (!group.success || !label) go(`${base}/admin/hardware`, "error", "unknown");
   const supabase = await createClient();
   const { error } = await supabase.from("kits").insert({ project_id: project.id, lab_group_id: group.data!, label: label!, note: text(f, "note") });
+  if (!error) invalidateScheduleCache(project.id);
   go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
 
@@ -331,6 +342,7 @@ export async function setUnitCount(f: FormData) {
     if (free.length < surplus) go(`${base}/admin/hardware`, "error", "kit_has_bookings");
     for (const k of free.slice(0, surplus)) await supabase.rpc("set_kit_available", { p_kit_id: k.id, p_available: false });
   }
+  invalidateScheduleCache(project.id);
   go(`${base}/admin/hardware`, "ok", "saved");
 }
 
@@ -343,6 +355,7 @@ export async function setKitAvailable(f: FormData) {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("set_kit_available", { p_kit_id: id.data!, p_available: available });
   if (error) go(`${base}/admin/hardware`, "error", ruleCode(error));
+  invalidateScheduleCache(project.id);
   if (!available && data?.length) await notifyStaffCancellation(data.map((r) => r.booking_id), "kit_unavailable");
   go(`${base}/admin/hardware`, "ok", "saved");
 }
@@ -364,6 +377,7 @@ export async function deleteKit(f: FormData) {
     await notifyStaffCancellation(affectedIds, "kit_unavailable");
   }
   const { error } = await supabase.from("kits").delete().eq("id", id.data!).eq("project_id", project.id);
+  if (!error) invalidateScheduleCache(project.id);
   go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
 
@@ -379,6 +393,7 @@ async function rememberSessionType(project: Project, rawKind: string) {
     .from("projects")
     .update({ session_types: [...current, label] })
     .eq("id", project.id);
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug] });
 }
 
 export async function addSessionType(f: FormData) {
@@ -393,6 +408,7 @@ export async function addSessionType(f: FormData) {
       .update({ session_types: [...current, label] })
       .eq("id", project.id);
     if (error) go(`${base}/admin/sessions`, "error", "unknown");
+    invalidateProjectCache({ id: project.id, slugs: [project.project_slug] });
   }
   go(`${base}/admin/sessions`, "ok", "saved");
 }
@@ -407,6 +423,7 @@ export async function removeSessionType(f: FormData) {
     .from("projects")
     .update({ session_types: next })
     .eq("id", project.id);
+  if (!error) invalidateProjectCache({ id: project.id, slugs: [project.project_slug] });
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
 
@@ -508,6 +525,7 @@ export async function addSession(f: FormData) {
     if (error || !created) go(`${base}/admin/sessions`, "error", "unknown");
     await rememberSessionType(project, kind);
     await materializeSeries(created!.id);
+    invalidateScheduleCache(project.id, { includeDirectory: true });
     go(`${base}/admin/sessions`, "ok", "series_created");
   }
 
@@ -524,7 +542,10 @@ export async function addSession(f: FormData) {
     max_people: maxPeople,
     gap_minutes: d.gap_minutes,
   });
-  if (!error) await rememberSessionType(project, kind);
+  if (!error) {
+    await rememberSessionType(project, kind);
+    invalidateScheduleCache(project.id, { includeDirectory: true });
+  }
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
 
@@ -571,8 +592,11 @@ export async function updateSessionRoom(f: FormData) {
     })
     .eq("id", d.sessionId)
     .eq("project_id", project.id);
-  if (!error && oldRoom !== newRoom) {
-    await notifySessionRoomChanged(d.sessionId, oldRoom);
+  if (!error) {
+    invalidateScheduleCache(project.id);
+    if (oldRoom !== newRoom) {
+      await notifySessionRoomChanged(d.sessionId, oldRoom);
+    }
   }
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
@@ -590,7 +614,10 @@ export async function setSeriesActive(f: FormData) {
     .eq("id", id.data!)
     .eq("project_id", project.id);
   if (error) go(`${base}/admin/sessions`, "error", "unknown");
-  if (active) await materializeSeries(id.data!);
+  if (active) {
+    const added = await materializeSeries(id.data!);
+    if (added > 0) invalidateScheduleCache(project.id, { includeDirectory: true });
+  }
   go(`${base}/admin/sessions`, "ok", active ? "series_resumed" : "series_paused");
 }
 
@@ -627,6 +654,7 @@ export async function deleteSeries(f: FormData) {
   }
 
   const { error } = await supabase.from("session_series").delete().eq("id", id.data!).eq("project_id", project.id);
+  if (deleteFuture) invalidateScheduleCache(project.id, { includeDirectory: true });
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "series_stopped");
 }
 
@@ -639,6 +667,7 @@ export async function setSessionCancelled(f: FormData) {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("set_session_cancelled", { p_session_id: id.data!, p_cancelled: cancelled });
   if (error) go(`${base}/admin/sessions`, "error", ruleCode(error));
+  invalidateScheduleCache(project.id, { includeDirectory: true });
   if (cancelled && data?.length) await notifyStaffCancellation(data.map((r) => r.booking_id), "session_cancelled");
   go(`${base}/admin/sessions`, "ok", "saved");
 }
@@ -659,6 +688,7 @@ export async function deleteSession(f: FormData) {
     await notifyStaffCancellation(affectedIds, "session_deleted");
   }
   const { error } = await supabase.from("sessions").delete().eq("id", id.data!).eq("project_id", project.id);
+  if (!error) invalidateScheduleCache(project.id, { includeDirectory: true });
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
 
@@ -666,6 +696,7 @@ export async function regenerateTurns() {
   const { base, project } = await adminContext();
   const supabase = await createClient();
   const { error } = await supabase.rpc("regenerate_turns", { p_project_id: project.id });
+  if (!error) invalidateScheduleCache(project.id);
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? ruleCode(error) : "saved");
 }
 
@@ -678,6 +709,7 @@ export async function adminCancelBooking(f: FormData) {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("cancel_booking", { p_booking_id: id.data! });
   if (error) go(ret, "error", ruleCode(error));
+  invalidateScheduleCache(project.id);
   await notifyStaffCancellation([id.data!], "admin_cancelled");
   if (data?.[0]) await notifyWaitlistForBooking(id.data!);
   go(ret, "ok", "cancelled");
@@ -696,6 +728,7 @@ export async function adminMoveBooking(f: FormData) {
     p_target_turn_id: targetTurnId.data!,
   });
   if (error) go(ret, "error", ruleCode(error));
+  invalidateScheduleCache(project.id);
   const row = data?.[0];
   await notifyBookingMovedByStaff(bookingId.data!, row?.old_letter ?? null);
   go(ret, "ok", "admin_moved");
@@ -767,7 +800,8 @@ export async function adminReserve(f: FormData) {
     p_note: "",
   });
   if (error) go(ret, "error", ruleCode(error));
-  await topUpSeriesForSession(d.sessionId);
+  const added = await topUpSeriesForSession(d.sessionId);
+  invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
 
   if (notifyEmail) {
     const { data: updated } = await supabase.from("turns").select("letter").eq("id", picked!.id).single();
