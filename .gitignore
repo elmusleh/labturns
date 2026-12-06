@@ -49,5 +49,7 @@ supabase/.temp
 /test-results/
 /playwright-report/
 
-# Local IDE/agent config
+# Local IDE/agent config and private developer notes
 .claude/
+.ai-sync/
+SUGGESTIONS.md
