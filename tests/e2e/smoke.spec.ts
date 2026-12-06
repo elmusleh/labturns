@@ -88,7 +88,7 @@ test("a student signs in, books, frees the seat and deletes the account", async 
   await hardware.selectOption({ index: 1 });
   await page.getByRole("button", { name: /^Book group/ }).click();
   await expect(page).toHaveURL(new RegExp(`/${CODE}/book/turn/`));
-  await expect(page.locator("main").getByText(/^Booked\./)).toBeVisible();
+  await expect(page.locator("main").getByText(/^Your booking is confirmed\./)).toBeVisible();
 
   // Free it again.
   await page.getByRole("button", { name: /^Free my/ }).click();
