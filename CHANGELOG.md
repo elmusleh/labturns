@@ -43,6 +43,10 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 - Footer removes the redundant `Projects` link and shows the automatic build/deploy date next to `© 2026 LabTurns`.
 
 ### Fixed
+- **Admin → Hardware deletion & card cleanup** (`src/app/[project]/admin/hardware/page.tsx`, `src/app/[project]/admin/actions.ts`, `src/components/HardwareUnitCountForm.tsx`, `src/components/Confirm.tsx`, `src/lib/errors.ts`):
+  - Fixed `<Confirm>` modals staying open after form submit when a server action redirects with an error, which previously hid `<Flash>` notices behind the backdrop.
+  - Enabled one-click hardware deletion directly from every hardware card (`deleteLabGroup`) and fixed individual unit deletion (`deleteKit`) to notify active upcoming bookings and delete cleanly instead of blocking on historical/cancelled bookings.
+  - Added a confirmation dialog when saving `Units in service` as `0` to choose between **Pause at 0 units** or **Delete hardware** permanently, and removed the redundant `Used for` badge and duplicate unit-count label from hardware card headers.
 - Made the staff-cancellation alert on **My bookings** dismissible (`src/components/StaffCancelledBanner.tsx`): dismissed booking IDs are remembered per lab in `localStorage` so the banner stays dismissed once acknowledged, while automatically reappearing if a new booking is cancelled later.
 - Fixed staff self-removal failing with `At least one admin must remain` when another admin existed (`20261206000100_fix_keep_one_staff_definer.sql`: made `keep_one_staff()` and `keep_one_admin()` `SECURITY DEFINER` so the `AFTER DELETE` trigger can see remaining admins under RLS; `removeAdmin` now redirects cleanly to the lab home when a non-platform-admin removes themselves).
 - Properly escaped semicolons in RFC 5545 `.ics` text fields.

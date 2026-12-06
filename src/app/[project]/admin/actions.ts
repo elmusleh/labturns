@@ -229,12 +229,37 @@ export async function deleteLabGroup(f: FormData) {
   const id = uuid.safeParse(f.get("lab_group_id"));
   if (!id.success) go(`${base}/admin/hardware`, "error", "unknown");
   const supabase = await createClient();
-  const { count } = await supabase.from("kits").select("id", { count: "exact", head: true }).eq("lab_group_id", id.data!).eq("project_id", project.id);
-  if (count) go(`${base}/admin/hardware`, "error", "kit_has_bookings");
-  // Clean up any legacy lab rows pointing to this unused hardware type so FK restrict doesn't block deletion.
+  const { data: groupKits } = await supabase
+    .from("kits")
+    .select("id")
+    .eq("lab_group_id", id.data!)
+    .eq("project_id", project.id);
+  const kitIds = (groupKits ?? []).map((k) => k.id);
+
+  if (kitIds.length > 0) {
+    const { data: active } = await supabase
+      .from("bookings")
+      .select("id, turns!inner(kit_id, ends_at)")
+      .eq("project_id", project.id)
+      .eq("status", "active")
+      .gt("turns.ends_at", new Date().toISOString())
+      .in("turns.kit_id", kitIds);
+    const affectedIds = (active ?? []).map((b) => b.id);
+    if (affectedIds.length > 0) {
+      await notifyStaffCancellation(affectedIds, "kit_unavailable");
+    }
+    const { error: kitErr } = await supabase
+      .from("kits")
+      .delete()
+      .eq("lab_group_id", id.data!)
+      .eq("project_id", project.id);
+    if (kitErr) go(`${base}/admin/hardware`, "error", "unknown");
+  }
+
+  // Clean up any legacy lab rows pointing to this hardware type so FK restrict doesn't block deletion.
   await supabase.from("labs").delete().eq("lab_group_id", id.data!).eq("project_id", project.id);
   const { error } = await supabase.from("lab_groups").delete().eq("id", id.data!).eq("project_id", project.id);
-  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
+  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "hardware_deleted");
 }
 
 export async function saveLab(f: FormData) {
@@ -327,11 +352,17 @@ export async function deleteKit(f: FormData) {
   const id = uuid.safeParse(f.get("kitId"));
   if (!id.success) go(`${base}/admin/hardware`, "error", "unknown");
   const supabase = await createClient();
-  const { count } = await supabase
-    .from("bookings").select("id, turns!inner(kit_id)", { count: "exact", head: true })
+  const { data: active } = await supabase
+    .from("bookings")
+    .select("id, turns!inner(kit_id, ends_at)")
     .eq("project_id", project.id)
+    .eq("status", "active")
+    .gt("turns.ends_at", new Date().toISOString())
     .eq("turns.kit_id", id.data!);
-  if (count) go(`${base}/admin/hardware`, "error", "kit_has_bookings");
+  const affectedIds = (active ?? []).map((b) => b.id);
+  if (affectedIds.length > 0) {
+    await notifyStaffCancellation(affectedIds, "kit_unavailable");
+  }
   const { error } = await supabase.from("kits").delete().eq("id", id.data!).eq("project_id", project.id);
   go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
 }

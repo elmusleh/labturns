@@ -45,7 +45,10 @@ export function Confirm({
         }}
         className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/40"
       >
-        <div className="flex flex-col gap-4 p-5 text-sm">
+        <div
+          className="flex flex-col gap-4 p-5 text-sm"
+          onSubmit={() => dialog.current?.close()}
+        >
           <h2 id={headingId} className="text-lg font-semibold">{heading}</h2>
           <div className="flex flex-col gap-3">{children}</div>
           <div className="flex justify-end border-t border-line pt-3">

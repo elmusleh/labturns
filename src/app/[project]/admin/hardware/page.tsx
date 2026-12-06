@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { AddHardwareModal } from "@/components/AddHardwareModal";
 import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
+import { HardwareUnitCountForm } from "@/components/HardwareUnitCountForm";
 import { Icon } from "@/components/Icon";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
@@ -113,23 +114,16 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                 const { name: cleanName, labs: labsLabel } = splitGroupName(g.name);
                 return (
                   <section key={g.id} className="card flex flex-col gap-4" aria-labelledby={`g-${g.id}`}>
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <h3 id={`g-${g.id}`} className="text-xl font-semibold">{cleanName}</h3>
-                        {labsLabel && <span className="rounded bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">{labsLabel}</span>}
-                      </div>
-                      <span className="muted text-sm tabular-nums">{inService} {inService === 1 ? "unit" : "units"} in service</span>
-                    </div>
+                    <h3 id={`g-${g.id}`} className="text-xl font-semibold">{cleanName}</h3>
 
-                    <form action={setUnitCount} className="flex flex-wrap items-end gap-3 rounded-lg bg-accent-soft p-3">
-                      <input type="hidden" name="lab_group_id" value={g.id} />
-                      <div>
-                        <label className="label" htmlFor={`count-${g.id}`}>Units in service</label>
-                        <input id={`count-${g.id}`} name="count" type="number" min={0} max={50} required className="field w-28" defaultValue={inService} />
-                      </div>
-                      <button className="btn" type="submit">Save count</button>
-                      <p className="muted text-sm">Groups per time slot for this hardware.</p>
-                    </form>
+                    <HardwareUnitCountForm
+                      key={`${g.id}-${inService}`}
+                      labGroupId={g.id}
+                      hardwareName={cleanName}
+                      inService={inService}
+                      setUnitCountAction={setUnitCount}
+                      deleteLabGroupAction={deleteLabGroup}
+                    />
 
                     <form action={updateLabGroup} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
                       <input type="hidden" name="lab_group_id" value={g.id} />
@@ -150,55 +144,61 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                       </div>
                     </form>
 
-                    {groupKits.length > 0 ? (
-                      <details className="text-sm">
-                        <summary className="muted cursor-pointer hover:text-accent">Manage individual units ({groupKits.length})</summary>
-                        <ul className="mt-3 flex flex-col gap-2">
-                          {groupKits.map((k) => (
-                            <li key={k.id} className="flex flex-wrap items-center gap-3">
-                              <span className="min-w-24 font-semibold">{k.label}</span>
-                              <span className={`rounded px-2 py-0.5 text-xs font-semibold ${k.available ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>
-                                {k.available ? "In service" : "Out of service"}
-                              </span>
-                              {k.available ? (
-                                <Confirm label="Take out of service…">
-                                  <p>Future bookings on {k.label} are cancelled and those students get an email.</p>
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-t border-line pt-3 text-sm">
+                      {groupKits.length > 0 ? (
+                        <details className="min-w-0 flex-1">
+                          <summary className="muted cursor-pointer hover:text-accent">Manage individual units ({groupKits.length})</summary>
+                          <p className="muted mt-2 text-xs">
+                            Take a broken unit out of service temporarily, or delete an unused unit permanently.
+                          </p>
+                          <ul className="mt-3 flex flex-col gap-2">
+                            {groupKits.map((k) => (
+                              <li key={k.id} className="flex flex-wrap items-center gap-3">
+                                <span className="min-w-24 font-semibold">{k.label}</span>
+                                <span className={`rounded px-2 py-0.5 text-xs font-semibold ${k.available ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>
+                                  {k.available ? "In service" : "Out of service"}
+                                </span>
+                                {k.available ? (
+                                  <Confirm label="Take out of service…">
+                                    <p>Future bookings on {k.label} are cancelled and those students get an email.</p>
+                                    <form action={setKitAvailable}>
+                                      <input type="hidden" name="kitId" value={k.id} />
+                                      <input type="hidden" name="available" value="no" />
+                                      <button className="btn-danger" type="submit">Take {k.label} out of service</button>
+                                    </form>
+                                  </Confirm>
+                                ) : (
                                   <form action={setKitAvailable}>
                                     <input type="hidden" name="kitId" value={k.id} />
-                                    <input type="hidden" name="available" value="no" />
-                                    <button className="btn-danger" type="submit">Take {k.label} out of service</button>
+                                    <input type="hidden" name="available" value="yes" />
+                                    <button className="btn-secondary btn-sm" type="submit">Put back in service</button>
+                                  </form>
+                                )}
+                                <Confirm label="Delete…" title={`Delete ${k.label}?`}>
+                                  <p>This permanently deletes {k.label}. Any students with active upcoming bookings on it will be notified by email first.</p>
+                                  <form action={deleteKit}>
+                                    <input type="hidden" name="kitId" value={k.id} />
+                                    <button className="btn-danger" type="submit">Delete {k.label}</button>
                                   </form>
                                 </Confirm>
-                              ) : (
-                                <form action={setKitAvailable}>
-                                  <input type="hidden" name="kitId" value={k.id} />
-                                  <input type="hidden" name="available" value="yes" />
-                                  <button className="btn-secondary btn-sm" type="submit">Put back in service</button>
-                                </form>
-                              )}
-                              <Confirm label="Delete…">
-                                <p>Only possible when the unit has never been booked.</p>
-                                <form action={deleteKit}>
-                                  <input type="hidden" name="kitId" value={k.id} />
-                                  <button className="btn-danger" type="submit">Delete {k.label}</button>
-                                </form>
-                              </Confirm>
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2 text-sm">
-                        <span className="muted">No units configured.</span>
-                        <Confirm label="Remove hardware type…">
-                          <p>Remove <b>{cleanName}</b>? Only possible when it has no units.</p>
-                          <form action={deleteLabGroup}>
-                            <input type="hidden" name="lab_group_id" value={g.id} />
-                            <button className="btn-danger" type="submit">Remove {cleanName}</button>
-                          </form>
-                        </Confirm>
-                      </div>
-                    )}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      ) : (
+                        <span className="muted self-center text-xs">No units configured.</span>
+                      )}
+
+                      <Confirm label="Delete…" title={`Delete ${cleanName}?`}>
+                        <p>
+                          This permanently deletes <b>{cleanName}</b> and all of its units. Any students with active upcoming bookings will be notified by email first.
+                        </p>
+                        <form action={deleteLabGroup}>
+                          <input type="hidden" name="lab_group_id" value={g.id} />
+                          <button className="btn-danger" type="submit">Delete {cleanName}</button>
+                        </form>
+                      </Confirm>
+                    </div>
                   </section>
                 );
               })}
