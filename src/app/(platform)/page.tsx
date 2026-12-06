@@ -17,8 +17,27 @@ import { formatShortDay } from "@/lib/time";
 import { openProjectByCode, removeMyProject } from "./actions";
 
 export const metadata: Metadata = {
-  title: { absolute: `${PLATFORM_NAME} · Lab session booking` },
-  description: "Open a lab with its link or code, book a turn, or create a new lab schedule.",
+  title: { absolute: `${PLATFORM_NAME} · Open-source university lab booking` },
+  description:
+    "Lightweight, open-source web app for university lab booking — shared hardware kits, equipment turns, or visit-only sessions. Passwordless email sign-in, team seat claiming, waitlists, and GDPR auto-cleanup.",
+  alternates: { canonical: "/" },
+  keywords: [
+    "university lab booking",
+    "shared hardware scheduling",
+    "equipment reservation",
+    "lab visit scheduling",
+    "teaching lab scheduler",
+    "open source lab booking",
+    "GDPR lab scheduling",
+  ],
+  robots: { index: true, follow: true },
+  openGraph: {
+    title: `${PLATFORM_NAME} · Open-source university lab booking`,
+    description:
+      "Schedule shared university lab hardware, equipment turns, or visit-only sessions for teams and solo students — free, MIT-licensed, and privacy-minimal by design.",
+    type: "website",
+    url: "/",
+  },
 };
 
 const STATUS_BADGE: Partial<Record<ProjectListItem["status"], string>> = {
@@ -64,8 +83,60 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   const demoSlug = env.demoLabSlug();
   const demoLab = demoSlug ? projects.find((p) => p.project_slug === demoSlug && p.status === "open") : undefined;
 
+  const siteUrl = env.siteUrl().replace(/\/+$/, "");
+  const structuredData = [
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      name: PLATFORM_NAME,
+      applicationCategory: "EducationalApplication",
+      operatingSystem: "Web",
+      isAccessibleForFree: true,
+      license: "https://opensource.org/licenses/MIT",
+      url: `${siteUrl}/`,
+      codeRepository: "https://github.com/elmusleh/labturns",
+      description:
+        "Open-source web application for scheduling shared university teaching-lab hardware and equipment turns with passwordless domain sign-in, team seat claiming, waitlists, and automatic GDPR data cleanup.",
+      offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: [
+        {
+          "@type": "Question",
+          name: "What is LabTurns used for?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "LabTurns schedules shared university teaching-lab hardware and equipment turns so students can see free units and reserve seats alone or as a team while walk-in access remains possible.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "How does LabTurns protect student privacy under GDPR?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "LabTurns stores only email addresses and booking slots—never names, matriculation numbers, or grades. Other students see only seat counts, and personal data purges automatically after the semester.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "How is LabTurns different from NEMO, LibreBooking, or Moodle Scheduler?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Unlike heavy cleanroom suites (NEMO, OpenIRIS) or legacy PHP schedulers (LibreBooking), LabTurns runs on free tiers with passwordless domain OTP, team QR seat-claiming links, smart bench packing, and automatic post-semester data deletion.",
+          },
+        },
+      ],
+    },
+  ];
+
   return (
     <div className="flex flex-col gap-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
       <section aria-labelledby="open-title" className="flex flex-col gap-4">
         <p className="eyebrow">Lab session booking</p>
         <h1 id="open-title" className="text-4xl font-extrabold tracking-tight sm:text-5xl">Open or create a lab</h1>

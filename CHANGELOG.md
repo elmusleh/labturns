@@ -8,6 +8,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-06]
 
 ### Added
+- **Search & AI discoverability (SEO / AEO)** (`src/app/robots.ts`, `src/app/sitemap.ts`, `public/llms.txt`, `src/app/(platform)/page.tsx`, `src/proxy.ts`):
+  - Enabled search-engine indexing (`robots: { index: true, follow: true }`) and canonical URL on the public platform home (`/`) while keeping all individual course labs (`/[project]/*`), `/login`, `/account`, `/r/*`, and `/claim/*` strictly `noindex`.
+  - Added `/robots.txt`, `/sitemap.xml`, and `/llms.txt` (bypassing `src/proxy.ts` session/DB middleware) plus `SoftwareApplication` and `FAQPage` JSON-LD structured data on `/`.
 - **Broad public use, optional per-lab domains, rolling `/demo` sandbox & email quota monitoring** (`20261206000400_open_platform_and_quota.sql`, `src/lib/quota.ts`, `src/lib/email/quota-server.ts`, `src/lib/demo.ts`, `src/components/DomainMismatchBanner.tsx`, `scripts/seed-demo.mjs`):
   - Opened platform sign-in to any valid email address by default (`OPEN_SIGNUP=true`; set `OPEN_SIGNUP=false` for locked-down campus self-hosting), while keeping per-lab `allowed_domains` enforced in Postgres (`_require_bookable`, `waitlist_own_insert`, `claim_seat`) — and allowing empty `allowed_domains` (`{}`) for open labs, workshops, and hobbyists.
   - Added context-aware domain hints on `/login` when coming from a restricted lab, plus a friendly **DomainMismatchBanner** with one-click **Switch account** (`/auth/signout` supporting `next`) on schedule, booking, and seat-claim pages.

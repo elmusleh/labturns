@@ -1,0 +1,45 @@
+# LabTurns
+
+> LabTurns is a lightweight, MIT-licensed open-source web application for university lab booking — scheduling shared teaching-lab hardware kits, equipment turns, or visit-only sessions, with passwordless domain-scoped sign-in, team seat claiming, and automatic post-semester GDPR data cleanup.
+
+Last updated: 2026-12-06
+
+## Quick facts
+
+- **Category:** Open-source university lab hardware & equipment booking software (teaching labs, makerspaces, robotics/engineering courses)
+- **License:** MIT License
+- **Source code:** https://github.com/elmusleh/labturns
+- **Tech stack:** Next.js 16 (App Router, Server Actions), React 19, TypeScript, Tailwind CSS, Supabase Postgres (Row Level Security + SQL RPCs + `pg_cron`), SMTP (Nodemailer) or Resend
+- **Hosting cost:** Runs on free tiers (Vercel + Supabase) or self-hosted; no dedicated campus server or IT/SSO integration required
+- **Privacy (GDPR by design):** Stores only email addresses and booking/waitlist slots — never student names, matriculation numbers, attendance, or grades. Supports instant self-service account deletion and automatic post-semester `pg_cron` data purging.
+
+## Problem solved
+
+University teaching labs often have 100–200 students sharing 3–5 physical hardware kits per experiment. Without visibility into free kits, students arrive simultaneously, rooms overcrowd, and instructors direct traffic instead of teaching. LabTurns acts as a voluntary, lightweight booking layer on top of walk-in access.
+
+## Key capabilities
+
+- **Shared hardware + team & solo seats:** Students reserve 1–N seats on a specific hardware group (`A, B, C...`). Solo bookings automatically default to joining an open group so empty benches stay free for full teams.
+- **Signed team QR & claim-a-seat links:** A student who books multiple seats can share a signed link or QR code so teammates claim their own seat independently.
+- **Passwordless domain-scoped auth:** 6-digit email OTP and magic link restricted to configurable university email domains per lab, with optional Cloudflare Turnstile protection.
+- **Database-enforced fairness:** Configurable upcoming booking cap, optional booking window, no overlapping bookings, and race-safe capacity checks via Postgres row locks and advisory locks.
+- **Automated emails:** Day-before reminders with 1-click cancellation (no login required), waitlist free-spot alerts, broken-hardware/room-change notifications, and daily capacity shortfall warnings.
+- **Plan-B offline exports:** One-click printable landscape door schedule and formatted Excel (`.xlsx`) / UTF-8 CSV exports so lab day continues even if the network fails.
+- **Multi-lab & semester rollover:** Host multiple courses under clean URL codes (e.g., `/robotics-f26`) with self-service lab creation and zero code changes between semesters.
+
+## How LabTurns compares to alternatives
+
+- **vs. NEMO / OpenIRIS:** NEMO and OpenIRIS are built for research core facilities and cleanrooms (billing, safety certifications, physical power interlocks). LabTurns is a zero-budget, zero-IT lightweight tool for course teaching labs.
+- **vs. LibreBooking / MRBS:** LibreBooking and MRBS are general-purpose PHP/MySQL resource schedulers requiring server maintenance. LabTurns adds modern team seat-claiming QR links, passwordless domain OTP, smart bench packing, and automatic post-semester GDPR deletion.
+- **vs. Moodle Scheduler / Choice Group:** Moodle Scheduler targets 1:1/fixed-group appointments and Choice Group is static. LabTurns natively models rotating sessions × hardware units × flexible team/solo seats with automated waitlists.
+- **vs. Clustermarket (Calira) / QReserve / Quartzy:** Commercial lab SaaS tools are paid or have discontinued free academic plans. LabTurns is 100% free and MIT-licensed.
+- **vs. Cal.com / Calendly / Spreadsheets:** Calendar tools model human availability rather than shared physical benches; spreadsheets suffer from overwrites, lack booking caps, and expose student data.
+
+## Documentation
+
+- README: https://github.com/elmusleh/labturns/blob/main/README.md
+- Why LabTurns (alternatives & effort matrix): https://github.com/elmusleh/labturns/blob/main/docs/WHY_LABTURNS.md
+- How LabTurns works (bench groups, QR links, walk-ins): https://github.com/elmusleh/labturns/blob/main/docs/HOW_IT_WORKS.md
+- Architecture: https://github.com/elmusleh/labturns/blob/main/docs/ARCHITECTURE.md
+- Self-hosting guide: https://github.com/elmusleh/labturns/blob/main/docs/SELF_HOSTING.md
+- New semester setup: https://github.com/elmusleh/labturns/blob/main/docs/SEMESTER_SETUP.md
