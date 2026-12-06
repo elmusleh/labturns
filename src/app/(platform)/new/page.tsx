@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { Flash } from "@/components/Flash";
 import { NewProjectForm } from "@/components/NewProjectForm";
@@ -51,13 +50,6 @@ export default async function NewProjectPage({ searchParams }: PageProps<"/new">
           copy_from: copyable.some((p) => p.id === from) ? from : "",
         }}
       />
-      <p className="muted text-center text-sm">
-        Just exploring LabTurns?{" "}
-        <Link href="/demo" className="link font-semibold">
-          Open a ready-to-use Sandbox lab →
-        </Link>{" "}
-        (pre-filled with sample hardware, visits, and sessions — auto-deletes after 7 days).
-      </p>
     </div>
   );
 }
