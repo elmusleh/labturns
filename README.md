@@ -7,6 +7,9 @@ A lightweight, open-source web app for scheduling shared university lab hardware
 ### Live lab schedule
 ![LabTurns live lab schedule showing sessions, hardware groups, and available seats](docs/screenshots/schedule.png)
 
+### Hardware, team size & group selection
+![LabTurns booking screen with hardware selector, team size picker, and group selection](docs/screenshots/book-hardware.png)
+
 ### Open or create a lab
 ![LabTurns home directory to open a lab by code or create a new lab schedule](docs/screenshots/home.png)
 
