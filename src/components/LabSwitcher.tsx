@@ -288,17 +288,6 @@ export function LabSwitcher({
                 </li>
               )}
             </ul>
-            {hiddenCount > 0 && (
-              <Link
-                href="/"
-                role="menuitem"
-                tabIndex={open ? 0 : -1}
-                onClick={() => setOpen(false)}
-                className="muted mt-0.5 block rounded-lg px-3 py-1.5 text-xs font-semibold no-underline transition hover:bg-accent-soft/60 hover:text-accent"
-              >
-                View all {labs.length} labs →
-              </Link>
-            )}
             <div className="my-1 border-t border-line" />
           </>
         )}
