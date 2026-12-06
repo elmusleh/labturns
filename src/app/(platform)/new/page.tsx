@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { Flash } from "@/components/Flash";
 import { NewProjectForm } from "@/components/NewProjectForm";
 import { requireUser } from "@/lib/auth";
 import { env } from "@/lib/env";
-import { listProjects } from "@/lib/public";
+import { listProjectsSummary } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasServerTurnstile } from "@/lib/turnstile";
 
@@ -16,7 +17,7 @@ export default async function NewProjectPage({ searchParams }: PageProps<"/new">
   const sp = await searchParams;
   const admin = createAdminClient();
   const [projects, { data: staffRows }] = await Promise.all([
-    listProjects(),
+    listProjectsSummary(),
     admin.from("project_staff").select("project_id").eq("email", user.email.toLowerCase()),
   ]);
   const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
@@ -50,6 +51,13 @@ export default async function NewProjectPage({ searchParams }: PageProps<"/new">
           copy_from: copyable.some((p) => p.id === from) ? from : "",
         }}
       />
+      <p className="muted text-center text-sm">
+        Just exploring LabTurns?{" "}
+        <Link href="/demo" className="link font-semibold">
+          Open a ready-to-use Sandbox lab →
+        </Link>{" "}
+        (pre-filled with sample hardware, visits, and sessions — auto-deletes after 7 days).
+      </p>
     </div>
   );
 }
