@@ -25,6 +25,6 @@ Everything lab-specific is configuration — no code changes are needed.
 1. Confirm personal data from the previous semester has been cleared (automatic after **Admin → Settings → Delete personal data after**; check Admin overview shows 0 students).
 2. Update **Admin → Settings** (term label, new URL code, new deletion date, coordinator email). Previous URL codes automatically redirect to the new code.
 3. Update **Admin → Hardware**, **Admin → Sessions**, and **Admin → Staff**.
-4. Reprint door sheets from `/[project]/schedule` (or download `/[project]/schedule/xlsx`).
+4. Export updated offline Plan-B sheets anytime from **Admin → Bookings** (`.xlsx` or `.csv`).
 
 Starting a completely separate instance? See [`SELF_HOSTING.md`](SELF_HOSTING.md).

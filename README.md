@@ -2,6 +2,14 @@
 
 A lightweight, open-source web app for scheduling shared university lab hardware and equipment turns. Students can see which hardware units are free and reserve a seat alone or for a team — while walk-in access remains possible.
 
+## Screenshots
+
+### Live lab schedule
+![LabTurns live lab schedule showing sessions, hardware groups, and available seats](docs/screenshots/schedule.png)
+
+### Open or create a lab
+![LabTurns home directory to open a lab by code or create a new lab schedule](docs/screenshots/home.png)
+
 ## Key features
 
 - **Passwordless email sign-in:** 6-digit one-time code (plus magic link) scoped to allowed email domains per lab, with optional Cloudflare Turnstile bot protection.

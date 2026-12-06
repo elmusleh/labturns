@@ -23,7 +23,6 @@ LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scope
 | `/[project]` | Public schedule grid (days, hardware groups, live free seat counts, waitlist "Notify me" button). |
 | `/[project]/book`, `/book/time`, `/book/turn/[id]` | Booking flow, seat count updates, self-move, and teammate join-group QR/link modal. |
 | `/[project]/me`, `/me/ics`, `/me/booking/[id]/ics` | Student's upcoming bookings, waitlist subscriptions, `.ics` calendar downloads, auto-delete countdown, and self-service account deletion. |
-| `/[project]/schedule`, `/schedule/xlsx` | Printable landscape Plan-B door sheet (seat counts only, no student emails, configurable walk-in rows) and matching `.xlsx` workbook. |
 | `/[project]/guide`, `/contact`, `/privacy`, `/terms` | Lab guide, coordinator contact (WhatsApp/phone/email), GDPR privacy notice, and terms of use. |
 | `/[project]/admin/*` | Lab administration: Overview, **Bookings** (all upcoming/all sessions, search, manual reserve, move/cancel, CSV & `.xlsx` export), **Sessions** (add, edit room/limits, cancel/delete), **Hardware** (groups, units, out-of-service toggle), **Settings** (rules, status `Draft`/`Live`/`Paused`, retention dates, allowed domains), and **Staff** (add/remove admins + Danger zone delete lab). |
 
@@ -80,4 +79,4 @@ All app emails go through `src/lib/email/send.ts` (SMTP via Nodemailer or Resend
 - **Pagination:** Reusable `<Pagination>` (`src/components/Pagination.tsx`) with truncated page numbers (`1 … 4 5 6 … 20`) and Prev/Next arrows.
 - **Destructive actions:** Always confirm with `<TypedConfirmDialog>` (GitHub-style typed confirmation for deleting a lab or deleting an account).
 - **Clipboard convenience:** `<PasteButton>` uses `navigator.clipboard.readText()` with graceful focus fallback on lab code and 6-digit OTP inputs.
-- **Plan-B parity:** `/[project]/schedule` (HTML print sheet) and `/[project]/schedule/xlsx` (`src/lib/excel.ts`) share the same day/group grid layout and walk-in row options.
+- **Plan-B exports:** `/[project]/admin/export` generates UTF-8 BOM CSV and formatted `.xlsx` workbooks (`src/lib/excel.ts`) with Bookings and per-day schedule grid sheets for offline lab days.
