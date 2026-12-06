@@ -24,6 +24,7 @@ import {
   notifyWaitlistForRestoredHardware,
 } from "@/lib/notify";
 import { normaliseSessionTypes, sessionKindLabel, splitGroupName } from "@/lib/schedule";
+import { parseIncludedGroupIdsField } from "@/lib/hardware-selection";
 import { validateRetentionDates, validateSessionAgainstRetention } from "@/lib/retention";
 import { berlinInstant, materializeSeries, topUpProjectSeries, topUpSeriesForSession } from "@/lib/series";
 import { isoWeekday } from "@/lib/recurrence";
@@ -448,6 +449,22 @@ export async function removeSessionType(f: FormData) {
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
 
+async function resolveIncludedGroupIds(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  projectId: string,
+  mode: string | undefined,
+  rawIds: string | undefined,
+): Promise<{ ok: true; value: string[] | null } | { ok: false; error: "hardware_required" }> {
+  if (mode !== "custom") return { ok: true, value: null };
+  const { data: groups } = await supabase
+    .from("lab_groups")
+    .select("id")
+    .eq("project_id", projectId);
+  const validIds = new Set((groups ?? []).map((g) => g.id));
+  if (validIds.size === 0) return { ok: true, value: null };
+  return parseIncludedGroupIdsField(mode, rawIds, validIds);
+}
+
 export async function addSession(f: FormData) {
   const { base, project } = await adminContext();
   const parsed = z
@@ -471,6 +488,8 @@ export async function addSession(f: FormData) {
       ends_type: z.enum(["never", "until", "count"]).default("never"),
       ends_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
       ends_count: z.string().default(""),
+      hardware_mode: z.enum(["all", "custom"]).default("all"),
+      included_group_ids: z.string().default(""),
     })
     .safeParse(Object.fromEntries(f));
   if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
@@ -498,6 +517,9 @@ export async function addSession(f: FormData) {
   const contact = d.contact.trim() || null;
   const note = d.note.trim() || null;
   const supabase = await createClient();
+  const hwRes = await resolveIncludedGroupIds(supabase, project.id, d.hardware_mode, d.included_group_ids);
+  if (!hwRes.ok) return go(`${base}/admin/sessions`, "error", hwRes.error);
+  const includedGroupIds = hwRes.value;
 
   if (d.repeat_enabled === "yes") {
     const parsedWeekdays = d.weekdays
@@ -531,6 +553,7 @@ export async function addSession(f: FormData) {
         turn_minutes: turnMinutes,
         gap_minutes: d.gap_minutes,
         max_people: maxPeople,
+        included_group_ids: includedGroupIds,
         freq: d.freq,
         interval_n: d.interval,
         weekdays,
@@ -564,6 +587,7 @@ export async function addSession(f: FormData) {
       turn_minutes: turnMinutes,
       max_people: maxPeople,
       gap_minutes: d.gap_minutes,
+      included_group_ids: includedGroupIds,
     })
     .select("id")
     .single();
@@ -627,6 +651,56 @@ export async function updateSessionRoom(f: FormData) {
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
 
+/** Update which hardware groups are included for a single session (preserving any group with active bookings). */
+export async function updateSessionHardware(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z
+    .object({
+      sessionId: uuid,
+      hardware_mode: z.enum(["all", "custom"]).default("all"),
+      included_group_ids: z.string().default(""),
+    })
+    .safeParse(Object.fromEntries(f));
+  if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const d = parsed.data!;
+  const supabase = await createClient();
+  const hwRes = await resolveIncludedGroupIds(supabase, project.id, d.hardware_mode, d.included_group_ids);
+  if (!hwRes.ok) return go(`${base}/admin/sessions`, "error", hwRes.error);
+
+  let nextIncluded = hwRes.value;
+  if (nextIncluded) {
+    // Keep any hardware group that already has active bookings in this session.
+    const { data: activeRows } = await supabase
+      .from("bookings")
+      .select("turns!inner(session_id, kits!inner(lab_group_id))")
+      .eq("project_id", project.id)
+      .eq("status", "active")
+      .eq("turns.session_id", d.sessionId);
+    const merged = new Set(nextIncluded);
+    for (const row of activeRows ?? []) {
+      const turn = row.turns as unknown as { kits?: { lab_group_id?: string } } | null;
+      const gid = turn?.kits?.lab_group_id;
+      if (gid) merged.add(gid);
+    }
+    const { count: totalGroups } = await supabase
+      .from("lab_groups")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", project.id);
+    nextIncluded = totalGroups && merged.size >= totalGroups ? null : [...merged];
+  }
+
+  const { error } = await supabase
+    .from("sessions")
+    .update({ included_group_ids: nextIncluded })
+    .eq("id", d.sessionId)
+    .eq("project_id", project.id);
+
+  if (!error) {
+    invalidateScheduleCache(project.id);
+  }
+  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
 /** Update a recurring series's metadata and optionally propagate changes to all upcoming non-cancelled sessions. */
 export async function updateSeriesFuture(f: FormData) {
   const { base, project } = await adminContext();
@@ -640,6 +714,8 @@ export async function updateSeriesFuture(f: FormData) {
       contact: z.string().max(160).default(""),
       note: z.string().max(500).default(""),
       apply_future: z.enum(["yes", "no"]).default("yes"),
+      hardware_mode: z.enum(["all", "custom"]).default("all"),
+      included_group_ids: z.string().default(""),
     })
     .safeParse(Object.fromEntries(f));
   if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
@@ -652,6 +728,9 @@ export async function updateSeriesFuture(f: FormData) {
   const contact = d.contact.trim() || null;
   const note = d.note.trim() || null;
   const supabase = await createClient();
+  const hwRes = await resolveIncludedGroupIds(supabase, project.id, d.hardware_mode, d.included_group_ids);
+  if (!hwRes.ok) return go(`${base}/admin/sessions`, "error", hwRes.error);
+  const includedGroupIds = hwRes.value;
 
   const { error } = await supabase
     .from("session_series")
@@ -662,6 +741,7 @@ export async function updateSeriesFuture(f: FormData) {
       max_people: maxPeople,
       contact,
       note,
+      included_group_ids: includedGroupIds,
     })
     .eq("id", d.seriesId)
     .eq("project_id", project.id);
@@ -691,6 +771,7 @@ export async function updateSeriesFuture(f: FormData) {
           max_people: maxPeople,
           contact,
           note,
+          included_group_ids: includedGroupIds,
         })
         .in("id", targetIds)
         .eq("project_id", project.id);

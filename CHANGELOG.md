@@ -8,6 +8,10 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-06]
 
 ### Added
+- **Per-session hardware selection** (`20261206001000_session_hardware_selection.sql`, `src/components/HardwarePicker.tsx`, `src/lib/hardware-selection.ts`, `src/components/AddSessionModal.tsx`, `src/components/EditSeriesModal.tsx`, `src/app/[project]/admin/actions.ts`, `src/app/[project]/admin/sessions/page.tsx`, `src/app/[project]/admin/hardware/page.tsx`):
+  - Added `included_group_ids` to `sessions` and `session_series` (`NULL` = all hardware, the default), filtered in `_generate_turns`, and rebuilt unbooked turns when the selection changes.
+  - Added a searchable **Hardware** picker dialog to Add/Duplicate session, Edit recurring schedule, and session cards, showing a compact summary (`All hardware`, names, or `N of M hardware`). Hardware with active bookings in a session stays included.
+  - Added a tip on **Admin → Hardware** for scheduling no-hardware lab visits (for example **Lab visit** used for **No hardware**).
 - **Per-lab IANA timezone support** (`src/lib/time.ts`, `src/lib/series.ts`, `src/lib/schedule.ts`, `src/lib/schedule-filter.ts`, `src/lib/notify.ts`, `src/lib/excel.ts`, `src/app/[project]/admin/settings/page.tsx`, `tests/unit/time.test.ts`):
   - Honored `projects.timezone` across session creation, recurring series materialization (with DST-safe two-pass conversion), schedule/booking/guide/account views, waitlist & reminder emails, CSV/Excel exports, and JSON templates, with a **Lab timezone** selector in **Admin → Settings**.
 - **Optional per-hardware upcoming booking cap** (`20261206000900_per_hardware_booking_cap.sql`, `src/app/[project]/admin/settings/page.tsx`, `src/app/[project]/guide/page.tsx`, `src/app/[project]/book/time/page.tsx`, `src/lib/errors.ts`, `src/lib/lab-template.ts`):

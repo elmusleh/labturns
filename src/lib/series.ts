@@ -28,6 +28,7 @@ export type SeriesRow = {
   turn_minutes: number | null;
   gap_minutes: number;
   max_people: number | null;
+  included_group_ids: string[] | null;
   freq: string;
   interval_n: number;
   weekdays: number[] | null;
@@ -169,6 +170,7 @@ export async function materializeSeries(seriesId: string): Promise<number> {
     turn_minutes: series.turn_minutes,
     gap_minutes: series.gap_minutes,
     max_people: series.max_people,
+    included_group_ids: series.included_group_ids,
   }));
 
   const { data: inserted, error } = await admin

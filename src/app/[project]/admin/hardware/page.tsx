@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { AddHardwareModal } from "@/components/AddHardwareModal";
 import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
@@ -63,6 +64,11 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
           <p className="muted mt-1 text-sm sm:text-base">
             Students book by hardware type. Each unit in service provides one group of up to {project.seats_per_turn} students per time slot.
             Lowering the count parks units without upcoming bookings and never cancels existing bookings.
+          </p>
+          <p className="muted mt-2 text-sm">
+            <span className="font-semibold text-fg">Lab visits without hardware?</span> Add an entry such as{" "}
+            <strong>Lab visit</strong> used for <strong>No hardware</strong>, set how many groups can attend per slot, then pick
+            which sessions include it on the <Link href={`${base}/admin/sessions`} className="underline">Sessions</Link> page.
           </p>
         </div>
         <div className="no-print flex flex-wrap items-center gap-2">

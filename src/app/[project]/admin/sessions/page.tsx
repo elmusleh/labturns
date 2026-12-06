@@ -6,6 +6,7 @@ import { Confirm } from "@/components/Confirm";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { EditSeriesModal } from "@/components/EditSeriesModal";
 import { Flash } from "@/components/Flash";
+import { SessionHardwareModal } from "@/components/HardwarePicker";
 import { Icon } from "@/components/Icon";
 import { Pagination } from "@/components/Pagination";
 import { SessionsControls } from "@/components/SessionsControls";
@@ -21,8 +22,9 @@ import {
   shouldShowPageSize,
 } from "@/lib/admin-prefs";
 import { describeRecurrence } from "@/lib/recurrence";
+import { summarizeHardwareSelection, type HardwareOption } from "@/lib/hardware-selection";
 import { isSeriesCappedByRetention } from "@/lib/retention";
-import { normaliseSessionTypes, sessionKindBadgeClass, sessionKindLabel } from "@/lib/schedule";
+import { normaliseSessionTypes, sessionKindBadgeClass, sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { DEFAULT_OPEN_SESSIONS_LIMIT, isSeriesExhausted, seriesToRule, type SeriesRow } from "@/lib/series";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, berlinDay, formatRange, formatShortDay, formatTime } from "@/lib/time";
@@ -35,6 +37,7 @@ import {
   setSeriesActive,
   setSessionCancelled,
   updateSeriesFuture,
+  updateSessionHardware,
   updateSessionRoom,
 } from "../actions";
 import { projectPath, requireProject } from "@/lib/project";
@@ -58,11 +61,22 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const sort = parseSessionSort(sp.sort, prefs.sessionsSort ?? "soonest");
   const perPage = parsePageSize(sp.perPage, prefs.sessionsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
-  const [{ data: sessions }, { data: seriesRows }, { count: availableUnits }] = await Promise.all([
+  const [{ data: sessions }, { data: seriesRows }, { data: groupRows }, { data: kitRows }] = await Promise.all([
     supabase.from("sessions").select("*").eq("project_id", project.id).order("starts_at"),
     supabase.from("session_series").select("*").eq("project_id", project.id).order("created_at", { ascending: false }),
-    supabase.from("kits").select("id", { count: "exact", head: true }).eq("project_id", project.id).eq("available", true),
+    supabase.from("lab_groups").select("id, name, sort").eq("project_id", project.id).order("sort"),
+    supabase.from("kits").select("id, lab_group_id, available").eq("project_id", project.id).eq("available", true),
   ]);
+
+  const unitsByGroup = new Map<string, number>();
+  for (const k of kitRows ?? []) {
+    unitsByGroup.set(k.lab_group_id, (unitsByGroup.get(k.lab_group_id) ?? 0) + 1);
+  }
+  const hardwareGroups: HardwareOption[] = (groupRows ?? []).map((g) => {
+    const { name, labs } = splitGroupName(g.name);
+    return { id: g.id, name, labs, units: unitsByGroup.get(g.id) ?? 0 };
+  });
+  const availableUnits = (kitRows ?? []).length;
 
   const tz = project.timezone;
   const now = new Date();
@@ -113,6 +127,28 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const paged = paginateSlice(filteredSessions, sp.page, perPage);
   const showPerPage = shouldShowPageSize(filteredSessions.length, perPage);
 
+  // Active booking counts per (session_id, lab_group_id) for the currently visible page so the
+  // SessionHardwareModal can protect groups that already have student reservations.
+  const bookedCountsBySession = new Map<string, Record<string, number>>();
+  const pagedIds = paged.items.map((s) => s.id);
+  if (pagedIds.length > 0 && hardwareGroups.length > 0) {
+    const { data: activeBookings } = await supabase
+      .from("bookings")
+      .select("turns!inner(session_id, kits!inner(lab_group_id))")
+      .eq("project_id", project.id)
+      .eq("status", "active")
+      .in("turns.session_id", pagedIds);
+    for (const row of activeBookings ?? []) {
+      const turn = row.turns as unknown as { session_id?: string; kits?: { lab_group_id?: string } } | null;
+      const sid = turn?.session_id;
+      const gid = turn?.kits?.lab_group_id;
+      if (!sid || !gid) continue;
+      const rec = bookedCountsBySession.get(sid) ?? {};
+      rec[gid] = (rec[gid] ?? 0) + 1;
+      bookedCountsBySession.set(sid, rec);
+    }
+  }
+
   const sessionsHref = (p: number) => {
     const qs = new URLSearchParams();
     if (filter !== "upcoming" || sp.filter) qs.set("filter", filter);
@@ -138,7 +174,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
             defaultDate={today}
             defaultTurnMinutes={project.turn_minutes}
             defaultSeatsPerTurn={project.seats_per_turn}
-            availableUnits={availableUnits ?? 0}
+            availableUnits={availableUnits}
+            hardwareGroups={hardwareGroups}
             rollingLimit={project.schedule_open_sessions_limit}
             sessionTypes={savedTypes}
             knownRooms={knownRooms}
@@ -256,6 +293,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
               const completed = isSeriesExhausted(sr, today);
               const upcomingCount = upcomingBySeries.get(sr.id) ?? 0;
               const kindLabel = sessionKindLabel(sr.kind);
+              const srHw = summarizeHardwareSelection(sr.included_group_ids, hardwareGroups);
               return (
                 <li key={sr.id} className="card flex flex-col gap-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -268,6 +306,14 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         {kindLabel && (
                           <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${sessionKindBadgeClass(sr.kind, savedTypes)}`}>
                             {kindLabel}
+                          </span>
+                        )}
+                        {srHw.isCustom && (
+                          <span
+                            title={srHw.tooltip}
+                            className="max-w-[14rem] truncate rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-xs font-semibold text-accent"
+                          >
+                            {srHw.label}
                           </span>
                         )}
                         {completed ? (
@@ -308,11 +354,14 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           max_people: sr.max_people,
                           contact: sr.contact,
                           note: sr.note,
+                          included_group_ids: sr.included_group_ids,
                           scheduleLabel: `${shortTime(sr.start_time)}–${shortTime(sr.end_time)} · ${describeRecurrence(seriesToRule(sr))}`,
                         }}
                         upcomingCount={upcomingCount}
                         sessionTypes={savedTypes}
                         knownRooms={knownRooms}
+                        hardwareGroups={hardwareGroups}
+                        defaultSeatsPerTurn={project.seats_per_turn}
                       />
                       {!completed && (
                         <form action={setSeriesActive}>
@@ -412,6 +461,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                 const rowTypes = normaliseSessionTypes([...savedTypes, kindLabel]);
                 const sessionDay = berlinDay(s.starts_at, tz);
                 const duplicateDay = addDays(sessionDay, 7) >= today ? addDays(sessionDay, 7) : today;
+                const sessHw = summarizeHardwareSelection(s.included_group_ids, hardwareGroups);
                 return (
                   <li key={s.id} className={`card flex flex-col gap-3 ${past ? "opacity-60" : ""}`}>
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -422,6 +472,14 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         {kindLabel && (
                           <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${sessionKindBadgeClass(s.kind, savedTypes)}`}>
                             {kindLabel}
+                          </span>
+                        )}
+                        {sessHw.isCustom && (
+                          <span
+                            title={sessHw.tooltip}
+                            className="max-w-[14rem] truncate rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-xs font-semibold text-accent"
+                          >
+                            {sessHw.label}
                           </span>
                         )}
                         {s.series_id && (
@@ -474,6 +532,17 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
 
                     <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
                       <Link className="btn-secondary btn-sm" href={`${base}/admin/bookings?session=${s.id}`}>Bookings</Link>
+                      {!past && hardwareGroups.length > 0 && (
+                        <SessionHardwareModal
+                          action={updateSessionHardware}
+                          sessionId={s.id}
+                          sessionLabel={`${formatShortDay(s.starts_at, tz)} · ${formatRange(s.starts_at, s.ends_at, tz)}`}
+                          groups={hardwareGroups}
+                          seatsPerTurn={project.seats_per_turn}
+                          includedGroupIds={s.included_group_ids}
+                          bookedCounts={bookedCountsBySession.get(s.id) ?? {}}
+                        />
+                      )}
                       {!past && !s.cancelled && (
                         <CopyLinkButton
                           url={`${env.siteUrl()}${base}#day-${sessionDay}`}
@@ -510,6 +579,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           gapMinutes: String(s.gap_minutes ?? 0),
                           maxPeople: s.max_people ? String(s.max_people) : "",
                           contact: s.contact ?? "",
+                          includedGroupIds: s.included_group_ids,
                         }}
                       />
                       {!past && (

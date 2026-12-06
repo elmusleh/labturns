@@ -231,14 +231,14 @@ isOneToOne: false
                   ]
                 },"session_series": {
                   Row: {
-                    "active": boolean,"contact": string | null,"created_at": string,"end_time": string,"ends_count": number | null,"ends_on": string | null,"ends_type": string,"freq": string,"gap_minutes": number,"generated_count": number,"id": string,"interval_n": number,"kind": string,"last_generated_date": string | null,"max_people": number | null,"monthly_mode": string,"note": string | null,"project_id": string,"room": string | null,"start_date": string,"start_time": string,"title": string | null,"turn_minutes": number | null,"weekdays": (number)[] | null
+                    "active": boolean,"contact": string | null,"created_at": string,"end_time": string,"ends_count": number | null,"ends_on": string | null,"ends_type": string,"freq": string,"gap_minutes": number,"generated_count": number,"id": string,"included_group_ids": (string)[] | null,"interval_n": number,"kind": string,"last_generated_date": string | null,"max_people": number | null,"monthly_mode": string,"note": string | null,"project_id": string,"room": string | null,"start_date": string,"start_time": string,"title": string | null,"turn_minutes": number | null,"weekdays": (number)[] | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"contact"?: string | null,"created_at"?: string,"end_time": string,"ends_count"?: number | null,"ends_on"?: string | null,"ends_type"?: string,"freq": string,"gap_minutes"?: number,"generated_count"?: number,"id"?: string,"interval_n"?: number,"kind": string,"last_generated_date"?: string | null,"max_people"?: number | null,"monthly_mode"?: string,"note"?: string | null,"project_id": string,"room"?: string | null,"start_date": string,"start_time": string,"title"?: string | null,"turn_minutes"?: number | null,"weekdays"?: (number)[] | null
+                    "active"?: boolean,"contact"?: string | null,"created_at"?: string,"end_time": string,"ends_count"?: number | null,"ends_on"?: string | null,"ends_type"?: string,"freq": string,"gap_minutes"?: number,"generated_count"?: number,"id"?: string,"included_group_ids"?: (string)[] | null,"interval_n"?: number,"kind": string,"last_generated_date"?: string | null,"max_people"?: number | null,"monthly_mode"?: string,"note"?: string | null,"project_id": string,"room"?: string | null,"start_date": string,"start_time": string,"title"?: string | null,"turn_minutes"?: number | null,"weekdays"?: (number)[] | null
                   }
                   Update: {
-                    "active"?: boolean,"contact"?: string | null,"created_at"?: string,"end_time"?: string,"ends_count"?: number | null,"ends_on"?: string | null,"ends_type"?: string,"freq"?: string,"gap_minutes"?: number,"generated_count"?: number,"id"?: string,"interval_n"?: number,"kind"?: string,"last_generated_date"?: string | null,"max_people"?: number | null,"monthly_mode"?: string,"note"?: string | null,"project_id"?: string,"room"?: string | null,"start_date"?: string,"start_time"?: string,"title"?: string | null,"turn_minutes"?: number | null,"weekdays"?: (number)[] | null
+                    "active"?: boolean,"contact"?: string | null,"created_at"?: string,"end_time"?: string,"ends_count"?: number | null,"ends_on"?: string | null,"ends_type"?: string,"freq"?: string,"gap_minutes"?: number,"generated_count"?: number,"id"?: string,"included_group_ids"?: (string)[] | null,"interval_n"?: number,"kind"?: string,"last_generated_date"?: string | null,"max_people"?: number | null,"monthly_mode"?: string,"note"?: string | null,"project_id"?: string,"room"?: string | null,"start_date"?: string,"start_time"?: string,"title"?: string | null,"turn_minutes"?: number | null,"weekdays"?: (number)[] | null
                   }
                   Relationships: [
                     {
@@ -251,14 +251,14 @@ isOneToOne: false
                   ]
                 },"sessions": {
                   Row: {
-                    "cancelled": boolean,"contact": string | null,"ends_at": string,"gap_minutes": number,"id": string,"kind": string,"max_people": number | null,"note": string | null,"project_id": string,"room": string | null,"series_id": string | null,"series_occurrence_date": string | null,"starts_at": string,"title": string | null,"turn_minutes": number | null
+                    "cancelled": boolean,"contact": string | null,"ends_at": string,"gap_minutes": number,"id": string,"included_group_ids": (string)[] | null,"kind": string,"max_people": number | null,"note": string | null,"project_id": string,"room": string | null,"series_id": string | null,"series_occurrence_date": string | null,"starts_at": string,"title": string | null,"turn_minutes": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancelled"?: boolean,"contact"?: string | null,"ends_at": string,"gap_minutes"?: number,"id"?: string,"kind": string,"max_people"?: number | null,"note"?: string | null,"project_id": string,"room"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"starts_at": string,"title"?: string | null,"turn_minutes"?: number | null
+                    "cancelled"?: boolean,"contact"?: string | null,"ends_at": string,"gap_minutes"?: number,"id"?: string,"included_group_ids"?: (string)[] | null,"kind": string,"max_people"?: number | null,"note"?: string | null,"project_id": string,"room"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"starts_at": string,"title"?: string | null,"turn_minutes"?: number | null
                   }
                   Update: {
-                    "cancelled"?: boolean,"contact"?: string | null,"ends_at"?: string,"gap_minutes"?: number,"id"?: string,"kind"?: string,"max_people"?: number | null,"note"?: string | null,"project_id"?: string,"room"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"starts_at"?: string,"title"?: string | null,"turn_minutes"?: number | null
+                    "cancelled"?: boolean,"contact"?: string | null,"ends_at"?: string,"gap_minutes"?: number,"id"?: string,"included_group_ids"?: (string)[] | null,"kind"?: string,"max_people"?: number | null,"note"?: string | null,"project_id"?: string,"room"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"starts_at"?: string,"title"?: string | null,"turn_minutes"?: number | null
                   }
                   Relationships: [
                     {

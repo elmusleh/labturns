@@ -2,7 +2,9 @@
 
 import { useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
+import { HardwarePickerField } from "@/components/HardwarePicker";
 import { SubmitButton } from "@/components/SubmitButton";
+import type { HardwareOption } from "@/lib/hardware-selection";
 import { sessionKindLabel } from "@/lib/schedule";
 
 const ADD_NEW_TYPE = "__add_new__";
@@ -15,6 +17,7 @@ export type EditableSeries = {
   max_people: number | null;
   contact: string | null;
   note: string | null;
+  included_group_ids: string[] | null;
   scheduleLabel: string;
 };
 
@@ -24,13 +27,23 @@ type Props = {
   upcomingCount: number;
   sessionTypes: string[];
   knownRooms: string[];
+  hardwareGroups?: HardwareOption[];
+  defaultSeatsPerTurn?: number;
 };
 
 /**
  * Framed modal dialog to edit a recurring schedule's shared metadata (title, type, room,
  * room limit, contact, note) and optionally propagate those changes to all upcoming sessions.
  */
-export function EditSeriesModal({ action, series, upcomingCount, sessionTypes, knownRooms }: Props) {
+export function EditSeriesModal({
+  action,
+  series,
+  upcomingCount,
+  sessionTypes,
+  knownRooms,
+  hardwareGroups = [],
+  defaultSeatsPerTurn = 5,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const customTypeInput = useRef<HTMLInputElement>(null);
@@ -52,6 +65,7 @@ export function EditSeriesModal({ action, series, upcomingCount, sessionTypes, k
   const [maxPeople, setMaxPeople] = useState(series.max_people ? String(series.max_people) : "");
   const [contact, setContact] = useState(series.contact ?? "");
   const [note, setNote] = useState(series.note ?? "");
+  const [includedGroupIds, setIncludedGroupIds] = useState<string[] | null>(series.included_group_ids ?? null);
   const [applyFuture, setApplyFuture] = useState(upcomingCount > 0);
 
   const addingCustomType = selectedType === ADD_NEW_TYPE;
@@ -67,6 +81,7 @@ export function EditSeriesModal({ action, series, upcomingCount, sessionTypes, k
     setMaxPeople(series.max_people ? String(series.max_people) : "");
     setContact(series.contact ?? "");
     setNote(series.note ?? "");
+    setIncludedGroupIds(series.included_group_ids ?? null);
     setApplyFuture(upcomingCount > 0);
     dialog.current?.showModal();
     window.requestAnimationFrame(() => titleInput.current?.focus());
@@ -237,6 +252,16 @@ export function EditSeriesModal({ action, series, upcomingCount, sessionTypes, k
                 className="field !min-h-[4.5rem] !py-2 text-sm"
               />
             </div>
+
+            {hardwareGroups.length > 0 && (
+              <HardwarePickerField
+                groups={hardwareGroups}
+                seatsPerTurn={defaultSeatsPerTurn}
+                value={includedGroupIds}
+                onChange={setIncludedGroupIds}
+                subtitle="Choose which hardware options are available in this recurring schedule."
+              />
+            )}
 
             {upcomingCount > 0 && (
               <div className="rounded-xl border border-line bg-surface-muted/45 p-3.5 text-sm">

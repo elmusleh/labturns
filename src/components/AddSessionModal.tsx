@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useId, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "@/components/Icon";
+import { HardwarePickerField } from "@/components/HardwarePicker";
 import { SubmitButton } from "@/components/SubmitButton";
+import { summarizeHardwareSelection, type HardwareOption } from "@/lib/hardware-selection";
 import {
   describeRecurrence,
   estimateTurnCount,
@@ -52,6 +54,7 @@ export type SessionDraft = {
   gapMinutes?: string;
   maxPeople?: string;
   contact?: string;
+  includedGroupIds?: string[] | null;
 };
 
 type Props = {
@@ -60,6 +63,7 @@ type Props = {
   defaultTurnMinutes: number;
   defaultSeatsPerTurn: number;
   availableUnits: number;
+  hardwareGroups?: HardwareOption[];
   rollingLimit: number | null;
   sessionTypes: string[];
   knownRooms: string[];
@@ -86,6 +90,7 @@ export function AddSessionModal({
   defaultTurnMinutes,
   defaultSeatsPerTurn,
   availableUnits,
+  hardwareGroups = [],
   rollingLimit,
   sessionTypes,
   knownRooms,
@@ -126,6 +131,7 @@ export function AddSessionModal({
   const [gapMinutes, setGapMinutes] = useState(initial?.gapMinutes ?? "0");
   const [maxPeople, setMaxPeople] = useState(initial?.maxPeople ?? "");
   const [contact, setContact] = useState(initial?.contact ?? "");
+  const [includedGroupIds, setIncludedGroupIds] = useState<string[] | null>(initial?.includedGroupIds ?? null);
 
   // Unified step-by-step recurrence state
   const [repeatMode, setRepeatMode] = useState<RepeatMode>("none");
@@ -157,6 +163,7 @@ export function AddSessionModal({
     setGapMinutes(initial?.gapMinutes ?? "0");
     setMaxPeople(initial?.maxPeople ?? "");
     setContact(initial?.contact ?? "");
+    setIncludedGroupIds(initial?.includedGroupIds ?? null);
     setRepeatMode("none");
     setInterval(1);
     setWeekdays([isoWeekday(initDay)]);
@@ -222,8 +229,12 @@ export function AddSessionModal({
     () => estimateTurnCount(start, end, effectiveTurnMin, effectiveGapMin),
     [start, end, effectiveTurnMin, effectiveGapMin],
   );
-  const perTurnCap = availableUnits > 0
-    ? (effectiveMaxPeople ? Math.min(effectiveMaxPeople, availableUnits * defaultSeatsPerTurn) : availableUnits * defaultSeatsPerTurn)
+  const effectiveUnits = useMemo(
+    () => (hardwareGroups.length > 0 ? summarizeHardwareSelection(includedGroupIds, hardwareGroups).totalUnits : availableUnits),
+    [hardwareGroups, includedGroupIds, availableUnits],
+  );
+  const perTurnCap = effectiveUnits > 0
+    ? (effectiveMaxPeople ? Math.min(effectiveMaxPeople, effectiveUnits * defaultSeatsPerTurn) : effectiveUnits * defaultSeatsPerTurn)
     : effectiveMaxPeople;
 
   const freq: RecurrenceFreq = repeatMode === "none" ? "weekly" : repeatMode;
@@ -627,6 +638,19 @@ export function AddSessionModal({
                 />
               </div>
             </div>
+
+            {/* Section 4b: Hardware selection */}
+            {hardwareGroups.length > 0 && (
+              <HardwarePickerField
+                groups={hardwareGroups}
+                seatsPerTurn={defaultSeatsPerTurn}
+                value={includedGroupIds}
+                onChange={setIncludedGroupIds}
+                subtitle={repeating
+                  ? "Choose which hardware options are available across this recurring schedule."
+                  : "Choose which hardware options students can book in this session."}
+              />
+            )}
 
             {/* Section 5: Collapsible Turn & Room Options */}
             <details className="rounded-xl border border-line bg-surface-muted/40 px-4 py-3">
