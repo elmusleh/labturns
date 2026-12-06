@@ -12,7 +12,6 @@ import { getUser } from "@/lib/auth";
 import { isAllowedForProject } from "@/lib/domain";
 import { projectHref } from "@/lib/paths";
 import { getPublicSchedule } from "@/lib/public";
-import { applyRollingScheduleWindow } from "@/lib/recurrence";
 import { groupDays, withoutBooking } from "@/lib/schedule";
 import {
   buildScheduleFilterHref,
@@ -55,7 +54,6 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   const moveId = typeof sp.move === "string" ? sp.move : undefined;
   const filters = parseScheduleFilters(sp);
   const activeFilterCount = countActiveFilters(filters);
-  const showAll = sp.all === "1";
   const moving = moveId ? mineList.find((b) => b.id === moveId) : undefined;
   const nextBooking = !moving ? mineList[0] : undefined;
   // While moving, the booking being moved doesn't block its own time.
@@ -76,17 +74,12 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
         .map((t) => (moving ? withoutBooking(t, moving.turnId, moving.seats) : t)),
     }))
     .filter((d) => d.slots.length > 0);
-  const openLimit = settings?.schedule_open_sessions_limit ?? null;
-  const { visible: windowedUpcoming, hiddenCount } = applyRollingScheduleWindow(upcoming, openLimit, mineDays, showAll);
-  const canCollapse = showAll && openLimit !== null && applyRollingScheduleWindow(upcoming, openLimit, mineDays, false).hiddenCount > 0;
-  const filterOptions = extractFilterOptions(windowedUpcoming, tz);
-  const visibleDays = filterScheduleDays(windowedUpcoming, filters, mineTurnSet, tz);
+  const filterOptions = extractFilterOptions(upcoming, tz);
+  const visibleDays = filterScheduleDays(upcoming, filters, mineTurnSet, tz);
   const bookPreselect = {
     hw: filters.hw.length === 1 ? filters.hw[0] : undefined,
     seats: filters.seats,
   };
-  const scheduleHref = (opts: { all?: boolean }) =>
-    buildScheduleFilterHref(base, filters, { moveId: moving?.id, all: opts.all });
   const submission = settings?.submission_date ? new Date(`${settings.submission_date}T12:00:00Z`) : null;
   const waitlistOn = settings?.waitlist_enabled ?? true;
   const domainAllowed = !user || isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
@@ -126,15 +119,14 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {windowedUpcoming.length > 0 && (
+          {upcoming.length > 0 && (
             <ScheduleFilterButton
               base={base}
               active={filters}
               options={filterOptions}
-              days={windowedUpcoming}
+              days={upcoming}
               mineTurnIds={mineTurnIds}
               moveId={moving?.id}
-              showAll={showAll}
               tz={tz}
             />
           )}
@@ -157,9 +149,8 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
         active={filters}
         options={filterOptions}
         shownCount={visibleDays.length}
-        totalCount={windowedUpcoming.length}
+        totalCount={upcoming.length}
         moveId={moving?.id}
-        showAll={showAll}
       />
 
       {!user && (
@@ -232,7 +223,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 <h2 className="text-xl font-bold">No sessions match your filters</h2>
                 <p className="muted text-sm">Try removing one of your active filters to see more sessions, or walk in on open benches.</p>
               </div>
-              <Link className="btn btn-sm" href={buildScheduleFilterHref(base, EMPTY_FILTERS, { moveId: moving?.id, all: showAll })}>
+              <Link className="btn btn-sm" href={buildScheduleFilterHref(base, EMPTY_FILTERS, { moveId: moving?.id })}>
                 Clear all filters
               </Link>
             </>
@@ -307,29 +298,6 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 }
               />
             ))}
-
-            {(hiddenCount > 0 || canCollapse) && (
-              <div className="card flex flex-wrap items-center justify-between gap-3 bg-surface-muted/40">
-                <p className="muted text-sm">
-                  {hiddenCount > 0 ? (
-                    <>
-                      Showing the next <b className="text-fg">{openLimit}</b> upcoming sessions with free spots.{" "}
-                      <span className="tabular-nums">{hiddenCount}</span> later {hiddenCount === 1 ? "session is" : "sessions are"} scheduled further ahead.
-                    </>
-                  ) : (
-                    <>Showing all upcoming scheduled sessions.</>
-                  )}
-                </p>
-                <Link
-                  className="btn-secondary btn-sm shrink-0"
-                  href={scheduleHref({ all: hiddenCount > 0 })}
-                >
-                  {hiddenCount > 0
-                    ? `Show ${hiddenCount} later ${hiddenCount === 1 ? "session" : "sessions"}`
-                    : `Show next ${openLimit} open sessions`}
-                </Link>
-              </div>
-            )}
 
             {(settings?.schedule_end_enabled ?? false) && (
               <aside className="card flex flex-col gap-2 border-accent bg-accent-soft" aria-labelledby="end-title">

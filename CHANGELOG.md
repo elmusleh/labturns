@@ -15,6 +15,10 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 - **Notify me is always available and only creates alerts for full spots** (`src/lib/waitlist.ts`, `src/components/NotifyMeButton.tsx`, `src/app/[project]/page.tsx`, `src/app/[project]/book/actions.ts`, `src/lib/notify.ts`, `src/lib/errors.ts`, `tests/unit/waitlist.test.ts`):
   - The schedule's top **Notify me** button now shows for signed-in students whenever alerts are enabled, not only when a slot is full.
   - Choosing a time or day that already has enough free seats shows **already free – Book now** instead of saving an alert; `joinWaitlist` enforces the same rule on the server (`waitlist_seats_free`).
+- **The schedule always shows every upcoming session** (`src/app/[project]/page.tsx`, `src/components/ScheduleDayView.tsx`, `src/app/[project]/admin/settings/page.tsx`):
+  - Removed the "Show N later sessions" / "Show next N open sessions" toggle; the left **Sessions** list and the main schedule now include all upcoming sessions. The page already loaded them in one cached query, so this adds no database work.
+  - Day sections use `content-visibility: auto` so phones skip drawing days far below the screen until you scroll near them.
+  - The admin setting is now **Open sessions to keep ahead** and only controls rolling recurring schedule generation.
 
 ### Fixed
 - **Notify me ignored per-session hardware selection:** hardware a session doesn't include no longer counts as full or appears in that day's time slots; it's labeled **Not offered**, and the server rejects such alerts (`waitlist_not_offered`).

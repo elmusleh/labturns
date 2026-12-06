@@ -35,7 +35,9 @@ type Props = {
 export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyAction, slotNotifyAction, bookingWindowUntilMs, bookingWindowDays, sessionTypes, tz }: Props) {
   const kindLabel = sessionKindLabel(d.kind);
   return (
-    <section id={`day-${d.day}`} className={`flex scroll-mt-36 flex-col gap-3 lg:scroll-mt-20 ${d.past ? "opacity-60" : ""}`} aria-labelledby={`h-${d.day}`}>
+    // content-visibility lets the browser skip drawing days far below the screen until you scroll near them;
+    // contain-intrinsic-size keeps the scroll position stable (and remembers each day's real height once drawn).
+    <section id={`day-${d.day}`} className={`flex scroll-mt-36 flex-col gap-3 [content-visibility:auto] [contain-intrinsic-size:auto_480px] lg:scroll-mt-20 ${d.past ? "opacity-60" : ""}`} aria-labelledby={`h-${d.day}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 id={`h-${d.day}`} className="text-xl font-semibold">{formatDay(d.first, tz)}</h2>

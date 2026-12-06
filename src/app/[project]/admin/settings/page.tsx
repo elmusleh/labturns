@@ -102,9 +102,9 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             <Field id="booking_window_days" label="Booking window (days in advance)" type="number" min={1} max={180}
               defaultValue={s.booking_window_days ? String(s.booking_window_days) : ""} required={false}
               hint="Leave empty to allow booking any future session. E.g. 14 lets students book up to 2 weeks ahead." />
-            <Field id="schedule_open_sessions_limit" label="Upcoming open sessions to show" type="number" min={1} max={50}
+            <Field id="schedule_open_sessions_limit" label="Open sessions to keep ahead" type="number" min={1} max={50}
               defaultValue={s.schedule_open_sessions_limit ? String(s.schedule_open_sessions_limit) : ""} required={false}
-              hint="Default 10. Keeps this many sessions with free spots visible (and generated for rolling recurring schedules). When one fills up or passes, the next appears automatically. Leave empty to show all." />
+              hint="Default 10. Rolling recurring schedules keep this many sessions with free spots generated ahead; when one fills up or passes, the next is added automatically. The schedule always shows every upcoming session." />
           </div>
           <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
             <input type="checkbox" name="waitlist_enabled" defaultChecked={s.waitlist_enabled} />
