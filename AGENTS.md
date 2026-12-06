@@ -13,7 +13,7 @@ Read the relevant doc before making changes:
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — local setup, testing (unit, DB, Playwright), and SQL migration workflow.
 - [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — production deployment on Supabase + Vercel + SMTP/Resend + Turnstile.
 - [`docs/SEMESTER_SETUP.md`](docs/SEMESTER_SETUP.md) — coordinator checklist for rolling over to a new semester or creating a new lab.
-- [`CHANGELOG.md`](CHANGELOG.md) — Keep a Changelog history (update `[Unreleased]` for notable changes).
+- [`CHANGELOG.md`](CHANGELOG.md) — Keep a Changelog history using automatic date-based releases (`## [YYYY-MM-DD]`, no `[Unreleased]` section). When making notable changes, automatically add entries directly under today's `## [YYYY-MM-DD]` heading (create it at the top if not present, and group under a single `### Added` / `### Changed` / `### Fixed` / `### Security` per date).
 - `.ai-sync/HANDOFF.md` & `SUGGESTIONS.md` — optional gitignored local developer notes (read/update if present; never commit).
 
 ## Core engineering invariants
@@ -52,7 +52,7 @@ npm run test:unit
 npm run build
 ```
 
-If you changed SQL migrations, also run `npm run db:reset && npm run db:types && npm run test:db`. Stage explicit file paths when committing (avoid blind `git add -A`).
+If you changed SQL migrations, also run `npm run db:reset && npm run db:types && npm run db:schema && npm run test:db`. Stage explicit file paths when committing (avoid blind `git add -A`).
 
 <!-- BEGIN:nextjs-agent-rules -->
 

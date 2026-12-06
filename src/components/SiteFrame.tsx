@@ -83,12 +83,23 @@ async function Footer({ slug }: { slug: string | null }) {
   const link = "muted no-underline hover:text-accent hover:underline";
   return (
     <footer className="no-print mt-12 border-t border-line">
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 text-xs">
+      <div className="mx-auto flex max-w-5xl flex-col-reverse items-center gap-x-6 gap-y-2.5 px-4 py-4 text-center text-xs md:flex-row md:justify-between md:text-left">
         <span className="muted">
           © {COPYRIGHT_YEAR} {PLATFORM_NAME}
-          {BUILD_DATE ? ` · Updated ${BUILD_DATE}` : ""}
+          {BUILD_DATE && (
+            <>
+              {" · "}
+              {repoUrl ? (
+                <a className={link} href={`${repoUrl.replace(/\/+$/, "")}/blob/main/CHANGELOG.md`} target="_blank" rel="noreferrer">
+                  Updated {BUILD_DATE}
+                </a>
+              ) : (
+                `Updated ${BUILD_DATE}`
+              )}
+            </>
+          )}
         </span>
-        <nav aria-label="Legal" className="flex flex-wrap gap-x-4 gap-y-1">
+        <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 md:justify-end">
           <Link className={link} href={projectHref(legal, "/privacy")}>Privacy</Link>
           <Link className={link} href={projectHref(legal, "/terms")}>Terms</Link>
           <Link className={link} href="/impressum">Legal notice</Link>
