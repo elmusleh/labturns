@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { env } from "@/lib/env";
 import { isAllowedEmail, isValidEmail, normaliseEmail } from "@/lib/domain";
-import { trackEmailUsage } from "@/lib/email/quota-server";
+import { scheduleEmailUsage } from "@/lib/email/quota-server";
 import { CODE_LIFETIME_MINUTES, cooldownLeft, safeNext } from "@/lib/login";
 import { hashKey } from "@/lib/tokens";
 
@@ -58,7 +58,7 @@ async function sendSignInEmail(email: string, captchaToken: string | undefined):
     options: { shouldCreateUser: true, emailRedirectTo: `${env.siteUrl()}/auth/confirm`, captchaToken },
   });
   if (!error) {
-    void trackEmailUsage("auth");
+    scheduleEmailUsage("auth");
     return null;
   }
 
@@ -70,10 +70,10 @@ async function sendSignInEmail(email: string, captchaToken: string | undefined):
   if (/invalid-input-secret|missing-input-secret/i.test(error.message)) return "captcha_setup";
   if (/captcha/i.test(error.message)) return "captcha_required";
   if (error.status === 429) {
-    void trackEmailUsage("failed", "Supabase Auth OTP rate limit (429)");
+    scheduleEmailUsage("failed", "Supabase Auth OTP rate limit (429)");
     return "email_limit";
   }
-  void trackEmailUsage("failed", `Supabase Auth OTP error (${error.status ?? "unknown"})`);
+  scheduleEmailUsage("failed", `Supabase Auth OTP error (${error.status ?? "unknown"})`);
   return "unknown";
 }
 

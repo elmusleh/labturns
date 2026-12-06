@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
 import { buildWebhookRequest, computeQuotaStatus, nextUtcReset, utcDayString, type QuotaStatus } from "@/lib/quota";
@@ -78,7 +79,11 @@ export async function trackEmailUsage(
       p_kind: kind,
       p_limit: limit ?? (null as unknown as number),
     });
-    if (error || !data) return;
+    if (error) {
+      console.error("email: record_email_usage RPC failed", error.message);
+      return;
+    }
+    if (!data) return;
     const row = (Array.isArray(data) ? data[0] : data) as RecordResult | undefined;
     if (!row || !row.new_alert_level) return;
 
@@ -97,7 +102,7 @@ export async function trackEmailUsage(
       `Usage: ${limitText} (app: ${row.sent_count}, sign-in OTP: ${row.auth_count}, failed: ${row.failed_count})`,
       `Next daily reset: ${reset.label}`,
       ...(detail ? [`Detail: ${detail}`] : []),
-      `Admin dashboard: ${env.siteUrl()}/account`,
+      `Site: ${env.siteUrl()}`,
     ];
 
     // 1. Out-of-band webhook always fires (critical if SMTP is already at 100%).
@@ -109,13 +114,26 @@ export async function trackEmailUsage(
       const recipients = [...new Set((admins ?? []).map((a) => a.email).filter(Boolean))];
       if (recipients.length > 0) {
         const { sendEmail } = await import("./send");
-        const accountUrl = `${env.siteUrl()}/account`;
+        const siteUrl = env.siteUrl();
         await Promise.all(
-          recipients.map((to) => sendEmail(quotaAlert(to, title, lines, accountUrl), { skipQuotaTracking: true })),
+          recipients.map((to) => sendEmail(quotaAlert(to, title, lines, siteUrl), { skipQuotaTracking: true })),
         );
       }
     }
   } catch (err) {
     console.error("email: quota tracking failed", err);
+  }
+}
+
+/**
+ * Schedules `trackEmailUsage` via Next.js `after()` so Vercel serverless functions
+ * keep running until the DB counter & ntfy/webhook alert finish after a redirect.
+ * Falls back gracefully when called outside a Next.js request scope (e.g. unit tests).
+ */
+export function scheduleEmailUsage(kind: "app" | "auth" | "failed", detail?: string): void {
+  try {
+    after(() => trackEmailUsage(kind, detail));
+  } catch {
+    void trackEmailUsage(kind, detail);
   }
 }

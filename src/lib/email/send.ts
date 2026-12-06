@@ -3,7 +3,7 @@ import nodemailer from "nodemailer";
 import { projectLabel, projectShortName } from "@/lib/brand";
 import { env } from "@/lib/env";
 import { getPublicSettings } from "@/lib/public";
-import { trackEmailUsage } from "./quota-server";
+import { scheduleEmailUsage } from "./quota-server";
 import { withProject } from "./templates";
 
 export type Email = { to: string; subject: string; text: string; html: string; replyTo?: string };
@@ -15,7 +15,7 @@ export type SendEmailOptions = { skipQuotaTracking?: boolean };
  */
 export async function sendEmail(original: Email, opts?: SendEmailOptions): Promise<boolean> {
   const track = (kind: "app" | "failed", detail?: string) => {
-    if (!opts?.skipQuotaTracking) void trackEmailUsage(kind, detail);
+    if (!opts?.skipQuotaTracking) scheduleEmailUsage(kind, detail);
   };
   try {
     const s = await getPublicSettings();
