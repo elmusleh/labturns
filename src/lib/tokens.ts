@@ -1,0 +1,33 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export type ActionToken = { b: string; a: "manage" | "claim"; exp: number };
+
+const b64url = (buf: Buffer) => buf.toString("base64url");
+
+/** Signed, expiring token for one-click links in emails (no login needed). */
+export function signToken(payload: ActionToken, secret: string): string {
+  const body = b64url(Buffer.from(JSON.stringify(payload)));
+  const sig = b64url(createHmac("sha256", secret).update(body).digest());
+  return `${body}.${sig}`;
+}
+
+export function verifyToken(token: string, secret: string, now = Date.now()): ActionToken | null {
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  const expected = createHmac("sha256", secret).update(body).digest();
+  const given = Buffer.from(sig, "base64url");
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as ActionToken;
+    if (typeof payload.b !== "string" || (payload.a !== "manage" && payload.a !== "claim") || typeof payload.exp !== "number") return null;
+    if (payload.exp < now) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+/** One-way hash used for rate-limit keys, so no raw email or IP is stored. */
+export function hashKey(value: string, secret: string): string {
+  return createHmac("sha256", secret).update(value).digest("hex").slice(0, 32);
+}

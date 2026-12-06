@@ -1,0 +1,214 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Flash } from "@/components/Flash";
+import { Icon } from "@/components/Icon";
+import { Pagination } from "@/components/Pagination";
+import { PasteButton } from "@/components/PasteButton";
+import { RecentProjects } from "@/components/RecentProjects";
+import { ShareLabButton } from "@/components/ShareLabButton";
+import { SubmitButton } from "@/components/SubmitButton";
+import { getUser } from "@/lib/auth";
+import { PLATFORM_NAME } from "@/lib/brand";
+import { env } from "@/lib/env";
+import { projectHref } from "@/lib/paths";
+import { listProjects, type ProjectListItem } from "@/lib/public";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { formatShortDay } from "@/lib/time";
+import { openProjectByCode, removeMyProject } from "./actions";
+
+export const metadata: Metadata = {
+  title: { absolute: `${PLATFORM_NAME} · Lab session booking` },
+  description: "Open a lab with its link or code, book a turn, or create a new lab schedule.",
+};
+
+const STATUS_BADGE: Partial<Record<ProjectListItem["status"], string>> = {
+  closed: "Paused",
+  draft: "Draft",
+};
+
+/**
+ * Platform home: one clean place to open a lab by code, create a new lab,
+ * and access every lab you belong to or administer (single source of truth).
+ * Platform admins & account settings live in /account; lab deletion lives in Admin → Settings.
+ */
+export default async function PlatformHome({ searchParams }: PageProps<"/">) {
+  const sp = await searchParams;
+  const [user, projects] = await Promise.all([getUser(), listProjects()]);
+  const admin = createAdminClient();
+  const email = user?.email.toLowerCase() ?? "";
+  const none = Promise.resolve({ data: [] as { project_id: string }[] });
+  const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
+    user ? admin.from("project_staff").select("project_id").eq("email", email) : none,
+    user ? admin.from("project_members").select("project_id").eq("user_id", user.id) : none,
+    user ? admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active") : none,
+  ]);
+  const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
+  const memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
+  const bookedIn = new Set((bookingRows ?? []).map((r) => r.project_id));
+  const canManage = (id: string) => Boolean(user?.isPlatformAdmin) || staffOf.has(id);
+
+  // Single deduplicated list of active labs the user has opened, booked in, or administers.
+  const yourLabs = projects
+    .filter((p) => p.status !== "archived")
+    .filter((p) => memberOf.has(p.id) || bookedIn.has(p.id) || canManage(p.id))
+    .filter((p) => p.status !== "draft" || canManage(p.id))
+    .sort((a, b) => Number(b.status === "open") - Number(a.status === "open") || a.course_name.localeCompare(b.course_name));
+
+  const PAGE_SIZE = 6;
+  const totalPages = Math.max(1, Math.ceil(yourLabs.length / PAGE_SIZE));
+  const rawPage = Number(typeof sp.page === "string" ? sp.page : "1");
+  const currentPage = Number.isInteger(rawPage) && rawPage >= 1 ? Math.min(rawPage, totalPages) : 1;
+  const pagedLabs = yourLabs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  const typedCode = typeof sp.code === "string" ? sp.code.slice(0, 60) : "";
+
+  return (
+    <div className="flex flex-col gap-10">
+      <section aria-labelledby="open-title" className="flex flex-col gap-4">
+        <p className="eyebrow">Lab session booking</p>
+        <h1 id="open-title" className="text-4xl font-extrabold tracking-tight sm:text-5xl">Open or create a lab</h1>
+        <p className="muted max-w-2xl text-base sm:text-lg">
+          Enter a lab code like <code className="font-mono text-fg">mro-m-1-f26</code> to see the schedule and book a turn, or
+          start a new lab schedule for your course.
+        </p>
+
+        <div className="card flex flex-col gap-4">
+          <form id="open-project" action={openProjectByCode} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="grow">
+              <label className="label" htmlFor="code">Lab code or link</label>
+              <div className="flex items-stretch gap-2">
+                <input
+                  id="code"
+                  name="code"
+                  required
+                  maxLength={300}
+                  defaultValue={typedCode}
+                  className="field font-mono"
+                  placeholder="mro-m-1-f26"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+                <PasteButton targetId="code" />
+              </div>
+            </div>
+            <SubmitButton pendingLabel="Opening…">Open lab</SubmitButton>
+          </form>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+            <p className="muted text-xs">
+              {user
+                ? "Running a course or shared hardware lab? Start your own schedule."
+                : "Want to run a lab schedule? Sign in with your email — no separate signup needed."}
+            </p>
+            <Link href={user ? "/new" : "/login?next=%2Fnew"} className="btn-secondary btn-sm shrink-0">
+              <Icon name="plus" />
+              Create a lab
+            </Link>
+          </div>
+        </div>
+
+        <Flash ok={sp.ok} error={sp.error} />
+      </section>
+
+      <section id="your-labs" aria-labelledby="yours-title" className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="yours-title" className="text-2xl font-extrabold">
+            Your labs
+            {user && yourLabs.length > PAGE_SIZE && (
+              <span className="muted ml-2 text-base font-normal tabular-nums">({yourLabs.length})</span>
+            )}
+          </h2>
+          {!user && <Link href="/login" className="link text-sm">Sign in to sync across devices</Link>}
+        </div>
+
+        {!user ? (
+          <RecentProjects />
+        ) : yourLabs.length === 0 ? (
+          <div className="card flex flex-col items-start gap-2 border-dashed bg-surface-muted/40">
+            <div className="flex items-center gap-2 text-sm font-semibold text-fg">
+              <Icon name="calendar" className="h-4 w-4 text-muted" />
+              No labs yet
+            </div>
+            <p className="muted text-sm">
+              Labs you open, book in, or administer will appear here. Enter a lab code or link above, or click{" "}
+              <Link href="/new" className="link">Create a lab</Link> to start your own schedule.
+            </p>
+          </div>
+        ) : (
+          <>
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {pagedLabs.map((p) => {
+              const manages = canManage(p.id);
+              const hasBookings = bookedIn.has(p.id);
+              return (
+                <li key={p.id} className="card flex flex-col justify-between gap-4 !p-4">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <Link href={projectHref(p.project_slug)} className="min-w-0 no-underline hover:text-accent">
+                        <span className="block font-semibold">{p.course_name}</span>
+                        <span className="muted block text-xs">
+                          <span className="font-mono">{p.project_slug}</span>
+                          {p.term_label ? ` · ${p.term_label}` : ""}
+                        </span>
+                      </Link>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {manages && (
+                          <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
+                            Admin
+                          </span>
+                        )}
+                        {STATUS_BADGE[p.status] && (
+                          <span className="rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-semibold text-warn">
+                            {STATUS_BADGE[p.status]}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="muted flex items-center gap-1.5 text-sm">
+                      <Icon name="calendar" />
+                      {p.next_session_at ? <>Next session {formatShortDay(p.next_session_at)}</> : "No upcoming sessions"}
+                      {hasBookings && <span className="ml-auto text-xs font-semibold text-good">Booked</span>}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 border-t border-line/70 pt-3">
+                    <Link href={projectHref(p.project_slug)} className="btn btn-sm">Open</Link>
+                    {hasBookings && (
+                      <Link href={projectHref(p.project_slug, "/me")} className="btn-secondary btn-sm">My bookings</Link>
+                    )}
+                    {manages && (
+                      <Link href={projectHref(p.project_slug, "/admin")} className="btn-secondary btn-sm">Admin</Link>
+                    )}
+                    <ShareLabButton
+                      slug={p.project_slug}
+                      name={p.course_name}
+                      term={p.term_label}
+                      status={p.status}
+                      siteUrl={env.siteUrl()}
+                      variant="icon"
+                    />
+                    {memberOf.has(p.id) && !manages && (
+                      <form action={removeMyProject} className="ml-auto">
+                        <input type="hidden" name="projectId" value={p.id} />
+                        <button type="submit" className="muted text-xs underline-offset-2 hover:underline">Remove</button>
+                      </form>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+            </ul>
+            <Pagination
+              page={currentPage}
+              totalPages={totalPages}
+              hrefFor={(p) => (p === 1 ? "/#your-labs" : `/?page=${p}#your-labs`)}
+              label="Your labs pages"
+            />
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

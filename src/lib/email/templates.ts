@@ -1,0 +1,138 @@
+import { PLATFORM_NAME } from "@/lib/brand";
+import type { Email } from "./send";
+
+const esc = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const FOOTER = `${PLATFORM_NAME} — voluntary lab booking; walk-in is always possible.`;
+
+/**
+ * Adds the project to an email at send time: "[MRO-M-1] Booked: …" in the subject
+ * (easy to filter in Outlook) and "LabTurns · MRO-M-1 · Fall 2026/2027 — …" in the
+ * footer. `code` is the short code, `label` the code plus term; empty = unchanged.
+ */
+export function withProject(email: Email, code: string, label: string, replyTo?: string | null): Email {
+  const cleanReplyTo = email.replyTo?.trim() || replyTo?.trim() || undefined;
+  const base = cleanReplyTo ? { ...email, replyTo: cleanReplyTo } : email;
+  if (!code.trim()) return base;
+  const footer = `${PLATFORM_NAME} · ${label} — voluntary lab booking; walk-in is always possible.`;
+  return {
+    ...base,
+    subject: base.subject.startsWith(`[${code}]`) ? base.subject : `[${code}] ${base.subject}`,
+    html: base.html.replace(esc(FOOTER), esc(footer)),
+    text: base.text.replace(FOOTER, footer),
+  };
+}
+
+function wrap(title: string, paragraphs: string[], action?: { label: string; url: string }): { html: string; text: string } {
+  const html = `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;color:#16212b;line-height:1.5;max-width:560px">
+<h2 style="margin:0 0 12px">${esc(title)}</h2>
+${paragraphs.map((p) => `<p>${esc(p)}</p>`).join("\n")}
+${action ? `<p><a href="${esc(action.url)}" style="display:inline-block;background:#4338ca;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600">${esc(action.label)}</a></p>` : ""}
+<p style="color:#5a6873;font-size:13px">${esc(FOOTER)}</p>
+</body></html>`;
+  const text = [title, "", ...paragraphs, ...(action ? ["", `${action.label}: ${action.url}`] : []), "", FOOTER].join("\n");
+  return { html, text };
+}
+
+export type TurnInfo = { lab: string; kit: string; day: string; time: string; room?: string | null; note?: string | null };
+
+const where = (t: TurnInfo) => `${t.lab} · ${t.kit} · ${t.day}, ${t.time}${t.room ? ` · ${t.room}` : ""}`;
+
+export function bookingConfirmation(to: string, t: TurnInfo, manageUrl: string): Email {
+  const { html, text } = wrap("Your lab turn is booked", [
+    where(t),
+    ...(t.note ? [`Hardware note: ${t.note}`] : []),
+    "Running late or can't make it? Please free your seat using the button below so another student can take the spot.",
+  ], { label: "View or free my seat", url: manageUrl });
+  return { to, subject: `Booked: ${t.lab}, ${t.day} ${t.time}`, html, text };
+}
+
+export function reminder(to: string, t: TurnInfo, manageUrl: string): Email {
+  const { html, text } = wrap("Reminder: your lab turn is tomorrow", [
+    where(t),
+    ...(t.note ? [`Hardware note: ${t.note}`] : []),
+    "Still coming? Nothing to do. Running late or can't make it? Please free your seat with one click so another student can take the spot.",
+  ], { label: "Free my seat or check details", url: manageUrl });
+  return { to, subject: `Tomorrow: ${t.lab}, ${t.time}`, html, text };
+}
+
+export function waitlistOffer(to: string, lab: string, day: string, bookUrl: string): Email {
+  const { html, text } = wrap("A seat just freed up", [
+    `A seat for ${lab} on ${day} is free again. Everyone on the waitlist got this email; the first to book gets it.`,
+  ], { label: "Book now", url: bookUrl });
+  return { to, subject: `Seat free: ${lab}, ${day}`, html, text };
+}
+
+export type StaffCancelReason = "kit_unavailable" | "session_cancelled" | "session_deleted" | "admin_cancelled";
+
+export function bookingCancelledByStaff(to: string, t: TurnInfo, reason: StaffCancelReason, bookUrl: string): Email {
+  const why =
+    reason === "kit_unavailable" ? "The hardware unit for your turn is out of service."
+    : reason === "session_cancelled" ? "The lab session was cancelled."
+    : reason === "session_deleted" ? "The lab session was removed from the schedule."
+    : "Your booking was cancelled by the lab coordinator.";
+  const { html, text } = wrap("Your lab turn was cancelled", [
+    where(t),
+    `${why} Sorry for the trouble. Please pick another turn, or walk in to a session.`,
+  ], { label: "Pick another turn", url: bookUrl });
+  return { to, subject: `Cancelled: ${t.lab}, ${t.day} ${t.time}`, html, text };
+}
+
+export function bookingMovedByStaff(to: string, t: TurnInfo, oldLetter: string | null, manageUrl: string): Email {
+  const from = oldLetter ? ` from Group ${oldLetter}` : "";
+  const { html, text } = wrap("Your lab group was updated", [
+    where(t),
+    `The lab coordinator moved your booking${from} to help balance groups in the room. Your time and hardware stay the same.`,
+    "If this doesn't work for you, you can change or free your seat anytime.",
+  ], { label: "View my booking", url: manageUrl });
+  return { to, subject: `Group updated: ${t.lab}, ${t.day} ${t.time}`, html, text };
+}
+
+export function setupAlert(to: string, problem: string, adminUrl: string): Email {
+  const { html, text } = wrap("Sign-in needs attention", [
+    problem,
+    "Students may not be able to sign in until this is fixed. Run scripts/enable-turnstile.sh with the Secret key of the Turnstile widget in Cloudflare (docs/DEPLOYMENT.md).",
+  ], { label: "Open the site", url: adminUrl });
+  return { to, subject: `${PLATFORM_NAME}: sign-in needs attention`, html, text };
+}
+
+export function seatClaimed(to: string, t: TurnInfo, remainingSeats: number, manageUrl: string): Email {
+  const { html, text } = wrap("A teammate claimed a seat from your booking", [
+    where(t),
+    `A teammate claimed 1 seat from your team booking. You now hold ${remainingSeats} ${remainingSeats === 1 ? "seat" : "seats"} in this group, and your teammate now manages their own spot independently.`,
+    "Neither of you can cancel or change the other's booking.",
+  ], { label: "View my booking", url: manageUrl });
+  return { to, subject: `Seat claimed: ${t.lab}, ${t.day} ${t.time}`, html, text };
+}
+
+export function capacityWarning(to: string, lines: string[], adminUrl: string): Email {
+  const { html, text } = wrap("Capacity warning", [
+    "Some lab groups may not have enough seats left before the last regular lab day:",
+    ...lines,
+    "Students who never signed in are not counted, so the real demand may be higher. Consider asking for an extra optional slot.",
+  ], { label: "Open admin dashboard", url: adminUrl });
+  return { to, subject: `${PLATFORM_NAME}: capacity warning`, html, text };
+}
+
+export function bookingRoomChanged(to: string, t: TurnInfo, oldRoom: string | null, manageUrl: string): Email {
+  const detail =
+    oldRoom && t.room
+      ? `The lab coordinator moved this session from ${oldRoom} to ${t.room}. Your date, time, and hardware stay the same.`
+      : t.room
+        ? `The lab coordinator set the room for this session to ${t.room}. Your date, time, and hardware stay the same.`
+        : `The lab coordinator cleared the room listing${oldRoom ? ` (was ${oldRoom})` : ""}. Please check the schedule before coming.`;
+  const { html, text } = wrap("Your lab room was updated", [
+    where(t),
+    detail,
+  ], { label: "View my booking", url: manageUrl });
+  return { to, subject: `Room updated: ${t.lab}, ${t.day} ${t.time}`, html, text };
+}
+
+export function staffAdded(to: string, labTitle: string, addedBy: string | null, adminUrl: string): Email {
+  const { html, text } = wrap("You were added as lab staff", [
+    `${addedBy ? `${addedBy} added you` : "You were added"} as staff for ${labTitle}.`,
+    "You can now manage sessions, hardware, bookings, and settings for this lab.",
+  ], { label: "Open lab admin", url: adminUrl });
+  return { to, subject: `You're now staff for ${labTitle}`, html, text };
+}

@@ -1,0 +1,174 @@
+import type { Metadata } from "next";
+import { Flash } from "@/components/Flash";
+import { GuideFaqsEditor } from "@/components/GuideFaqsEditor";
+import { ScheduleEndEditor } from "@/components/ScheduleEndEditor";
+import { env } from "@/lib/env";
+import { suggestProjectSlug } from "@/lib/paths";
+import { parseGuideFaqs } from "@/lib/public";
+import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth";
+import { requireProject } from "@/lib/project";
+import { saveSettings } from "../actions";
+
+export const metadata: Metadata = { title: "Settings" };
+
+export default async function SettingsPage({ searchParams }: PageProps<"/[project]/admin/settings">) {
+  const sp = await searchParams;
+  const supabase = await createClient();
+  const project = await requireProject();
+  await requireAdmin();
+  const { data: s } = await supabase.from("projects").select("*").eq("id", project.id).single();
+  if (!s) return <p>Settings row missing. Run the seed.</p>;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="text-3xl font-extrabold">Settings</h1>
+        <p className="muted">Global defaults and public text for the site. Individual sessions can override turn length, break, and room limit under Sessions.</p>
+      </div>
+      <Flash ok={sp.ok} error={sp.error} />
+
+      <form action={saveSettings} className="flex flex-col gap-6">
+        <section className="card flex flex-col gap-4" aria-labelledby="s-course">
+          <h2 id="s-course" className="text-xl font-semibold">Course &amp; booking defaults</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="status">Lab status</label>
+              <select id="status" name="status" className="field" defaultValue={s.status}>
+                <option value="draft">Draft — hidden, only this lab&apos;s admins see it</option>
+                <option value="open">Live — open for booking</option>
+                <option value="closed">Paused — schedule visible, bookings paused</option>
+                {s.status === "archived" && <option value="archived">Archived — data purged</option>}
+              </select>
+              <p className="muted mt-1 text-sm">Participants can only book while the lab is Live.</p>
+            </div>
+            <div>
+              <label className="label" htmlFor="description">Short description</label>
+              <textarea id="description" name="description" className="field" rows={2} maxLength={500} defaultValue={s.description}
+                placeholder="One or two sentences describing what this lab is about." />
+            </div>
+            <Field id="course_name" label="Course name" defaultValue={s.course_name} />
+            <Field id="term_label" label="Term / semester" defaultValue={s.term_label} required={false} maxLength={60}
+              hint="Shown after the course name on the schedule, e.g. “Fall 2026/2027”. Leave empty to hide." />
+            <Field id="course_code" label="Short code" defaultValue={s.course_code} required={false} maxLength={24}
+              hint="Used in the top bar, calendar entries and share texts, e.g. “MRO-M-1”. Empty = course name." />
+            <Field id="project_slug" label="Project URL code" defaultValue={s.project_slug} maxLength={40}
+              pattern="[a-z0-9]+(-[a-z0-9]+)*" autoCapitalize="none" spellCheck={false}
+              hint={`Course code + term, e.g. “${suggestProjectSlug(s.course_code || "mro-m-1", s.term_label || "Fall 2026")}”. Every page lives under ${env.siteUrl().replace(/^https?:\/\//, "")}/${s.project_slug}/… . Renaming keeps the old code as a redirect, but print new QR codes.`} />
+            <Field id="allowed_domains" label="Allowed email domains (comma-separated)" defaultValue={s.allowed_domains.join(", ")} />
+            <Field id="seats_per_turn" label="Default seats per group" type="number" min={1} max={20} defaultValue={String(s.seats_per_turn)} />
+            <Field id="turn_minutes" label="Default turn length (minutes)" type="number" min={15} max={240} step={5} defaultValue={String(s.turn_minutes)}
+              hint="Used when a session leaves turn length empty." />
+            <Field id="max_upcoming_bookings" label="Most upcoming bookings per student" type="number" min={1} max={50}
+              defaultValue={s.max_upcoming_bookings ? String(s.max_upcoming_bookings) : ""} required={false}
+              hint="Leave empty for no limit. Overlapping bookings are never allowed." />
+            <Field id="booking_window_days" label="Booking window (days in advance)" type="number" min={1} max={180}
+              defaultValue={s.booking_window_days ? String(s.booking_window_days) : ""} required={false}
+              hint="Leave empty to allow booking any future session. E.g. 14 lets students book up to 2 weeks ahead." />
+          </div>
+          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" name="waitlist_enabled" defaultChecked={s.waitlist_enabled} />
+            Enable “Notify me” waitlist alerts when spots open
+          </label>
+        </section>
+
+        <section className="card flex flex-col gap-4" aria-labelledby="s-legal">
+          <div>
+            <h2 id="s-legal" className="text-xl font-semibold">Lab context</h2>
+            <p className="muted text-sm">
+              Optional context shown to help students recognise the right lab. Legal notice and privacy controller details are
+              fixed at the platform level (independent student volunteer project).
+            </p>
+          </div>
+          <Field id="institution_name" label="Institution (optional context)" defaultValue={s.institution_name} required={false} maxLength={160}
+            hint="e.g. “Deggendorf Institute of Technology (THD)”." />
+        </section>
+
+        <section className="card flex flex-col gap-4" aria-labelledby="s-schedule">
+          <h2 id="s-schedule" className="text-xl font-semibold">Schedule text &amp; key dates</h2>
+          <Field id="schedule_intro" label="Intro line under “Lab schedule”" defaultValue={s.schedule_intro} />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field id="last_regular_day" label="Last regular lab day" type="date" defaultValue={s.last_regular_day ?? ""} required={false}
+              hint="Used for the capacity check." />
+            <Field id="delete_after" label="Delete personal data after" type="date" defaultValue={s.delete_after}
+              hint="Purges all student data and automatically archives this lab overnight." />
+            <Field id="delete_project_after" label="Delete lab after (optional)" type="date" defaultValue={s.delete_project_after ?? ""} required={false}
+              hint="Leave empty to keep archived. This lab is removed automatically after this date." />
+          </div>
+        </section>
+
+        <section className="card flex flex-col gap-4" aria-labelledby="s-end">
+          <div>
+            <h2 id="s-end" className="text-xl font-semibold">End-of-schedule &amp; submission banner</h2>
+            <p className="muted text-sm">Highlighted callout shown below the last session on the schedule page.</p>
+          </div>
+          <ScheduleEndEditor
+            initialEnabled={s.schedule_end_enabled}
+            initialEyebrow={s.schedule_end_eyebrow}
+            initialTitle={s.schedule_end_title}
+            initialDeadlineLabel={s.submission_label}
+            initialDeadlineDate={s.submission_date ?? ""}
+            initialNote={s.schedule_end_note}
+          />
+        </section>
+
+        <section className="card flex flex-col gap-4" aria-labelledby="s-guide">
+          <div>
+            <h2 id="s-guide" className="text-xl font-semibold">Guide page text</h2>
+            <p className="muted text-sm">Hardware list and session schedule on /guide update automatically from Admin.</p>
+          </div>
+          <Field id="guide_intro" label="Guide subtitle" defaultValue={s.guide_intro} />
+          <div>
+            <label className="label" htmlFor="guide_key_points">Key points (one per line)</label>
+            <textarea
+              id="guide_key_points"
+              name="guide_key_points"
+              maxLength={2000}
+              rows={5}
+              defaultValue={s.guide_key_points}
+              className="field"
+              placeholder="Title: Short explanation…"
+            />
+            <p className="muted mt-1 text-sm">Use “Title: text” to bold the title. Leave empty to hide this section.</p>
+          </div>
+          <div>
+            <label className="label" htmlFor="guide_extra_note">Additional guide note (optional)</label>
+            <textarea id="guide_extra_note" name="guide_extra_note" maxLength={1000} rows={3} defaultValue={s.guide_extra_note ?? ""} className="field"
+              placeholder="Optional course-specific instructions, software links, or announcements shown on /guide…" />
+          </div>
+          <div className="border-t border-line pt-4">
+            <GuideFaqsEditor initial={parseGuideFaqs(s.guide_faqs)} />
+          </div>
+        </section>
+
+        <section className="card flex flex-col gap-4" aria-labelledby="s-contact">
+          <h2 id="s-contact" className="text-xl font-semibold">Coordinator contact</h2>
+          <Field id="coordinator_email" label="Coordinator email (shown on Contact and Privacy)" type="email" defaultValue={s.coordinator_email ?? ""} required={false} />
+          <div>
+            <label className="label" htmlFor="contact_note">Contact note (e.g. phone, WhatsApp group, or office room)</label>
+            <textarea id="contact_note" name="contact_note" maxLength={500} rows={3} defaultValue={s.contact_note ?? ""} className="field" />
+            <p className="muted mt-1 text-sm">Stored in the database only, never in the code repository.</p>
+          </div>
+        </section>
+
+        <div>
+          <button className="btn w-full sm:w-auto" type="submit">Save all settings</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Field(props: {
+  id: string; label: string; defaultValue: string; type?: string; min?: number; max?: number; step?: number; required?: boolean;
+  maxLength?: number; pattern?: string; autoCapitalize?: string; spellCheck?: boolean; hint?: string;
+}) {
+  const { id, label, hint, required = true, ...rest } = props;
+  return (
+    <div>
+      <label className="label" htmlFor={id}>{label}</label>
+      <input id={id} name={id} className="field" required={required} {...rest} />
+      {hint && <p className="muted mt-1 text-sm">{hint}</p>}
+    </div>
+  );
+}

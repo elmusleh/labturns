@@ -1,0 +1,106 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { BackLink } from "@/components/BackLink";
+import { PLATFORM_NAME } from "@/lib/brand";
+import { env } from "@/lib/env";
+import { getOperator, LEGAL_LAST_UPDATED } from "@/lib/legal";
+import { projectPath } from "@/lib/project";
+
+export const metadata: Metadata = { title: "Privacy" };
+
+/** Generic platform-wide Privacy notice under GDPR Art. 13 (independent student volunteer model). */
+export default async function PrivacyPage() {
+  const base = await projectPath();
+  const operator = getOperator();
+  const address = [operator.street, operator.postalCity, operator.country].filter(Boolean).join(", ");
+
+  return (
+    <article className="flex max-w-3xl flex-col gap-6">
+      <BackLink href={base} label="Back to schedule" />
+      <header className="flex flex-col gap-1">
+        <p className="eyebrow">Legal</p>
+        <h1 className="text-3xl font-extrabold">Privacy notice</h1>
+        <p className="muted text-sm">Last updated: {LEGAL_LAST_UPDATED}</p>
+      </header>
+      <p>
+        This notice explains what {PLATFORM_NAME} stores about you and why. Using this platform is voluntary: you can always
+        attend sessions as a walk-in without an account.
+      </p>
+
+      <h2 className="text-xl font-semibold">Who is responsible (controller)</h2>
+      <p>
+        {PLATFORM_NAME} is an independent, non-commercial volunteer platform operated by <b>{operator.name}</b>
+        {address ? ` (${address})` : ""} to help participants organise shared lab or equipment sessions across projects.
+        It is <b>not</b> operated by or on behalf of any university, institution, or teaching staff.
+      </p>
+      <p>
+        For privacy questions or data requests, reach out via the{" "}
+        <Link className="link" href={`${base}/contact`}>contact page</Link> (full controller details are in the{" "}
+        <Link className="link" href="/impressum">legal notice</Link>). As a small personal volunteer project, no data protection
+        officer is required or appointed.
+      </p>
+
+      <h2 className="text-xl font-semibold">What we store</h2>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>Your email address, to restrict access to allowed lab participants and send sign-in codes, reminders, and seat offers.</li>
+        <li>Your bookings: lab, kit, time, number of seats, whether others may join, and when you booked or cancelled.</li>
+        <li>Waitlist entries and sessions you marked as &quot;done as walk-in&quot;.</li>
+        <li>Which labs you opened while signed in, so they appear under &quot;Your labs&quot; on the home page (remove them there any time). Without signing in, your browser remembers them on your device only.</li>
+        <li>A sign-in cookie that keeps you logged in. No tracking or analytics cookies.</li>
+        <li>For abuse protection, a one-way hash of your email and network address with a counter, deleted within a day.</li>
+      </ul>
+      <p>We do <b>not</b> store names, matriculation numbers, phone numbers, attendance, grades, or team member lists.</p>
+
+      <h2 className="text-xl font-semibold">Why (purpose and legal basis)</h2>
+      <p>
+        Only to organise access to limited shared lab hardware. The legal basis is providing the booking service you choose to use
+        (Art. 6(1)(b) GDPR) and your voluntary consent (Art. 6(1)(a) GDPR). You can stop using the platform or withdraw consent at
+        any time without any disadvantage; walk-in access always remains possible.
+      </p>
+
+      <h2 className="text-xl font-semibold">Who can see it &amp; service providers</h2>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>Other participants see only how many seats are taken, never who booked.</li>
+        <li>The operator and designated project administrators can see bookings with email addresses, to coordinate slots and help with problems.</li>
+        <li>
+          Service providers processing data on our behalf under data processing agreements (GDPR Art. 28):
+          <b> Supabase</b> (database and authentication, hosted in Frankfurt, Germany),
+          <b> Vercel</b> (website hosting, servers in Frankfurt, Germany), and
+          <b> Namecheap</b> (transactional email delivery for sign-in codes and reminders, Stellar hosting in the EU).
+          These providers are US-based companies; any incidental third-country transfer is covered by the EU–US Data Privacy
+          Framework and/or EU Standard Contractual Clauses (Art. 45, 46 GDPR).
+        </li>
+        {env.turnstileSiteKey() && (
+          <li>
+            <b>Cloudflare Turnstile</b> checks that a real person is signing in, to stop bots sending sign-in emails. It runs only
+            on the sign-in page and processes technical data such as your IP address and browser details; it sets no tracking cookies.
+          </li>
+        )}
+        <li>
+          <b>Optional contact channels:</b> the contact page may include an optional link to message a coordinator on WhatsApp.
+          No data is sent to WhatsApp unless you actively choose to open that link.
+        </li>
+      </ul>
+
+      <h2 className="text-xl font-semibold">How long</h2>
+      <p>
+        Each lab has its own automatic data-deletion date configured by its lab administrator (you can see the exact date
+        and countdown for your lab on <Link className="link" href={`${base}/me`}>My bookings</Link>). Once that date passes,
+        all personal data for that lab (bookings, waitlist entries, walk-in marks, and lab membership) is deleted
+        automatically overnight and the lab is archived (or removed completely if a lab-deletion date is also set). Accounts
+        with no remaining data across any lab are deleted automatically as well. You can also delete your account immediately
+        at any time from <Link className="link" href={`${base}/me`}>My bookings</Link>.
+      </p>
+
+      <h2 className="text-xl font-semibold">Your rights</h2>
+      <p>
+        You can ask for access, correction, or deletion of your data, restrict or object to processing, request data portability,
+        and withdraw consent at any time via the <Link className="link" href={`${base}/contact`}>contact page</Link>. You also
+        have the right to lodge a complaint with a data protection supervisory authority, in particular the{" "}
+        <a className="link" href={operator.supervisoryAuthorityUrl} target="_blank" rel="noreferrer">
+          {operator.supervisoryAuthorityName}
+        </a>.
+      </p>
+    </article>
+  );
+}

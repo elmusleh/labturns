@@ -1,0 +1,165 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { requireUser } from "@/lib/auth";
+import { ruleCode } from "@/lib/errors";
+import { notifyWaitlistForBooking, sendBookingConfirmation } from "@/lib/notify";
+import { projectPath, rememberProject, requireProject } from "@/lib/project";
+
+const uuid = z.uuid();
+const back = (path: string, params: Record<string, string>) => {
+  const q = new URLSearchParams(params).toString();
+  return `${path}${path.includes("?") ? "&" : "?"}${q}`;
+};
+/** A same-site return path from the form; the project's My bookings page otherwise. */
+const safeReturn = async (v: FormDataEntryValue | null) => {
+  const s = String(v ?? "");
+  return s.startsWith("/") && !s.startsWith("//") ? s : projectPath("/me");
+};
+
+/** The session must belong to the project in the URL, so a form from one project can't book another's. */
+async function sessionInProject(sessionId: string): Promise<boolean> {
+  const project = await requireProject();
+  const supabase = await createClient();
+  const { count } = await supabase.from("sessions").select("id", { count: "exact", head: true }).eq("id", sessionId).eq("project_id", project.id);
+  return Boolean(count);
+}
+
+const bookingFields = z.object({
+  sessionId: uuid,
+  at: z.iso.datetime({ offset: true }),
+  letter: z.string().regex(/^[A-Z]{1,2}$/),
+  hardwareId: uuid,
+  seats: z.coerce.number().int().min(1).max(20).default(1),
+});
+
+/**
+ * Book group `letter` at one time with a hardware type for 1–5 people. An empty group
+ * takes a free unit of that hardware; a booked group keeps its hardware. Groups stay open
+ * until 5. Then open the manage page, the one place to change the booking.
+ */
+export async function bookGroup(formData: FormData) {
+  const user = await requireUser();
+  const parsed = bookingFields.safeParse(Object.fromEntries(formData));
+  const ret = await safeReturn(formData.get("return"));
+  if (!parsed.success) redirect(back(ret, { error: "unknown" }));
+  const d = parsed.data;
+  if (!(await sessionInProject(d.sessionId))) redirect(back(ret, { error: "group_not_found" }));
+
+  const supabase = await createClient();
+  const { data: bookingId, error } = await supabase.rpc("book_group", {
+    p_session_id: d.sessionId,
+    p_starts_at: d.at,
+    p_letter: d.letter,
+    p_group_id: d.hardwareId,
+    p_kind: d.seats > 1 ? "team" : "solo",
+    p_seats: d.seats,
+    p_open: true,
+  });
+  if (error) redirect(back(ret, { error: ruleCode(error) }));
+  await rememberProject((await requireProject()).id, user.id);
+  await sendBookingConfirmation(bookingId);
+  const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
+  redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=booked` : "/me?ok=booked"));
+}
+
+/** Move a booking to another time, group or hardware in one step (the old one is kept if the move fails). */
+export async function moveBooking(formData: FormData) {
+  await requireUser();
+  const parsed = bookingFields.extend({ moveId: uuid }).safeParse(Object.fromEntries(formData));
+  const ret = await safeReturn(formData.get("return"));
+  if (!parsed.success) redirect(back(ret, { error: "unknown" }));
+  const d = parsed.data;
+  if (!(await sessionInProject(d.sessionId))) redirect(back(ret, { error: "group_not_found" }));
+
+  const supabase = await createClient();
+  const { data: bookingId, error } = await supabase.rpc("move_booking", {
+    p_booking_id: d.moveId,
+    p_session_id: d.sessionId,
+    p_starts_at: d.at,
+    p_letter: d.letter,
+    p_group_id: d.hardwareId,
+  });
+  if (error) redirect(back(ret, { error: ruleCode(error) }));
+  await notifyWaitlistForBooking(d.moveId);
+  const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
+  redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=moved` : "/me?ok=moved"));
+}
+
+/** Change how many people a booking is for (1 = just me). */
+export async function updateBooking(formData: FormData) {
+  await requireUser();
+  const parsed = z.object({ bookingId: uuid, seats: z.coerce.number().int().min(1).max(20) }).safeParse(Object.fromEntries(formData));
+  const ret = await safeReturn(formData.get("return"));
+  if (!parsed.success) redirect(back(ret, { error: "unknown" }));
+  const supabase = await createClient();
+  const { data: before } = await supabase.from("bookings").select("seats").eq("id", parsed.data.bookingId).maybeSingle();
+  const { error } = await supabase.rpc("update_booking", {
+    p_booking_id: parsed.data.bookingId,
+    p_seats: parsed.data.seats,
+    p_open: true,
+  });
+  if (error) redirect(back(ret, { error: ruleCode(error) }));
+  if (before && parsed.data.seats < before.seats) {
+    await notifyWaitlistForBooking(parsed.data.bookingId);
+  }
+  redirect(back(ret, { ok: "updated" }));
+}
+
+export async function cancelBooking(formData: FormData) {
+  await requireUser();
+  const id = uuid.safeParse(formData.get("bookingId"));
+  const ret = await safeReturn(formData.get("return"));
+  if (!id.success) redirect(back(ret, { error: "unknown" }));
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("cancel_booking", { p_booking_id: id.data });
+  if (error) redirect(back(ret, { error: ruleCode(error) }));
+  await notifyWaitlistForBooking(id.data);
+  redirect(back(ret, { ok: "cancelled" }));
+}
+
+/** Waitlist ("Notify me") for a hardware type on one session or any upcoming session ("any"). */
+export async function joinWaitlist(formData: FormData) {
+  const user = await requireUser();
+  const parsed = z
+    .object({ hardwareId: uuid, sessionId: z.union([uuid, z.literal("any")]) })
+    .safeParse(Object.fromEntries(formData));
+  const ret = await safeReturn(formData.get("return"));
+  if (!parsed.success) redirect(back(ret, { error: "unknown" }));
+
+  const project = await requireProject();
+  if (!project.waitlist_enabled || project.status !== "open") redirect(back(ret, { error: project.status !== "open" ? "project_closed" : "unknown" }));
+  const supabase = await createClient();
+  // The hardware type (and session) must be this project's.
+  const { count: ownHardware } = await supabase.from("lab_groups").select("id", { count: "exact", head: true }).eq("id", parsed.data.hardwareId).eq("project_id", project.id);
+  if (!ownHardware) redirect(back(ret, { error: "unknown" }));
+
+  const sessionId = parsed.data.sessionId === "any" ? null : parsed.data.sessionId;
+  if (sessionId && !(await sessionInProject(sessionId))) redirect(back(ret, { error: "unknown" }));
+  const existing = sessionId
+    ? await supabase.from("waitlist").select("id").eq("user_id", user.id).eq("project_id", project.id).eq("lab_group_id", parsed.data.hardwareId).eq("session_id", sessionId).maybeSingle()
+    : await supabase.from("waitlist").select("id").eq("user_id", user.id).eq("project_id", project.id).eq("lab_group_id", parsed.data.hardwareId).is("session_id", null).maybeSingle();
+
+  if (!existing.data) {
+    const { error } = await supabase.from("waitlist").insert({
+      project_id: project.id,
+      user_id: user.id,
+      lab_group_id: parsed.data.hardwareId,
+      session_id: sessionId,
+    });
+    if (error && error.code !== "23505") redirect(back(ret, { error: "unknown" }));
+  }
+  redirect(back(ret, { ok: "waitlisted" }));
+}
+
+export async function leaveWaitlist(formData: FormData) {
+  await requireUser();
+  const id = uuid.safeParse(formData.get("waitlistId"));
+  const ret = await safeReturn(formData.get("return"));
+  if (!id.success) redirect(back(ret, { error: "unknown" }));
+  const supabase = await createClient();
+  await supabase.from("waitlist").delete().eq("id", id.data);
+  redirect(back(ret, { ok: "unwaitlisted" }));
+}

@@ -1,0 +1,123 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { getUser, requirePlatformAdmin, requireUser } from "@/lib/auth";
+import { isValidEmail, normaliseEmail } from "@/lib/domain";
+import { parseProjectCode, projectHref } from "@/lib/paths";
+import { rememberProject } from "@/lib/project";
+import { getProjectByFormerSlug, getProjectBySlug } from "@/lib/public";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * "Open a lab": the code (or a pasted link) → that lab's page. Signed-in
+ * users also keep it under Your labs. Drafts only open for their admins.
+ */
+export async function openProjectByCode(f: FormData) {
+  const raw = String(f.get("code") ?? "").slice(0, 300);
+  const code = parseProjectCode(raw);
+  const notFound = () => redirect(`/?error=project_not_found&code=${encodeURIComponent(raw.trim().slice(0, 60))}#open-project`);
+  if (!code) notFound();
+  const project = (await getProjectBySlug(code!)) ?? (await getProjectByFormerSlug(code!));
+  if (!project) notFound();
+  const user = await getUser();
+  if (project!.status === "draft") {
+    const supabase = await createClient();
+    const { data: isAdmin } = user ? await supabase.rpc("is_project_admin", { p_project_id: project!.id }) : { data: false };
+    if (!isAdmin) notFound();
+  }
+  if (user) await rememberProject(project!.id, user.id);
+  redirect(projectHref(project!.project_slug));
+}
+
+/** Takes a lab off the user's home page list (bookings are untouched). */
+export async function removeMyProject(f: FormData) {
+  const user = await requireUser();
+  const id = String(f.get("projectId") ?? "");
+  if (!uuid.test(id)) redirect("/?error=unknown");
+  const supabase = await createClient();
+  await supabase.from("project_members").delete().eq("project_id", id).eq("user_id", user.id);
+  redirect("/?ok=project_removed#your-labs");
+}
+
+/**
+ * Permanently deletes a lab with everything in it (sessions, hardware, bookings, staff).
+ * Any admin of the lab (or platform admin) can delete a non-default lab after typing its exact code.
+ */
+export async function deleteProject(f: FormData) {
+  await requireUser();
+  const id = String(f.get("projectId") ?? "");
+  const typed = String(f.get("confirm") ?? "").trim().toLowerCase();
+  const returnTo = String(f.get("returnTo") ?? "");
+  const back = (err: string) => redirect(returnTo.startsWith("/") && !returnTo.startsWith("//") ? `${returnTo}?error=${err}#danger-zone` : `/?error=${err}`);
+
+  if (!uuid.test(id)) back("unknown");
+  const supabase = await createClient();
+  const { data: isAdmin } = await supabase.rpc("is_project_admin", { p_project_id: id });
+  if (!isAdmin) back("admin_only");
+
+  const { data: p } = await supabase.from("projects").select("project_slug").eq("id", id).single();
+  if (!p || typed !== p.project_slug) back("confirm_code_mismatch");
+
+  const { error } = await supabase.from("projects").delete().eq("id", id);
+  if (error) back("unknown");
+  redirect("/?ok=project_deleted");
+}
+
+/** Deletes the signed-in user's account from /account (requires typed email; blocked if sole admin). */
+export async function deleteMyPlatformAccount(f: FormData) {
+  const user = await requireUser();
+  const admin = createAdminClient();
+  const email = user.email.toLowerCase();
+  const typed = String(f.get("confirm") ?? "").trim().toLowerCase();
+  if (typed !== email) redirect("/account?error=confirm_code_mismatch#del-account");
+
+  const [{ data: myStaff }, { data: allStaff }, { data: activeProjects }, { count: paCount }] = await Promise.all([
+    admin.from("project_staff").select("project_id").eq("email", email),
+    admin.from("project_staff").select("project_id"),
+    admin.from("projects").select("id").neq("status", "archived"),
+    user.isPlatformAdmin
+      ? admin.from("platform_admins").select("email", { count: "exact", head: true })
+      : Promise.resolve({ count: 0 }),
+  ]);
+  const activeIds = new Set((activeProjects ?? []).map((p) => p.id));
+  const counts = new Map<string, number>();
+  for (const r of allStaff ?? []) counts.set(r.project_id, (counts.get(r.project_id) ?? 0) + 1);
+  const soleAdmin = (myStaff ?? []).some((r) => activeIds.has(r.project_id) && (counts.get(r.project_id) ?? 0) <= 1);
+  if (soleAdmin || (user.isPlatformAdmin && (paCount ?? 0) <= 1)) {
+    redirect("/account?error=last_admin#del-account");
+  }
+
+  await admin.from("bookings").delete().eq("user_id", user.id);
+  await admin.from("waitlist").delete().eq("user_id", user.id);
+  await admin.from("walkin_done").delete().eq("user_id", user.id);
+  await admin.from("project_members").delete().eq("user_id", user.id);
+  await admin.from("project_staff").delete().eq("email", email);
+  const { error } = await admin.auth.admin.deleteUser(user.id);
+  if (error) redirect("/account?error=unknown#del-account");
+
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+  redirect("/?ok=account_deleted");
+}
+
+/** Adds a platform admin (database policy: platform admins only). */
+export async function addPlatformAdmin(f: FormData) {
+  const me = await requirePlatformAdmin();
+  const email = normaliseEmail(String(f.get("email") ?? ""));
+  if (!isValidEmail(email)) redirect("/account?error=invalid_email#platform-admins");
+  const supabase = await createClient();
+  const { error } = await supabase.from("platform_admins").insert({ email, added_by: me.email });
+  redirect(error && error.code !== "23505" ? "/account?error=unknown#platform-admins" : "/account?ok=saved#platform-admins");
+}
+
+/** Removes a platform admin; the database keeps at least one. */
+export async function removePlatformAdmin(f: FormData) {
+  await requirePlatformAdmin();
+  const email = normaliseEmail(String(f.get("email") ?? ""));
+  const supabase = await createClient();
+  const { error } = await supabase.from("platform_admins").delete().eq("email", email);
+  redirect(error ? "/account?error=last_admin#platform-admins" : "/account?ok=saved#platform-admins");
+}

@@ -1,0 +1,196 @@
+"use client";
+
+import { useState } from "react";
+import { SubmitButton } from "@/components/SubmitButton";
+import { fragmentedSeatsInfo, groupBlocker, pickDefaultGroup, type Group, type HardwareAtTime } from "@/lib/schedule";
+import { bookGroup, moveBooking } from "../actions";
+
+export { groupBlocker };
+
+function Boxes({ total, taken }: { total: number; taken: number }) {
+  return (
+    <span aria-hidden="true" className="flex gap-[3px]">
+      {Array.from({ length: total }, (_, i) => (
+        <span key={i} className="inline-block h-3 w-3 rounded-sm border-[1.5px]"
+          style={{ borderColor: i < taken ? "var(--accent)" : "var(--line-strong)", background: i < taken ? "var(--accent)" : "var(--seat-empty)" }} />
+      ))}
+    </span>
+  );
+}
+
+function formatLetterList(letters: string[]): string {
+  if (letters.length <= 1) return letters[0] ?? "";
+  if (letters.length === 2) return `${letters[0]} and ${letters[1]}`;
+  return `${letters.slice(0, -1).join(", ")}, and ${letters[letters.length - 1]}`;
+}
+
+type Props = {
+  sessionId: string;
+  at: string;
+  hardware: HardwareAtTime[];
+  groups: Group[];
+  preselect?: string;
+  ret: string;
+  /** When moving an existing booking: its id and how many people it is for. */
+  move?: { id: string; seats: number; hardwareId: string };
+};
+
+/**
+ * 1. Hardware. 2. How many people (for new bookings). 3. Group (smart best-fit default, never forced).
+ * Groups stay open until full: teammates can also book the same letter themselves.
+ */
+export function BookForm({ sessionId, at, hardware, groups, preselect, ret, move }: Props) {
+  const pre = groups.find((g) => g.letter === preselect);
+  const [hwId, setHwId] = useState(pre?.hardwareId ?? move?.hardwareId ?? "");
+  const [seats, setSeats] = useState(move?.seats ?? 1);
+  const [picked, setPicked] = useState(preselect ?? "");
+
+  const hw = hardware.find((h) => h.groupId === hwId);
+  const need = move?.seats ?? seats;
+  const maxGroupCap = Math.max(...groups.map((g) => g.total), 5);
+  const group = hw ? pickDefaultGroup(groups, hw, need, picked) : undefined;
+  const fragmented = hw && !group ? fragmentedSeatsInfo(groups, hw, need) : null;
+  const totalHwFree = hw
+    ? groups.reduce((n, g) => n + (g.turnId && g.hardwareId === hw.groupId ? g.free : 0), 0) + hw.unitsFree * maxGroupCap
+    : 0;
+
+  return (
+    <form action={move ? moveBooking : bookGroup} className="card flex flex-col gap-6">
+      <input type="hidden" name="return" value={ret} />
+      <input type="hidden" name="sessionId" value={sessionId} />
+      <input type="hidden" name="at" value={at} />
+      <input type="hidden" name="hardwareId" value={hwId} />
+      <input type="hidden" name="letter" value={group?.letter ?? ""} />
+      {move && <input type="hidden" name="moveId" value={move.id} />}
+      {move && <input type="hidden" name="seats" value={move.seats} />}
+
+      <div>
+        <label className="label" htmlFor="hardware">1. Which hardware will you use?</label>
+        {hardware.some((h) => h.units > 0 && h.labs) && (
+          <p className="muted mb-2 text-xs">
+            {hardware
+              .filter((h) => h.units > 0 && h.labs)
+              .map((h) => `${h.name}: ${h.labs}`)
+              .join(" · ")}
+          </p>
+        )}
+        <select
+          id="hardware"
+          className="field"
+          value={hwId}
+          required
+          onChange={(e) => {
+            setHwId(e.target.value);
+            setPicked("");
+          }}
+        >
+          <option value="" disabled>Choose hardware…</option>
+          {hardware.filter((h) => h.units > 0).map((h) => (
+            <option key={h.groupId} value={h.groupId}>
+              {h.labs ? `${h.name} (${h.labs})` : h.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {!move && (
+        <div className={hw ? "" : "opacity-60"}>
+          <label className="label" htmlFor="seats">2. How many people are you booking for?</label>
+          <select
+            id="seats"
+            name="seats"
+            value={seats}
+            disabled={!hw}
+            onChange={(e) => {
+              setSeats(Number(e.target.value));
+              setPicked("");
+            }}
+            className="field"
+          >
+            {Array.from({ length: maxGroupCap }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>{n === 1 ? "1 — just me" : `${n} — me and ${n - 1} teammate${n > 2 ? "s" : ""}`}</option>
+            ))}
+          </select>
+          <p className="muted mt-1 text-xs">
+            Solo bookings default to joining an existing group so empty benches stay free for full teams — you can still pick any open letter below.
+          </p>
+        </div>
+      )}
+
+      <fieldset disabled={!hw} className={hw ? "" : "opacity-60"}>
+        <legend className="label">{move ? "2. Pick a group" : "3. Pick a group"}</legend>
+        {!hw ? (
+          <p className="muted text-sm">Choose your hardware first. Then you see which groups can take it.</p>
+        ) : (
+          <>
+            <p className="muted mb-2 text-sm">
+              Each letter is one {hw.short} for up to {maxGroupCap} people. Join one that already uses the {hw.short} or start an empty one.
+            </p>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+              {groups.map((g) => {
+                const blocker = groupBlocker(g, hw, need);
+                const selected = group?.letter === g.letter;
+                return (
+                  <label key={g.letter}
+                    className={`flex flex-col gap-1 rounded-lg border-2 p-2 transition-all duration-150 ease-out ${blocker ? "border-dashed border-line-strong/75 bg-surface-muted" : selected ? "border-accent bg-accent-soft shadow-[var(--shadow-sm)] ring-1 ring-accent/25" : "cursor-pointer border-line-strong bg-surface shadow-[var(--shadow-xs)] hover:-translate-y-0.5 hover:border-accent hover:shadow-[var(--shadow-sm)]"}`}>
+                    <span className="flex items-center justify-between gap-1">
+                      <span className="flex items-center gap-1.5">
+                        <input type="radio" name="group-choice" checked={selected} disabled={Boolean(blocker)} onChange={() => setPicked(g.letter)} />
+                        <span className="font-display text-xl font-extrabold leading-none">{g.letter}</span>
+                      </span>
+                      {g.short && <span className="muted text-[11px]">{g.short}</span>}
+                    </span>
+                    <Boxes total={g.total} taken={g.taken} />
+                    <span className={`inline-flex items-center gap-1.5 text-xs ${blocker ? "muted" : "font-semibold text-fg"}`}>
+                      {!blocker && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-good-dot" />}
+                      {blocker ?? `${g.free} free`}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            {group && (
+              <p className="muted mt-2 text-xs">
+                Group {group.letter} has {group.free} free {group.free === 1 ? "place" : "places"}
+                {group.taken > 0 ? ` (${group.taken} already booked)` : " (empty bench)"}. Teammates can also book group {group.letter} themselves; it is full at {group.total}.
+              </p>
+            )}
+            {!group && fragmented && (
+              <div className="mt-3 rounded-lg border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-fg">
+                <p className="font-semibold text-warn">
+                  No single group has {need} free seats right now — but {fragmented.totalFree} seats are free across Groups {formatLetterList(fragmented.letters)}.
+                </p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-fg/90">
+                  <li>
+                    <b>Swap in the room:</b> you can book across two groups and ask a classmate to switch benches in person — bookings are just to avoid hardware clashes, not rigid seats.
+                  </li>
+                  <li>
+                    <b>Ask the coordinator:</b> staff can also move a booking between groups in the app to free up one bench.
+                  </li>
+                  <li>
+                    <b>Or pick another time</b> on the schedule if you prefer an empty bench.
+                  </li>
+                </ul>
+              </div>
+            )}
+            {!group && !fragmented && (
+              <p className="mt-2 text-sm text-warn">
+                {totalHwFree > 0 && need > 1
+                  ? `Only ${totalHwFree} ${totalHwFree === 1 ? "place is" : "places are"} free on the ${hw.name.toLowerCase()} at this time. Choose fewer people or try another time.`
+                  : `All ${hw.name.toLowerCase()} groups are taken at this time. Try another time.`}
+              </p>
+            )}
+          </>
+        )}
+      </fieldset>
+
+      {group && hw ? (
+        <SubmitButton pendingLabel={move ? "Moving…" : "Booking…"}>
+          {move ? `Move my booking to group ${group.letter}` : `Book group ${group.letter} · ${hw.name.toLowerCase()}`}
+        </SubmitButton>
+      ) : (
+        <p className="muted text-sm">{hw ? "Adjust the number of people above or pick another time." : "Choose your hardware to continue."}</p>
+      )}
+    </form>
+  );
+}

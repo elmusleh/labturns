@@ -1,0 +1,98 @@
+# Runs on every push and pull request: the same checks as `npm run lint`,
+# `npm run typecheck`, `npm test` and `npm run build` locally, with the
+# database tests and the Playwright smoke test (`npm run test:e2e`) against a
+# throwaway local Supabase (Docker on the runner).
+# Needs no secrets: the build reads env at request time, and the database
+# tests use the local stack's own keys.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  checks:
+    name: Lint, types, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npm run build
+        env:
+          # Placeholders only: pages read real values per request, never at build time.
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+          SUPABASE_SECRET_KEY: ci-placeholder
+          APP_SECRET: ci-placeholder-ci-placeholder-ci-placeholder
+          CRON_SECRET: ci-placeholder
+          SITE_URL: http://localhost:3000
+
+  database:
+    name: Database, then browser smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Start local Supabase (applies every migration + seed.sql)
+        run: npx supabase start -x studio,imgproxy,storage-api,realtime,edge-runtime,logflare,vector,supavisor
+      - name: Generated types match the migrations
+        run: |
+          npx supabase gen types typescript --local > /tmp/database.types.ts
+          diff -u src/lib/database.types.ts /tmp/database.types.ts
+      - name: Database tests (fail, not skip, if the stack is down)
+        run: |
+          npx supabase status -o json > /dev/null
+          npm run test:db
+      - name: Point the app at the local stack (throwaway keys, nothing secret)
+        run: |
+          eval "$(npx supabase status -o env 2>/dev/null)"
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$PUBLISHABLE_KEY"
+            echo "SUPABASE_SECRET_KEY=$SECRET_KEY"
+            echo "APP_SECRET=$(openssl rand -hex 32)"
+            echo "CRON_SECRET=$(openssl rand -hex 16)"
+            echo "SITE_URL=http://localhost:3000"
+            echo "AUTH_EMAIL_HAS_CODE=true"
+          } > .env.local
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Browser smoke test (sign in with emailed code, book, free, delete account)
+        env:
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          npm run start -- -p 3000 > /tmp/next.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000/login && break; sleep 1; done
+          npm run test:e2e || { tail -50 /tmp/next.log; exit 1; }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+      - if: always()
+        run: npx supabase stop --no-backup

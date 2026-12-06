@@ -1,0 +1,562 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { requireAdmin, type SessionUser } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { ruleCode } from "@/lib/errors";
+import { normaliseEmail, isValidEmail } from "@/lib/domain";
+import { projectLabel, projectShortName } from "@/lib/brand";
+import { sendEmail } from "@/lib/email/send";
+import * as tpl from "@/lib/email/templates";
+import { env } from "@/lib/env";
+import { isValidProjectSlug, projectHref } from "@/lib/paths";
+import { requireProject } from "@/lib/project";
+import type { Project } from "@/lib/public";
+import { notifyBookingMovedByStaff, notifySessionRoomChanged, notifyStaffCancellation, notifyWaitlistForBooking } from "@/lib/notify";
+import { splitGroupName } from "@/lib/schedule";
+import { berlinMidnight, formatDay, formatRange } from "@/lib/time";
+
+const uuid = z.uuid();
+const go = (path: string, key: "ok" | "error", code: string): never => redirect(`${path}${path.includes("?") ? "&" : "?"}${key}=${code}`);
+/**
+ * Checks the caller administers the project in the URL; returns that project and
+ * its base path ("/mro-m-1-f26"). Every query below is also limited to this
+ * project, so a form posted from one project's page can never touch another's rows
+ * (the database policies enforce the same per project).
+ */
+async function adminContext(): Promise<{ base: string; project: Project; me: SessionUser }> {
+  const me = await requireAdmin();
+  const project = await requireProject();
+  return { base: projectHref(project.project_slug), project, me };
+}
+/** Does this kit / session / booking belong to the project? Guards actions that take an id from the form. */
+async function inProject(table: "kits" | "sessions" | "bookings", id: string, projectId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const { count } = await supabase.from(table).select("id", { count: "exact", head: true }).eq("id", id).eq("project_id", projectId);
+  return Boolean(count);
+}
+
+/** A same-site return path from the form, or the fallback. */
+const returnPath = (f: FormData, fallback: string) => {
+  const v = String(f.get("return") ?? "");
+  return v.startsWith("/") && !v.startsWith("//") ? v : fallback;
+};
+const text = (f: FormData, k: string) => {
+  const v = String(f.get(k) ?? "").trim();
+  return v === "" ? null : v;
+};
+
+/** "2026-12-16" + "09:45" in Berlin time → ISO instant. */
+function berlinInstant(day: string, time: string): string {
+  const [h, m] = time.split(":").map(Number);
+  return new Date(berlinMidnight(day).getTime() + (h * 60 + m) * 60_000).toISOString();
+}
+
+// ---------------------------------------------------------------- settings
+export async function saveSettings(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z
+    .object({
+      course_name: z.string().min(1).max(200),
+      term_label: z.string().max(60).default(""),
+      course_code: z.string().max(24).default(""),
+      project_slug: z.string().trim().toLowerCase().refine(isValidProjectSlug),
+      status: z.enum(["draft", "open", "closed", "archived"]),
+      description: z.string().max(500).default(""),
+      institution_name: z.string().max(160).default(""),
+      allowed_domains: z.string().min(3),
+      seats_per_turn: z.coerce.number().int().min(1).max(20),
+      turn_minutes: z.coerce.number().int().min(15).max(240),
+      last_regular_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")),
+      delete_after: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      delete_project_after: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
+      submission_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
+      submission_label: z.string().max(120).default("Final report submission"),
+      max_upcoming_bookings: z.string().default(""),
+      booking_window_days: z.string().default(""),
+      coordinator_email: z.string().max(254),
+      contact_note: z.string().max(500),
+      schedule_intro: z.string().min(1).max(300),
+      schedule_end_eyebrow: z.string().max(120).default(""),
+      schedule_end_title: z.string().max(200).default(""),
+      schedule_end_note: z.string().max(1000).default(""),
+      guide_intro: z.string().min(1).max(300),
+      guide_key_points: z.string().max(2000).default(""),
+      guide_extra_note: z.string().max(1000).default(""),
+      guide_faqs: z.string().max(40000).default("[]"),
+    })
+    .safeParse(Object.fromEntries(f));
+  if (!parsed.success) {
+    const slugBad = parsed.error.issues.some((i) => i.path[0] === "project_slug");
+    go(`${base}/admin/settings`, "error", slugBad ? "invalid_project_code" : "unknown");
+  }
+  const d = parsed.data!;
+  let parsedFaqs: { q: string; a: string }[] = [];
+  try {
+    const faqSchema = z.array(z.object({ q: z.string().trim().min(1).max(300), a: z.string().trim().min(1).max(1500) })).max(50);
+    const res = faqSchema.safeParse(JSON.parse(d.guide_faqs));
+    if (!res.success) go(`${base}/admin/settings`, "error", "unknown");
+    parsedFaqs = res.data!;
+  } catch {
+    go(`${base}/admin/settings`, "error", "unknown");
+  }
+  // Renaming the project code keeps the old one, so links already shared still redirect.
+  const oldSlug = project.project_slug;
+  const previous = new Set(project.previous_project_slugs);
+  if (oldSlug !== d.project_slug) previous.add(oldSlug);
+  previous.delete(d.project_slug);
+  const domains = d.allowed_domains.split(/[\s,]+/).map((x) => x.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("projects")
+    .update({
+      status: d.status,
+      description: d.description.trim(),
+      course_name: d.course_name,
+      term_label: d.term_label.trim(),
+      course_code: d.course_code.trim(),
+      project_slug: d.project_slug,
+      previous_project_slugs: [...previous],
+      institution_name: d.institution_name.trim(),
+      allowed_domains: domains,
+      seats_per_turn: d.seats_per_turn,
+      turn_minutes: d.turn_minutes,
+      last_regular_day: d.last_regular_day || null,
+      delete_after: d.delete_after,
+      delete_project_after: d.delete_project_after || null,
+      submission_date: d.submission_date || null,
+      submission_label: d.submission_label.trim(),
+      max_upcoming_bookings: /^\d+$/.test(d.max_upcoming_bookings) && Number(d.max_upcoming_bookings) >= 1 ? Math.min(Number(d.max_upcoming_bookings), 50) : null,
+      booking_window_days: /^\d+$/.test(d.booking_window_days) && Number(d.booking_window_days) >= 1 ? Math.min(Number(d.booking_window_days), 180) : null,
+      coordinator_email: d.coordinator_email.trim() || null,
+      contact_note: d.contact_note.trim() || null,
+      schedule_intro: d.schedule_intro.trim(),
+      schedule_end_enabled: f.get("schedule_end_enabled") === "on",
+      schedule_end_eyebrow: d.schedule_end_eyebrow.trim(),
+      schedule_end_title: d.schedule_end_title.trim(),
+      schedule_end_note: d.schedule_end_note.trim(),
+      guide_intro: d.guide_intro.trim(),
+      guide_key_points: d.guide_key_points.trim(),
+      guide_extra_note: d.guide_extra_note.trim() || null,
+      guide_faqs: parsedFaqs,
+      waitlist_enabled: f.get("waitlist_enabled") === "on",
+    })
+    .eq("id", project.id);
+  if (error) go(`${base}/admin/settings`, "error", error.message.includes("project_code_taken") || error.code === "23505" ? "project_code_taken" : "unknown");
+  // Same address: refresh the project frame (status banner, badge, footer). A new code is a
+  // different URL, which renders the frame fresh anyway.
+  if (d.project_slug === oldSlug) revalidatePath(projectHref(oldSlug), "layout");
+  go(`${projectHref(d.project_slug)}/admin/settings`, "ok", "saved");
+}
+
+// ---------------------------------------------------------------- hardware
+export async function addLabGroup(f: FormData) {
+  const { base, project } = await adminContext();
+  const rawName = text(f, "name");
+  if (!rawName) go(`${base}/admin/hardware`, "error", "unknown");
+  const labsLabel = text(f, "labs");
+  const fullName = labsLabel ? `${rawName} · ${labsLabel}` : rawName!;
+  const units = Math.max(0, Math.min(50, Math.trunc(Number(f.get("units") ?? 0) || 0)));
+  const supabase = await createClient();
+  const { data: created, error } = await supabase
+    .from("lab_groups")
+    .insert({ project_id: project.id, name: fullName, note: text(f, "note"), sort: Number(f.get("sort") ?? 0) || 0 })
+    .select("id")
+    .single();
+  if (error || !created) go(`${base}/admin/hardware`, "error", "unknown");
+  if (units > 0) {
+    const prefix = rawName!.split(" ")[0] || "Unit";
+    const fresh = Array.from({ length: units }, (_, i) => ({ project_id: project.id, lab_group_id: created!.id, label: `${prefix} ${i + 1}` }));
+    const { error: kitErr } = await supabase.from("kits").insert(fresh);
+    if (kitErr) go(`${base}/admin/hardware`, "error", "unknown");
+  }
+  go(`${base}/admin/hardware`, "ok", "saved");
+}
+
+export async function updateLabGroup(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("lab_group_id"));
+  const rawName = text(f, "name");
+  if (!id.success || !rawName) go(`${base}/admin/hardware`, "error", "unknown");
+  const labsLabel = text(f, "labs");
+  const fullName = labsLabel ? `${rawName} · ${labsLabel}` : rawName!;
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("lab_groups")
+    .update({ name: fullName, note: text(f, "note") })
+    .eq("id", id.data!)
+    .eq("project_id", project.id);
+  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+export async function deleteLabGroup(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("lab_group_id"));
+  if (!id.success) go(`${base}/admin/hardware`, "error", "unknown");
+  const supabase = await createClient();
+  const { count } = await supabase.from("kits").select("id", { count: "exact", head: true }).eq("lab_group_id", id.data!).eq("project_id", project.id);
+  if (count) go(`${base}/admin/hardware`, "error", "kit_has_bookings");
+  // Clean up any legacy lab rows pointing to this unused hardware type so FK restrict doesn't block deletion.
+  await supabase.from("labs").delete().eq("lab_group_id", id.data!).eq("project_id", project.id);
+  const { error } = await supabase.from("lab_groups").delete().eq("id", id.data!).eq("project_id", project.id);
+  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+export async function saveLab(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z
+    .object({
+      id: uuid.optional().or(z.literal("")),
+      code: z.string().min(1).max(20),
+      title: z.string().min(1).max(120),
+      lab_group_id: uuid,
+      sort: z.coerce.number().int().default(0),
+      note: z.string().max(300).default(""),
+    })
+    .safeParse(Object.fromEntries(f));
+  if (!parsed.success) go(`${base}/admin/hardware`, "error", "unknown");
+  const d = parsed.data!;
+  const row = { project_id: project.id, code: d.code.trim(), title: d.title.trim(), lab_group_id: d.lab_group_id, sort: d.sort, note: d.note.trim() || null, active: f.get("active") === "on" };
+  const supabase = await createClient();
+  const { error } = d.id ? await supabase.from("labs").update(row).eq("id", d.id).eq("project_id", project.id) : await supabase.from("labs").insert(row);
+  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+export async function addKit(f: FormData) {
+  const { base, project } = await adminContext();
+  const group = uuid.safeParse(f.get("lab_group_id"));
+  const label = text(f, "label");
+  if (!group.success || !label) go(`${base}/admin/hardware`, "error", "unknown");
+  const supabase = await createClient();
+  const { error } = await supabase.from("kits").insert({ project_id: project.id, lab_group_id: group.data!, label: label!, note: text(f, "note") });
+  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+/**
+ * "Units in service: N" for one hardware type. More: put parked units back, then add
+ * new ones ("Cart 4"…). Fewer: park units without upcoming bookings (never cancels one).
+ */
+export async function setUnitCount(f: FormData) {
+  const { base, project } = await adminContext();
+  const group = uuid.safeParse(f.get("lab_group_id"));
+  const target = Number(f.get("count"));
+  if (!group.success || !Number.isInteger(target) || target < 0 || target > 50) go(`${base}/admin/hardware`, "error", "unknown");
+  const supabase = await createClient();
+  const { data: kits } = await supabase.from("kits").select("id, label, available").eq("lab_group_id", group.data!).eq("project_id", project.id);
+  const all = (kits ?? []).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  const inService = all.filter((k) => k.available);
+
+  if (target > inService.length) {
+    let need = target - inService.length;
+    for (const k of all.filter((x) => !x.available)) {
+      if (need === 0) break;
+      await supabase.rpc("set_kit_available", { p_kit_id: k.id, p_available: true });
+      need -= 1;
+    }
+    const prefix = all[0]?.label.replace(/\s*\d+$/, "") || "Unit";
+    let n = Math.max(0, ...all.map((k) => Number(k.label.match(/(\d+)$/)?.[1] ?? 0)));
+    const fresh = Array.from({ length: need }, () => ({ project_id: project.id, lab_group_id: group.data!, label: `${prefix} ${++n}` }));
+    if (fresh.length) {
+      const { error } = await supabase.from("kits").insert(fresh);
+      if (error) go(`${base}/admin/hardware`, "error", "unknown");
+    }
+  } else if (target < inService.length) {
+    const { data: booked } = await supabase
+      .from("bookings").select("turns!inner(kit_id, ends_at)")
+      .eq("project_id", project.id)
+      .eq("status", "active").gt("turns.ends_at", new Date().toISOString());
+    const busy = new Set((booked ?? []).map((b) => (b.turns as unknown as { kit_id: string }).kit_id));
+    const free = inService.filter((k) => !busy.has(k.id)).reverse();
+    const surplus = inService.length - target;
+    if (free.length < surplus) go(`${base}/admin/hardware`, "error", "kit_has_bookings");
+    for (const k of free.slice(0, surplus)) await supabase.rpc("set_kit_available", { p_kit_id: k.id, p_available: false });
+  }
+  go(`${base}/admin/hardware`, "ok", "saved");
+}
+
+export async function setKitAvailable(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("kitId"));
+  if (!id.success) go(`${base}/admin/hardware`, "error", "unknown");
+  const available = f.get("available") === "yes";
+  if (!(await inProject("kits", id.data!, project.id))) go(`${base}/admin/hardware`, "error", "unknown");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_kit_available", { p_kit_id: id.data!, p_available: available });
+  if (error) go(`${base}/admin/hardware`, "error", ruleCode(error));
+  if (!available && data?.length) await notifyStaffCancellation(data.map((r) => r.booking_id), "kit_unavailable");
+  go(`${base}/admin/hardware`, "ok", "saved");
+}
+
+export async function deleteKit(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("kitId"));
+  if (!id.success) go(`${base}/admin/hardware`, "error", "unknown");
+  const supabase = await createClient();
+  const { count } = await supabase
+    .from("bookings").select("id, turns!inner(kit_id)", { count: "exact", head: true })
+    .eq("project_id", project.id)
+    .eq("turns.kit_id", id.data!);
+  if (count) go(`${base}/admin/hardware`, "error", "kit_has_bookings");
+  const { error } = await supabase.from("kits").delete().eq("id", id.data!).eq("project_id", project.id);
+  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+// ---------------------------------------------------------------- sessions
+export async function addSession(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z
+    .object({
+      day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      start: z.string().regex(/^\d{2}:\d{2}$/),
+      end: z.string().regex(/^\d{2}:\d{2}$/),
+      kind: z.enum(["official", "optional"]),
+      room: z.string().max(80).default(""),
+      contact: z.string().max(160).default(""),
+      note: z.string().max(300).default(""),
+      turn_minutes: z.string().default(""),
+      max_people: z.string().default(""),
+      gap_minutes: z.coerce.number().int().min(0).max(120).default(0),
+    })
+    .safeParse(Object.fromEntries(f));
+  if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const d = parsed.data!;
+  const starts = berlinInstant(d.day, d.start);
+  const ends = berlinInstant(d.day, d.end);
+  if (ends <= starts) go(`${base}/admin/sessions`, "error", "session_times");
+  const minutes = d.turn_minutes ? Number(d.turn_minutes) : null;
+  const supabase = await createClient();
+  const { error } = await supabase.from("sessions").insert({
+    project_id: project.id,
+    starts_at: starts, ends_at: ends, kind: d.kind, room: d.room.trim() || null, contact: d.contact.trim() || null, note: d.note.trim() || null,
+    turn_minutes: minutes && minutes >= 15 && minutes <= 240 ? minutes : null,
+    max_people: peopleLimit(d.max_people),
+    gap_minutes: d.gap_minutes,
+  });
+  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+/** "" → no room limit; otherwise 1–500 people at once. */
+function peopleLimit(v: string): number | null {
+  const n = Number(v);
+  return v.trim() && Number.isInteger(n) && n >= 1 && n <= 500 ? n : null;
+}
+
+/** Change a session's room text, room limit (people at the same time), contact, and note. */
+export async function updateSessionRoom(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z
+    .object({ sessionId: uuid, room: z.string().max(80).default(""), max_people: z.string().default(""), contact: z.string().max(160).default(""), note: z.string().max(300).default("") })
+    .safeParse(Object.fromEntries(f));
+  if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const d = parsed.data!;
+  const newRoom = d.room.trim() || null;
+  const supabase = await createClient();
+  const { data: prev } = await supabase
+    .from("sessions")
+    .select("room")
+    .eq("id", d.sessionId)
+    .eq("project_id", project.id)
+    .maybeSingle();
+  const oldRoom = prev?.room?.trim() || null;
+  const { error } = await supabase
+    .from("sessions")
+    .update({ room: newRoom, max_people: peopleLimit(d.max_people), contact: d.contact.trim() || null, note: d.note.trim() || null })
+    .eq("id", d.sessionId)
+    .eq("project_id", project.id);
+  if (!error && oldRoom !== newRoom) {
+    await notifySessionRoomChanged(d.sessionId, oldRoom);
+  }
+  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+export async function setSessionCancelled(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("sessionId"));
+  if (!id.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const cancelled = f.get("cancelled") === "yes";
+  if (!(await inProject("sessions", id.data!, project.id))) go(`${base}/admin/sessions`, "error", "unknown");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_session_cancelled", { p_session_id: id.data!, p_cancelled: cancelled });
+  if (error) go(`${base}/admin/sessions`, "error", ruleCode(error));
+  if (cancelled && data?.length) await notifyStaffCancellation(data.map((r) => r.booking_id), "session_cancelled");
+  go(`${base}/admin/sessions`, "ok", "saved");
+}
+
+export async function deleteSession(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("sessionId"));
+  if (!id.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const supabase = await createClient();
+  const { data: active } = await supabase
+    .from("bookings")
+    .select("id, turns!inner(session_id)")
+    .eq("project_id", project.id)
+    .eq("turns.session_id", id.data!)
+    .eq("status", "active");
+  const affectedIds = (active ?? []).map((b) => b.id);
+  if (affectedIds.length) {
+    await notifyStaffCancellation(affectedIds, "session_deleted");
+  }
+  const { error } = await supabase.from("sessions").delete().eq("id", id.data!).eq("project_id", project.id);
+  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+export async function regenerateTurns() {
+  const { base, project } = await adminContext();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("regenerate_turns", { p_project_id: project.id });
+  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? ruleCode(error) : "saved");
+}
+
+// ---------------------------------------------------------------- bookings
+export async function adminCancelBooking(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("bookingId"));
+  const ret = returnPath(f, `${base}/admin/bookings`);
+  if (!id.success || !(await inProject("bookings", id.data!, project.id))) go(ret, "error", "booking_not_found");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("cancel_booking", { p_booking_id: id.data! });
+  if (error) go(ret, "error", ruleCode(error));
+  await notifyStaffCancellation([id.data!], "admin_cancelled");
+  if (data?.[0]) await notifyWaitlistForBooking(id.data!);
+  go(ret, "ok", "cancelled");
+}
+
+export async function adminMoveBooking(f: FormData) {
+  const { base, project } = await adminContext();
+  const bookingId = uuid.safeParse(f.get("bookingId"));
+  const targetTurnId = uuid.safeParse(f.get("targetTurnId"));
+  const ret = returnPath(f, `${base}/admin/bookings`);
+  if (!bookingId.success || !targetTurnId.success) go(ret, "error", "unknown");
+  if (!(await inProject("bookings", bookingId.data!, project.id))) go(ret, "error", "booking_not_found");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_move_booking", {
+    p_booking_id: bookingId.data!,
+    p_target_turn_id: targetTurnId.data!,
+  });
+  if (error) go(ret, "error", ruleCode(error));
+  const row = data?.[0];
+  await notifyBookingMovedByStaff(bookingId.data!, row?.old_letter ?? null);
+  go(ret, "ok", "admin_moved");
+}
+
+export async function adminReserve(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z
+    .object({
+      sessionId: uuid,
+      startsAt: z.string().min(1),
+      hardwareId: uuid,
+      seats: z.coerce.number().int().min(1).max(20),
+      email: z.string().max(254).default(""),
+    })
+    .safeParse(Object.fromEntries(f));
+  const ret = returnPath(f, `${base}/admin/bookings`);
+  if (!parsed.success) go(ret, "error", "unknown");
+  const d = parsed.data!;
+  const rawEmail = d.email.trim();
+  const notifyEmail = rawEmail ? normaliseEmail(rawEmail) : null;
+  if (notifyEmail && !isValidEmail(notifyEmail)) go(ret, "error", "invalid_email");
+
+  const supabase = await createClient();
+  const [{ data: session }, { data: turnsData }] = await Promise.all([
+    supabase.from("sessions").select("room").eq("id", d.sessionId).eq("project_id", project.id).single(),
+    supabase
+      .from("turns")
+      .select("id, starts_at, ends_at, letter, kit:kits!inner(label, available, lab_group_id, lab_group:lab_groups(name, note)), bookings(seats, status, open_to_join, kind)")
+      .eq("project_id", project.id)
+      .eq("session_id", d.sessionId)
+      .eq("kits.lab_group_id", d.hardwareId)
+      .eq("kits.available", true)
+      .gt("ends_at", new Date().toISOString())
+      .order("starts_at"),
+  ]);
+  const cap = project.seats_per_turn;
+  type Candidate = {
+    id: string;
+    starts_at: string;
+    ends_at: string;
+    letter: string | null;
+    kit: { label: string; lab_group: { name: string; note: string | null } | null };
+    bookings: { seats: number; status: string; open_to_join: boolean; kind: string }[];
+  };
+  const candidates = ((turnsData ?? []) as unknown as Candidate[]).filter(
+    (t) => d.startsAt === "any" || Date.parse(t.starts_at) === Date.parse(d.startsAt),
+  );
+
+  // Prefer an empty unit first; otherwise join an open group with enough free seats.
+  const ranked = candidates
+    .map((t) => {
+      const active = t.bookings.filter((b) => b.status === "active");
+      const taken = active.reduce((n, b) => n + b.seats, 0);
+      const closed = active.some((b) => !b.open_to_join && b.kind !== "solo");
+      return { t, taken, closed };
+    })
+    .filter((x) => !x.closed && x.taken + d.seats <= cap)
+    .sort((a, b) => a.t.starts_at.localeCompare(b.t.starts_at) || (a.taken === 0 ? 0 : 1) - (b.taken === 0 ? 0 : 1));
+
+  const picked = ranked[0]?.t;
+  if (!picked) go(ret, "error", "hardware_unavailable");
+
+  const { error } = await supabase.rpc("admin_reserve", {
+    p_turn_id: picked!.id,
+    p_lab_id: null as unknown as string,
+    p_seats: d.seats,
+    p_open: true,
+    p_note: "",
+  });
+  if (error) go(ret, "error", ruleCode(error));
+
+  if (notifyEmail) {
+    const { data: updated } = await supabase.from("turns").select("letter").eq("id", picked!.id).single();
+    const hwName = splitGroupName(picked!.kit.lab_group?.name ?? "Lab").name;
+    await sendEmail(
+      tpl.bookingConfirmation(
+        notifyEmail,
+        {
+          lab: (updated?.letter ? `Group ${updated.letter} · ` : "") + hwName,
+          kit: picked!.kit.label,
+          day: formatDay(picked!.starts_at),
+          time: formatRange(picked!.starts_at, picked!.ends_at),
+          room: session?.room ?? null,
+          note: picked!.kit.lab_group?.note ?? null,
+        },
+        `${env.siteUrl()}${base}/me`,
+      ),
+    );
+  }
+  go(ret, "ok", "booked");
+}
+
+// ---------------------------------------------------------------- admins
+export async function addAdmin(f: FormData) {
+  const { base, project, me } = await adminContext();
+  const email = normaliseEmail(String(f.get("email") ?? ""));
+  if (!isValidEmail(email)) go(`${base}/admin/staff`, "error", "invalid_email");
+  const supabase = await createClient();
+  const { error } = await supabase.from("project_staff").insert({ project_id: project.id, email, added_by: me.email });
+  if (!error && email !== normaliseEmail(me.email ?? "")) {
+    const labTitle = projectLabel(project) || project.course_name;
+    await sendEmail(
+      tpl.withProject(
+        tpl.staffAdded(email, labTitle, me.email || null, `${env.siteUrl()}${base}/admin`),
+        projectShortName(project),
+        projectLabel(project),
+        project.coordinator_email,
+      ),
+    );
+  }
+  go(`${base}/admin/staff`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+export async function removeAdmin(f: FormData) {
+  const { base, project, me } = await adminContext();
+  const email = normaliseEmail(String(f.get("email") ?? ""));
+  const supabase = await createClient();
+  const { error } = await supabase.from("project_staff").delete().eq("project_id", project.id).eq("email", email);
+  if (error) go(`${base}/admin/staff`, "error", "last_admin");
+  const removedSelf = email === normaliseEmail(me.email ?? "") && !me.isPlatformAdmin;
+  go(removedSelf ? base : `${base}/admin/staff`, "ok", "saved");
+}

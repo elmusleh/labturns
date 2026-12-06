@@ -1,0 +1,130 @@
+import { NextResponse } from "next/server";
+import { getUser } from "@/lib/auth";
+import { projectLabel } from "@/lib/brand";
+import { buildAdminExportWorkbook, safeCell, type AdminBookingExportRow } from "@/lib/excel";
+import { projectForSegment } from "@/lib/project";
+import { getPublicSchedule } from "@/lib/public";
+import { groupDays, splitGroupName } from "@/lib/schedule";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+import { addDays, berlinDay, berlinMidnight, formatRange, formatShortDay } from "@/lib/time";
+
+const csv = (v: unknown) => `"${safeCell(v).replace(/"/g, '""')}"`;
+
+/**
+ * Admin export of active bookings (CSV or formatted Excel .xlsx).
+ * Query params:
+ *   - scope=upcoming (default) | all
+ *   - format=csv (default) | xlsx
+ */
+export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/export">) {
+  const p = await projectForSegment((await ctx.params).project);
+  if (!p) return new NextResponse("Not found", { status: 404 });
+  const user = await getUser();
+  if (!user?.isAdmin) return new NextResponse("Forbidden", { status: 403 });
+
+  const url = new URL(req.url);
+  const scope = url.searchParams.get("scope") === "all" ? "all" : "upcoming";
+  const format = url.searchParams.get("format") === "xlsx" ? "xlsx" : "csv";
+
+  const supabase = await createClient();
+  let query = supabase
+    .from("bookings")
+    .select(
+      "id, kind, seats, open_to_join, admin_note, user_id, lab:labs(title), turn:turns!inner(starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
+    )
+    .eq("project_id", p.id)
+    .eq("status", "active");
+
+  if (scope === "upcoming") {
+    query = query.gte("turn.ends_at", new Date().toISOString());
+  }
+
+  const { data } = await query;
+
+  type RawRow = {
+    kind: string;
+    seats: number;
+    open_to_join: boolean;
+    admin_note: string | null;
+    user_id: string | null;
+    lab: { title: string } | null;
+    turn: {
+      starts_at: string;
+      ends_at: string;
+      letter: string | null;
+      kit: { label: string; lab_group: { name: string } | null } | null;
+    };
+  };
+
+  const rawRows = ((data ?? []) as unknown as RawRow[]).sort(
+    (a, b) =>
+      a.turn.starts_at.localeCompare(b.turn.starts_at) ||
+      (a.turn.letter ?? "ZZ").localeCompare(b.turn.letter ?? "ZZ"),
+  );
+  const ids = [...new Set(rawRows.map((r) => r.user_id).filter((x): x is string => Boolean(x)))];
+  const { data: emails } = ids.length ? await createAdminClient().rpc("emails_for_users", { p_ids: ids }) : { data: [] };
+  const emailOf = new Map((emails ?? []).map((e) => [e.user_id, e.email]));
+
+  const rows: AdminBookingExportRow[] = rawRows.map((r) => ({
+    startsAt: r.turn.starts_at,
+    endsAt: r.turn.ends_at,
+    groupLetter: r.turn.letter ?? "",
+    hardware: r.turn.kit?.lab_group?.name ? splitGroupName(r.turn.kit.lab_group.name).name : "",
+    kit: r.turn.kit?.label ?? "",
+    lab: r.lab?.title ?? "",
+    seats: r.seats,
+    kind: r.kind,
+    openToJoin: r.open_to_join,
+    email: r.user_id ? emailOf.get(r.user_id) ?? "" : "",
+    note: r.admin_note ?? "",
+  }));
+
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const suffix = scope === "all" ? "all" : "upcoming";
+
+  if (format === "xlsx") {
+    const now = Date.now();
+    const today = berlinDay(new Date(now));
+    const schedRows = await getPublicSchedule(berlinMidnight(addDays(today, -60)), berlinMidnight(addDays(today, 139)));
+    const allDays = groupDays(schedRows, now);
+    const days = scope === "all" ? allDays : allDays.filter((d) => !d.past);
+    const buf = await buildAdminExportWorkbook(projectLabel(p), rows, days);
+    return new NextResponse(new Uint8Array(buf), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${p.project_slug}-bookings-${suffix}-${dateStamp}.xlsx"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const lines = [
+    ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Student email", "Note"].map(csv).join(","),
+    ...rows.map((r) =>
+      [
+        formatShortDay(r.startsAt),
+        formatRange(r.startsAt, r.endsAt),
+        r.groupLetter ? `Group ${r.groupLetter}` : "",
+        r.hardware,
+        r.kit,
+        r.seats,
+        r.kind,
+        r.openToJoin ? "yes" : "no",
+        r.email,
+        r.note,
+      ]
+        .map(csv)
+        .join(","),
+    ),
+  ];
+
+  // UTF-8 BOM (\uFEFF) ensures Excel on Windows/Mac renders en-dashes and German characters cleanly.
+  return new NextResponse(`\uFEFF${lines.join("\r\n")}`, {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${p.project_slug}-bookings-${suffix}-${dateStamp}.csv"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}

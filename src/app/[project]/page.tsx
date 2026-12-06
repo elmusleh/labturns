@@ -1,0 +1,243 @@
+import Link from "next/link";
+import { AutoRefreshOnFocus } from "@/components/AutoRefreshOnFocus";
+import { DayNav } from "@/components/DayNav";
+import { Flash } from "@/components/Flash";
+import { NotifyMeButton } from "@/components/NotifyMeButton";
+import { ScheduleDayView } from "@/components/ScheduleDayView";
+import { ScheduleViewSwitch } from "@/components/ScheduleViewSwitch";
+import { getUser } from "@/lib/auth";
+import { getPublicSchedule, getPublicSettings } from "@/lib/public";
+import { groupDays, withoutBooking } from "@/lib/schedule";
+import { addDays, berlinDay, berlinMidnight, formatDay, formatRange, formatShortDay, relativeTurn } from "@/lib/time";
+import { getMyUpcoming, manageHref } from "./book/data";
+import { timeHref } from "./book/time/href";
+import { projectPath, rememberProject, requireProject } from "@/lib/project";
+
+/** Request time, read once per render outside the component body. */
+function requestTime(): number {
+  return new Date().getTime();
+}
+
+/**
+ * Home = the whole semester's schedule by date and time (place counts only), open to everyone.
+ * Ends with a note that the schedule is complete and when the final submission is due.
+ */
+export default async function Home({ searchParams }: PageProps<"/[project]">) {
+  const sp = await searchParams;
+  const user = await getUser();
+  const base = await projectPath();
+  const project = await requireProject();
+  // Opening a project while signed in keeps it under "Your projects" on the home page.
+  if (user && project.status !== "draft") await rememberProject(project.id, user.id);
+  const now = requestTime();
+  const today = berlinDay(new Date(now));
+  const [rows, mineList, settings] = await Promise.all([
+    getPublicSchedule(berlinMidnight(today), berlinMidnight(addDays(today, 199))),
+    user ? getMyUpcoming() : Promise.resolve([]),
+    getPublicSettings(),
+  ]);
+  const moveId = typeof sp.move === "string" ? sp.move : undefined;
+  const onlyFree = sp.free === "1";
+  const moving = moveId ? mineList.find((b) => b.id === moveId) : undefined;
+  const nextBooking = !moving ? mineList[0] : undefined;
+  // While moving, the booking being moved doesn't block its own time.
+  const mine = new Map(mineList.filter((b) => b.id !== moving?.id).map((b) => [b.turnId, manageHref(base, b)]));
+  const mineDays = new Set(mineList.map((b) => berlinDay(b.starts_at)));
+
+  const days = groupDays(rows, now);
+  // Past sessions and times that already ended today are gone: the list starts with what's next.
+  const upcoming = days
+    .filter((d) => !d.past)
+    .map((d) => ({
+      ...d,
+      slots: d.slots
+        .filter((t) => Date.parse(t.end) > now)
+        // While moving, the booking's own time shows its places as already freed.
+        .map((t) => (moving ? withoutBooking(t, moving.turnId, moving.seats) : t)),
+    }))
+    .filter((d) => d.slots.length > 0);
+  const visibleDays = onlyFree
+    ? upcoming
+        .map((d) => ({ ...d, slots: d.slots.filter((t) => t.free > 0) }))
+        .filter((d) => d.slots.length > 0)
+    : upcoming;
+  const hasFullDays = upcoming.some((d) => d.slots.some((t) => t.free === 0));
+  const submission = settings?.submission_date ? new Date(`${settings.submission_date}T12:00:00Z`) : null;
+  const waitlistOn = settings?.waitlist_enabled ?? true;
+  const notifyHardware = (() => {
+    const map = new Map<string, string>();
+    for (const d of upcoming) {
+      for (const s of d.slots) {
+        for (const h of s.hardware) {
+          if (h.units > 0 && !map.has(h.groupId)) map.set(h.groupId, h.name);
+        }
+      }
+    }
+    return [...map.entries()].map(([id, name]) => ({ id, name }));
+  })();
+  const notifySessions = upcoming.map((d) => ({
+    id: d.sessionId,
+    label: `${formatShortDay(d.first)} · ${formatRange(d.sessionStart, d.sessionEnd)}`,
+  }));
+
+  return (
+    <div className="flex flex-col gap-6">
+      <AutoRefreshOnFocus />
+      <Flash ok={sp.ok} error={sp.error} />
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <p className="eyebrow">
+            {settings?.course_name ?? "Lab schedule"}
+            {settings?.term_label && <span className="mt-0.5 block normal-case tracking-normal text-muted">{settings.term_label}</span>}
+          </p>
+          <h1 className="text-3xl font-extrabold sm:text-4xl">Lab schedule</h1>
+          <p className="muted">
+            {settings?.schedule_intro ?? "Booking is optional; walk-in is always welcome."}{" "}
+            <Link className="link" href={`${base}/guide`}>Read the guide</Link>.
+          </p>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {hasFullDays && (
+            <Link
+              className={onlyFree ? "btn btn-sm" : "btn-secondary btn-sm"}
+              href={onlyFree ? (moving ? `${base}?move=${moving.id}` : base) : (moving ? `${base}?move=${moving.id}&free=1` : `${base}?free=1`)}
+            >
+              {onlyFree ? "Free spots only ×" : "Only free spots"}
+            </Link>
+          )}
+          {user && waitlistOn && notifyHardware.length > 0 && (
+            <NotifyMeButton hardware={notifyHardware} sessions={notifySessions} triggerLabel="Notify me" returnPath={base} />
+          )}
+          <ScheduleViewSwitch />
+        </div>
+      </header>
+
+      {!user && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm">
+          <span>
+            <b>Want to book a group or set spot alerts?</b> Sign in once with your university email (<code>@stud.th-deg.de</code> or <code>@th-deg.de</code>).
+          </span>
+          <Link className="btn btn-sm" href="/login">Sign in to book</Link>
+        </div>
+      )}
+
+      {nextBooking && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm">
+          <span>
+            <b>Your next turn:</b> {formatShortDay(nextBooking.starts_at)}, {formatRange(nextBooking.starts_at, nextBooking.ends_at)} ·{" "}
+            <b>Group {nextBooking.letter ?? "?"}</b> ({nextBooking.hardware.toLowerCase()}){" "}
+            <span className="muted">· {relativeTurn(nextBooking.starts_at, nextBooking.ends_at, now)}</span>
+          </span>
+          <Link className="btn-secondary btn-sm" href={manageHref(base, nextBooking)}>Manage</Link>
+        </div>
+      )}
+
+      {moving && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-accent bg-accent-soft px-4 py-3">
+          <span>
+            <b>Moving your booking</b> (group {moving.letter}, {formatDay(moving.starts_at)} {formatRange(moving.starts_at, moving.ends_at)}).
+            Pick a new time or group below; your place is kept until the new one is booked.
+          </span>
+          <Link className="btn-secondary !min-h-9 !py-1 text-sm" href={manageHref(base, moving)}>Cancel</Link>
+        </div>
+      )}
+
+      {visibleDays.length === 0 ? (
+        <section className="card flex flex-col items-center gap-4 px-6 py-12 text-center" aria-label="Empty schedule">
+          <span className="grid h-12 w-12 place-items-center rounded-xl bg-accent-soft text-accent">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-6 w-6"
+            >
+              <path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
+            </svg>
+          </span>
+          {onlyFree ? (
+            <>
+              <div className="flex max-w-md flex-col gap-1">
+                <h2 className="text-xl font-bold">No sessions with free spots right now</h2>
+                <p className="muted text-sm">All upcoming sessions are currently full. You can still view the full schedule or walk in.</p>
+              </div>
+              <Link className="btn btn-sm" href={base}>Show all sessions</Link>
+            </>
+          ) : user?.isAdmin ? (
+            <>
+              <div className="flex max-w-md flex-col gap-1">
+                <h2 className="text-xl font-bold">Your lab schedule is empty</h2>
+                <p className="muted text-sm">
+                  Add your hardware units and create session dates — they&apos;ll appear right here for participants to book.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <Link className="btn btn-sm" href={`${base}/admin/hardware`}>1. Add hardware</Link>
+                <Link className="btn-secondary btn-sm" href={`${base}/admin/sessions`}>2. Create sessions</Link>
+                <Link className="btn-secondary btn-sm" href={`${base}/admin/settings`}>3. Lab settings</Link>
+              </div>
+            </>
+          ) : (
+            <div className="flex max-w-md flex-col gap-1">
+              <h2 className="text-xl font-bold">No upcoming lab sessions yet</h2>
+              <p className="muted text-sm">
+                Upcoming lab dates and available seats will appear here once scheduled by the coordinator.
+              </p>
+            </div>
+          )}
+        </section>
+      ) : (
+        <div className="lg:grid lg:grid-cols-[13rem_1fr] lg:gap-8">
+          <DayNav
+            days={visibleDays.map((d) => ({ day: d.day, at: d.first, kind: d.kind, free: d.free, mine: mineDays.has(d.day) }))}
+            today={today}
+          />
+          <div className="mt-4 flex min-w-0 flex-col gap-10 lg:mt-0">
+            {visibleDays.map((d) => (
+              <ScheduleDayView
+                key={d.day}
+                d={d}
+                mine={mine}
+                bookHref={user ? (t, g) => timeHref(base, t, g?.letter, moving?.id) : () => "/login"}
+                bookLabel="Book"
+                bookingWindowUntilMs={settings?.booking_window_days ? now + settings.booking_window_days * 86_400_000 : undefined}
+                bookingWindowDays={settings?.booking_window_days ?? null}
+                notifyAction={
+                  user && waitlistOn && notifyHardware.length > 0 ? (
+                    <NotifyMeButton hardware={notifyHardware} sessions={notifySessions} defaultSessionId={d.sessionId} returnPath={`${base}#day-${d.day}`} />
+                  ) : undefined
+                }
+              />
+            ))}
+
+            {(settings?.schedule_end_enabled ?? false) && (
+              <aside className="card flex flex-col gap-2 border-accent bg-accent-soft" aria-labelledby="end-title">
+                {settings?.schedule_end_eyebrow && <p className="eyebrow">{settings.schedule_end_eyebrow}</p>}
+                {settings?.schedule_end_title && (
+                  <h2 id="end-title" className="text-xl font-semibold">{settings.schedule_end_title}</h2>
+                )}
+                {(submission || settings?.schedule_end_note) && (
+                  <p className="whitespace-pre-line">
+                    {submission && (
+                      <>
+                        <b>
+                          {settings?.submission_label ? `${settings.submission_label}: ` : ""}
+                          {formatDay(submission)} {submission.getUTCFullYear()}.
+                        </b>
+                        {settings?.schedule_end_note ? " " : ""}
+                      </>
+                    )}
+                    {settings?.schedule_end_note ?? ""}
+                  </p>
+                )}
+              </aside>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

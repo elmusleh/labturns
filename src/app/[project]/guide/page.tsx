@@ -1,0 +1,203 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { BackLink } from "@/components/BackLink";
+import { getPublicSettings } from "@/lib/public";
+import { splitGroupName } from "@/lib/schedule";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { formatRange } from "@/lib/time";
+import { projectPath, requireProject } from "@/lib/project";
+
+export const metadata: Metadata = { title: "Guide" };
+
+const WEEKDAY_FMT = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "Europe/Berlin" });
+
+type SessionPattern = {
+  key: string;
+  weekday: string;
+  kind: "official" | "optional";
+  time: string;
+  room: string | null;
+};
+
+/** Summarizes distinct recurring session patterns from actual scheduled sessions. */
+function summarizeSessions(
+  sessions: { starts_at: string; ends_at: string; kind: string; room: string | null }[],
+): SessionPattern[] {
+  const seen = new Map<string, SessionPattern>();
+  for (const se of sessions) {
+    const weekday = WEEKDAY_FMT.format(new Date(se.starts_at));
+    const kind = se.kind === "official" ? "official" : "optional";
+    const time = formatRange(se.starts_at, se.ends_at);
+    const room = se.room?.trim() || null;
+    const key = `${weekday}|${kind}|${time}|${room ?? ""}`;
+    if (!seen.has(key)) seen.set(key, { key, weekday, kind, time, room });
+  }
+  return [...seen.values()].sort((a, b) => (a.kind === "official" ? 0 : 1) - (b.kind === "official" ? 0 : 1));
+}
+
+function parseKeyPoints(raw: string | null | undefined): { title: string | null; body: string }[] {
+  return (raw ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const idx = line.indexOf(":");
+      if (idx > 0 && idx < 60) {
+        return { title: line.slice(0, idx).trim(), body: line.slice(idx + 1).trim() };
+      }
+      return { title: null, body: line };
+    });
+}
+
+/** Auto-links mentions of "Contact page" and "privacy notice" inside admin-authored FAQ answers. */
+function renderFaqAnswer(text: string, base: string): ReactNode {
+  const parts = text.split(/(Contact page|privacy notice)/gi);
+  return parts.map((part, i) => {
+    const lower = part.toLowerCase();
+    if (lower === "contact page") return <Link key={i} className="link" href={`${base}/contact`}>{part}</Link>;
+    if (lower === "privacy notice") return <Link key={i} className="link" href={`${base}/privacy`}>{part}</Link>;
+    return part;
+  });
+}
+
+/** Public guide: dynamic content driven by Admin (Settings, Hardware, Sessions) + /contact link. */
+export default async function GuidePage() {
+  const base = await projectPath();
+  const project = await requireProject();
+  const admin = createAdminClient();
+  const [s, { data: hwRows }, { data: sessionRows }] = await Promise.all([
+    getPublicSettings(),
+    admin.from("lab_groups").select("id, name, sort, kits(id, available)").eq("project_id", project.id).order("sort"),
+    admin
+      .from("sessions")
+      .select("starts_at, ends_at, kind, room")
+      .eq("project_id", project.id)
+      .eq("cancelled", false)
+      .order("starts_at"),
+  ]);
+
+  const max = s?.seats_per_turn ?? 5;
+  const activeHw = (hwRows ?? [])
+    .map((g) => {
+      const units = ((g.kits as { available: boolean }[] | null) ?? []).filter((k) => k.available).length;
+      const { name, labs } = splitGroupName(g.name);
+      return { id: g.id, name, labs, units };
+    })
+    .filter((h) => h.units > 0);
+
+  const sessionPatterns = summarizeSessions(sessionRows ?? []);
+  const keyPoints = parseKeyPoints(s?.guide_key_points);
+
+  return (
+    <article className="flex max-w-3xl flex-col gap-6">
+      <BackLink href={base} label="Back to schedule" />
+      <header className="flex flex-col gap-1">
+        <p className="eyebrow">Guide</p>
+        <h1 className="text-3xl font-extrabold">Booking the lab</h1>
+        <p className="muted text-sm sm:text-base">
+          {s?.guide_intro ?? "How to book hardware for your lab work, and the few rules that keep it fair."}
+        </p>
+      </header>
+
+      {keyPoints.length > 0 && (
+        <section aria-labelledby="key-points" className="card flex flex-col gap-2.5">
+          <h2 id="key-points" className="text-lg font-semibold">Good to know</h2>
+          <ul className="list-disc space-y-1.5 pl-5 text-sm">
+            {keyPoints.map((p, i) => (
+              <li key={i}>
+                {p.title ? (
+                  <>
+                    <b>{p.title}:</b> <span className="muted">{p.body}</span>
+                  </>
+                ) : (
+                  <span className="muted">{p.body}</span>
+                )}
+              </li>
+            ))}
+            {s?.max_upcoming_bookings && (
+              <li>
+                <b>Booking limit:</b>{" "}
+                <span className="muted">
+                  Up to {s.max_upcoming_bookings} upcoming {s.max_upcoming_bookings === 1 ? "booking" : "bookings"} at once.
+                </span>
+              </li>
+            )}
+            {s?.booking_window_days && (
+              <li>
+                <b>Booking window:</b>{" "}
+                <span className="muted">
+                  Sessions open {s.booking_window_days} {s.booking_window_days === 1 ? "day" : "days"} in advance.
+                </span>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
+
+      {s?.guide_extra_note && (
+        <aside className="card border-accent/40 bg-accent-soft/45 flex flex-col gap-1.5" aria-labelledby="extra-note">
+          <h2 id="extra-note" className="text-base font-semibold">Note from the coordinator</h2>
+          <p className="whitespace-pre-line text-sm">{s.guide_extra_note}</p>
+        </aside>
+      )}
+
+      {activeHw.length > 0 && (
+        <section aria-labelledby="hardware" className="flex flex-col gap-3">
+          <h2 id="hardware" className="text-xl font-semibold">Hardware in service</h2>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {activeHw.map((h) => (
+              <li key={h.id} className="card flex flex-col gap-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <b className="text-base">{h.name}</b>
+                  <span className="muted text-xs">{h.units} {h.units === 1 ? "unit" : "units"} · up to {h.units * max} people</span>
+                </div>
+                {h.labs && <p className="muted text-sm">Used for: {h.labs}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section aria-labelledby="where" className="flex flex-col gap-3">
+        <h2 id="where" className="text-xl font-semibold">Where and when</h2>
+        {sessionPatterns.length > 0 ? (
+          <ul className="flex flex-col gap-2">
+            {sessionPatterns.map((p) => (
+              <li key={p.key}>
+                <b>{p.weekday}s ({p.kind === "official" ? "official session" : "optional slot"}):</b>{" "}
+                {p.time}{p.room ? `, ${p.room}` : ""}.
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted text-sm">
+            See the <Link className="link" href={base}>schedule</Link> for current session dates, times, and rooms.
+          </p>
+        )}
+      </section>
+
+      {(s?.guide_faqs.length ?? 0) > 0 && (
+        <section aria-labelledby="faq" className="flex flex-col gap-3">
+          <h2 id="faq" className="text-xl font-semibold">Questions</h2>
+          {s!.guide_faqs.map((item, i) => (
+            <details key={`${i}-${item.q}`} className="card">
+              <summary className="cursor-pointer font-semibold">{item.q}</summary>
+              <p className="muted mt-2 whitespace-pre-line">{renderFaqAnswer(item.a, base)}</p>
+            </details>
+          ))}
+        </section>
+      )}
+
+      <section aria-labelledby="contact" className="card flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 id="contact" className="text-xl font-semibold">Problems or questions?</h2>
+          <p className="muted text-sm">
+            If the site doesn&apos;t work, simply walk in. For sign-in issues or anything else, reach out via the contact page.
+          </p>
+        </div>
+        <Link className="btn-secondary btn-sm shrink-0" href={`${base}/contact`}>Open Contact page</Link>
+      </section>
+    </article>
+  );
+}

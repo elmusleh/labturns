@@ -1,0 +1,46 @@
+# LabTurns
+
+A lightweight, open-source web app for scheduling shared university lab hardware and equipment turns. Students can see which hardware units are free and reserve a seat alone or for a team — while walk-in access remains possible.
+
+## Key features
+
+- **Passwordless email sign-in:** 6-digit one-time code (plus magic link) scoped to allowed email domains per lab, with optional Cloudflare Turnstile bot protection.
+- **Multi-lab support:** Host multiple courses or shared hardware labs under clean URL codes (e.g. `/mro-m-1-f26`), with self-service lab creation and per-lab staff permissions.
+- **Fair booking rules enforced in Postgres:** Configurable upcoming booking cap, optional booking window, no time overlap, and race-safe capacity checks via database RPCs and Row Level Security (RLS).
+- **Team seats & join links:** Book for yourself or a small team and share a signed join-group link or QR code so teammates can claim their own seat independently.
+- **Automated email notifications:** Day-before reminders with 1-click cancellation, waitlist free-spot alerts (on cancel, move, or seat reduction), staff cancellation/move/room-change notices, staff welcome emails, and capacity warnings.
+- **Plan-B offline exports:** One-click printable landscape schedule sheet and formatted Excel (`.xlsx`) / UTF-8 CSV exports for lab days.
+- **Privacy by design:** Stores only email addresses and booking slots (no names, matriculation numbers, or grades), supports instant self-service account deletion, and runs automatic post-semester data cleanup.
+
+## Tech stack
+
+- **Frontend / API:** Next.js 16 (App Router, Server Actions), React 19, TypeScript, Tailwind CSS
+- **Database & Auth:** Supabase Postgres (RLS on every table, SQL RPCs, `pg_cron` retention)
+- **Email:** SMTP (Nodemailer) or Resend
+- **Exports & Tests:** ExcelJS, Vitest
+
+## Local development
+
+```bash
+npm install
+npm run db:start
+npm run db:reset
+cp .env.example .env.local   # fill Supabase keys from `npx supabase status`
+npm run dev
+```
+
+See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for local testing, database migrations, and environment setup.
+
+## Project structure
+
+```text
+src/app/                  Next.js routes, Server Actions, daily cron endpoint
+src/components/           Shared UI components (schedule grid, modals, pagination)
+src/lib/                  Supabase clients, auth, email templates, notifications, Excel/ICS export
+supabase/migrations/      Postgres schema, RLS policies, booking RPCs, retention jobs
+tests/                    Unit and database tests (Vitest)
+```
+
+## License
+
+Released under the [MIT License](LICENSE).

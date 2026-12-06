@@ -1,0 +1,122 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { GroupBlock } from "@/components/GroupBlock";
+import { ScheduleGroupList } from "@/components/ScheduleGroupList";
+import { groupState } from "@/lib/group-state";
+import type { Group, ScheduleDay, TimeSlot } from "@/lib/schedule";
+import { formatDay, formatRange, formatShortDay } from "@/lib/time";
+
+type Props = {
+  d: ScheduleDay;
+  /** Booking link for a time, optionally preselecting a group. Omit for read-only views. */
+  bookHref?: (t: TimeSlot, g?: Group) => string;
+  /** Label for the primary action button on each open slot (e.g. "Book" or "Sign in to book"). */
+  bookLabel?: string;
+  /** Turn ids you are booked on → manage link. */
+  mine?: Map<string, string>;
+  /** Optional "Notify me" action shown in the day header when all places on this day are full. */
+  notifyAction?: ReactNode;
+  /** If set, slots starting after this timestamp (ms) aren't open for booking yet. */
+  bookingWindowUntilMs?: number;
+  /** Booking window length in days (used to compute when a future slot opens). */
+  bookingWindowDays?: number | null;
+};
+
+/**
+ * One session day as a list of times. Each time shows its groups A, B, C… (one per unit
+ * in service). A group shows its hardware once someone has booked it.
+ */
+export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyAction, bookingWindowUntilMs, bookingWindowDays }: Props) {
+  return (
+    <section id={`day-${d.day}`} className={`flex scroll-mt-36 flex-col gap-3 lg:scroll-mt-20 ${d.past ? "opacity-60" : ""}`} aria-labelledby={`h-${d.day}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 id={`h-${d.day}`} className="text-xl font-semibold">{formatDay(d.first)}</h2>
+          <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${d.kind === "official" ? "border-accent-border bg-accent-soft text-accent" : "border-warn-border bg-warn-bg text-warn"}`}>
+            {d.kind === "official" ? "Official session" : "Optional slot"}
+          </span>
+          <span className="muted text-sm">
+            {formatRange(d.sessionStart, d.sessionEnd)}
+            {d.room ? ` · ${d.room}` : ""}
+            {d.contact ? ` · Contact: ${d.contact}` : ""}
+            {d.note ? ` · ${d.note}` : ""}
+          </span>
+        </div>
+        {d.free === 0 && !d.past && notifyAction}
+      </div>
+
+      <ul className="flex flex-col gap-2">
+        {d.slots.map((t) => {
+          const myGroup = t.groups.find((g) => g.turnId && mine?.has(g.turnId));
+          const live = t.started && !t.ended;
+          const tooEarly = Boolean(bookingWindowUntilMs && bookingWindowDays && Date.parse(t.at) > bookingWindowUntilMs);
+          const opensAt = tooEarly && bookingWindowDays ? new Date(Date.parse(t.at) - bookingWindowDays * 86_400_000) : null;
+          const canBook = Boolean(bookHref) && !myGroup && !t.ended && !tooEarly && t.free > 0;
+          const actionBtn = myGroup ? (
+            <Link className="btn-secondary btn-sm shrink-0" href={mine!.get(myGroup.turnId!)!}>Manage</Link>
+          ) : tooEarly && opensAt ? (
+            <span className="muted inline-flex min-h-9 items-center rounded-md border border-line bg-bg px-2.5 text-xs font-medium whitespace-nowrap">
+              Opens {formatShortDay(opensAt)}
+            </span>
+          ) : canBook ? (
+            <Link className="btn btn-sm shrink-0" href={bookHref!(t)}>{bookLabel}</Link>
+          ) : null;
+          const statusTitle = myGroup
+            ? `Your group: ${myGroup.letter}`
+            : t.ended ? "Ended" : t.free === 0 ? "Full" : `${t.free} places free`;
+          const statusSub = myGroup || t.ended || t.free === 0
+            ? `${t.free} of ${t.capacity} free`
+            : `of ${t.capacity} places`;
+          return (
+            <li
+              key={t.at}
+              className={`flex flex-col gap-3 rounded-xl border p-3.5 shadow-[var(--shadow-xs)] transition-shadow duration-150 sm:grid sm:grid-cols-[7.5rem_1fr_auto] sm:items-center sm:gap-x-5 ${
+                myGroup ? "border-2 border-accent bg-surface ring-1 ring-accent/20" : t.ended ? "border-line bg-surface-muted" : "border-line bg-surface"
+              }`}
+            >
+              {/* Mobile header: time + summary on left, Book/Manage button on right. Desktop: time column only. */}
+              <div className="flex items-start justify-between gap-3 sm:block">
+                <span className="flex flex-col gap-0.5">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-lg font-bold tabular-nums whitespace-nowrap">{formatRange(t.at, t.end)}</span>
+                    {live && <span className="inline-flex w-fit rounded bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent">In progress</span>}
+                    {t.ended && <span className="muted text-xs">ended</span>}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-xs sm:hidden">
+                    {!t.ended && t.free > 0 && !myGroup && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-good-dot" />}
+                    <span className={`font-semibold ${myGroup ? "text-accent" : "text-fg"}`}>{statusTitle}</span>
+                    <span className="muted"> · {statusSub}</span>
+                  </span>
+                </span>
+                <span className="sm:hidden">{actionBtn}</span>
+              </div>
+
+              <ScheduleGroupList>
+                {t.groups.map((g) => {
+                  const isMine = Boolean(g.turnId && mine?.has(g.turnId));
+                  const state = groupState(g, t.ended, isMine);
+                  const href = isMine
+                    ? mine!.get(g.turnId!)
+                    : canBook && (state === "empty" || state === "open") ? bookHref!(t, g) : undefined;
+                  return <GroupBlock key={g.letter} g={g} state={state} href={href} />;
+                })}
+              </ScheduleGroupList>
+
+              {/* Desktop right column: status + Book/Manage button */}
+              <span className="hidden sm:flex sm:flex-col sm:items-end sm:gap-1">
+                <span className="text-right">
+                  <span className={`inline-flex items-center justify-end gap-1.5 font-bold leading-tight ${myGroup ? "text-accent" : "text-fg"}`}>
+                    {!t.ended && t.free > 0 && !myGroup && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-good-dot" />}
+                    {statusTitle}
+                  </span>
+                  <span className="muted block text-xs">{statusSub}</span>
+                </span>
+                {actionBtn}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
