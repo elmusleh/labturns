@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Security & maintenance setup: added `SECURITY.md`, `.github/dependabot.yml` (weekly grouped npm + GitHub Actions updates), and resolved moderate transitive Dependabot alerts (`glob` → `^14.0.6`, `uuid` → `^11.1.1`) via `package.json` overrides (`npm audit`: 0 vulnerabilities).
 - Open-source prep: added MIT `LICENSE`, updated `README.md` for **LabTurns**, moved personal operator details in `src/lib/legal.ts` to `OPERATOR_*` environment variables, and added a `GitHub` source-code link in the footer (`GITHUB_REPO_URL`).
 - Four email notification improvements: **session room-change emails** (`bookingRoomChanged` / `notifySessionRoomChanged`) when staff updates a session's room, **waitlist alerts on seat reduction** (`updateBooking`), **per-lab `Reply-To`** using each lab's `coordinator_email` (falling back to global `EMAIL_REPLY_TO`), and **staff welcome emails** (`staffAdded`) when someone is added under Admin → Staff.
 - Reusable truncated **Pagination** component (`src/components/Pagination.tsx`, handles 2 to 1,000+ pages with ellipsis and Prev/Next arrows) applied to `/` Your labs and `/account` Administering / Joined sections; Lab Switcher dropdown capped to top 4 recent labs with "View all N labs →".
