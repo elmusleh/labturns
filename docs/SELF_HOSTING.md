@@ -56,3 +56,21 @@ LabTurns uses passwordless 6-digit email codes (plus magic links).
 When attaching a custom domain (e.g. `labturns.example.org`):
 - Point DNS to Vercel and update `SITE_URL` + Supabase Auth Site URL / Redirect URLs (see `scripts/switch-domain.sh`).
 - If sending email from the same domain, publish **SPF**, **DKIM**, and **DMARC** records so sign-in codes and reminders land in Inbox instead of Junk.
+
+## 5. Database backups (privacy-first)
+
+To stay aligned with LabTurns' automatic post-semester purge and instant account deletion promises, **avoid keeping standing local copies of `data.sql`** (which contain student email addresses).
+
+- For day-to-day safety, rely on your database host's managed EU backups (Supabase) rather than pulling personal data onto a personal machine.
+- Only take a temporary local snapshot **immediately before a risky production migration**, outside the git repository on an encrypted disk with owner-only permissions (`700` / `600`, e.g. `~/backups/labturns`):
+
+```bash
+umask 077
+DIR="$HOME/backups/labturns/$(date +%F)-before-migration"
+mkdir -p "$DIR"
+npx supabase db dump --linked --role-only -f "$DIR/roles.sql"
+npx supabase db dump --linked -f "$DIR/schema.sql"
+npx supabase db dump --linked --data-only -f "$DIR/data.sql"
+```
+
+Once the migration is verified in production, **delete the temporary snapshot immediately** (never retain local data dumps past verification or past a lab's `delete_after` date).

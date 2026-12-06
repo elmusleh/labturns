@@ -6,7 +6,7 @@ import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { getPublicSchedule, getPublicSettings } from "@/lib/public";
-import { groupDays, withoutBooking } from "@/lib/schedule";
+import { groupDays, sessionKindLabel, withoutBooking } from "@/lib/schedule";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, berlinDay, berlinMidnight, formatDay, formatRange } from "@/lib/time";
 import { joinWaitlist } from "../actions";
@@ -72,7 +72,9 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
     <div className="flex max-w-3xl flex-col gap-6">
       <BackLink href={moving ? `${base}?move=${moving.id}#day-${berlinDay(t.at)}` : `${base}#day-${berlinDay(t.at)}`} label="Back to schedule" />
       <header className="flex flex-col gap-1">
-        <p className="eyebrow">{day.kind === "official" ? "Official session" : "Optional slot"} · {formatDay(t.at)}</p>
+        <p className="eyebrow">
+          {[sessionKindLabel(day.kind), formatDay(t.at)].filter(Boolean).join(" · ")}
+        </p>
         <h1 className="text-3xl font-extrabold">{moving ? "Move to" : "Book"} {formatRange(t.at, t.end)}</h1>
         <p className="muted">
           {live ? "In progress · " : ""}

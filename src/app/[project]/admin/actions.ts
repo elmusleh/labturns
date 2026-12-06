@@ -15,7 +15,7 @@ import { isValidProjectSlug, projectHref } from "@/lib/paths";
 import { requireProject } from "@/lib/project";
 import type { Project } from "@/lib/public";
 import { notifyBookingMovedByStaff, notifySessionRoomChanged, notifyStaffCancellation, notifyWaitlistForBooking } from "@/lib/notify";
-import { splitGroupName } from "@/lib/schedule";
+import { normaliseSessionTypes, sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { berlinInstant, materializeSeries, topUpProjectSeries, topUpSeriesForSession } from "@/lib/series";
 import { isoWeekday } from "@/lib/recurrence";
 import { formatDay, formatRange } from "@/lib/time";
@@ -306,6 +306,48 @@ export async function deleteKit(f: FormData) {
 }
 
 // ---------------------------------------------------------------- sessions
+/** Ensures a newly used session type label is saved to this lab's reusable dropdown list. */
+async function rememberSessionType(project: Project, rawKind: string) {
+  const label = sessionKindLabel(rawKind);
+  if (!label) return;
+  const current = normaliseSessionTypes(project.session_types ?? []);
+  if (current.some((t) => t.toLowerCase() === label.toLowerCase()) || current.length >= 20) return;
+  const supabase = await createClient();
+  await supabase
+    .from("projects")
+    .update({ session_types: [...current, label] })
+    .eq("id", project.id);
+}
+
+export async function addSessionType(f: FormData) {
+  const { base, project } = await adminContext();
+  const label = sessionKindLabel(String(f.get("label") ?? "").slice(0, 40));
+  if (!label) go(`${base}/admin/sessions`, "error", "unknown");
+  const current = normaliseSessionTypes(project.session_types ?? []);
+  if (!current.some((t) => t.toLowerCase() === label.toLowerCase()) && current.length < 20) {
+    const supabase = await createClient();
+    const { error } = await supabase
+      .from("projects")
+      .update({ session_types: [...current, label] })
+      .eq("id", project.id);
+    if (error) go(`${base}/admin/sessions`, "error", "unknown");
+  }
+  go(`${base}/admin/sessions`, "ok", "saved");
+}
+
+export async function removeSessionType(f: FormData) {
+  const { base, project } = await adminContext();
+  const target = sessionKindLabel(String(f.get("label") ?? "")).toLowerCase();
+  if (!target) go(`${base}/admin/sessions`, "error", "unknown");
+  const next = normaliseSessionTypes(project.session_types ?? []).filter((t) => t.toLowerCase() !== target);
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("projects")
+    .update({ session_types: next })
+    .eq("id", project.id);
+  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
 export async function addSession(f: FormData) {
   const { base, project } = await adminContext();
   const parsed = z
@@ -314,7 +356,7 @@ export async function addSession(f: FormData) {
       day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       start: z.string().regex(/^\d{2}:\d{2}$/),
       end: z.string().regex(/^\d{2}:\d{2}$/),
-      kind: z.enum(["official", "optional"]),
+      kind: z.string().max(40).default(""),
       room: z.string().max(80).default(""),
       contact: z.string().max(160).default(""),
       note: z.string().max(500).default(""),
@@ -337,6 +379,7 @@ export async function addSession(f: FormData) {
   const ends = berlinInstant(d.day, d.end);
   if (ends <= starts) go(`${base}/admin/sessions`, "error", "session_times");
 
+  const kind = sessionKindLabel(d.kind).slice(0, 40);
   const minutes = d.turn_minutes ? Number(d.turn_minutes) : null;
   const turnMinutes = minutes && minutes >= 15 && minutes <= 240 ? minutes : null;
   const maxPeople = peopleLimit(d.max_people);
@@ -369,7 +412,7 @@ export async function addSession(f: FormData) {
       .insert({
         project_id: project.id,
         title,
-        kind: d.kind,
+        kind,
         start_time: d.start,
         end_time: d.end,
         room,
@@ -391,6 +434,7 @@ export async function addSession(f: FormData) {
       .single();
 
     if (error || !created) go(`${base}/admin/sessions`, "error", "unknown");
+    await rememberSessionType(project, kind);
     await materializeSeries(created!.id);
     go(`${base}/admin/sessions`, "ok", "series_created");
   }
@@ -400,7 +444,7 @@ export async function addSession(f: FormData) {
     title,
     starts_at: starts,
     ends_at: ends,
-    kind: d.kind,
+    kind,
     room,
     contact,
     note,
@@ -408,6 +452,7 @@ export async function addSession(f: FormData) {
     max_people: maxPeople,
     gap_minutes: d.gap_minutes,
   });
+  if (!error) await rememberSessionType(project, kind);
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
 }
 
@@ -417,13 +462,14 @@ function peopleLimit(v: string): number | null {
   return v.trim() && Number.isInteger(n) && n >= 1 && n <= 500 ? n : null;
 }
 
-/** Change a session's title, room text, room limit (people at the same time), contact, and note. */
+/** Change a session's title, type, room text, room limit (people at the same time), contact, and note. */
 export async function updateSessionRoom(f: FormData) {
   const { base, project } = await adminContext();
   const parsed = z
     .object({
       sessionId: uuid,
       title: z.string().max(80).default(""),
+      kind: z.string().max(40).optional(),
       room: z.string().max(80).default(""),
       max_people: z.string().default(""),
       contact: z.string().max(160).default(""),
@@ -445,6 +491,7 @@ export async function updateSessionRoom(f: FormData) {
     .from("sessions")
     .update({
       title: d.title.trim() || null,
+      ...(d.kind !== undefined ? { kind: sessionKindLabel(d.kind).slice(0, 40) } : {}),
       room: newRoom,
       max_people: peopleLimit(d.max_people),
       contact: d.contact.trim() || null,

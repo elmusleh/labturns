@@ -283,3 +283,65 @@ export function fragmentedSeatsInfo(
   if (totalFree < seats || open.length < 2) return null;
   return { totalFree, letters: open.map((g) => g.letter) };
 }
+
+/**
+ * Display label for a session's `kind` column.
+ * Legacy values ('official' / 'optional') map cleanly to readable labels; custom labels render verbatim;
+ * blank string returns '' (no badge).
+ */
+export function sessionKindLabel(kind: string | null | undefined): string {
+  const trimmed = (kind ?? "").trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  if (lower === "official") return "Official session";
+  if (lower === "optional") return "Optional slot";
+  return trimmed;
+}
+
+/** Compact label for dense nav chips (keeps legacy short forms while showing custom types verbatim). */
+export function sessionKindShortLabel(kind: string | null | undefined): string {
+  const trimmed = (kind ?? "").trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  if (lower === "official" || lower === "official session") return "Official";
+  if (lower === "optional" || lower === "optional slot") return "Optional";
+  return trimmed;
+}
+
+const KIND_BADGE_TONES = [
+  "border-accent-border bg-accent-soft text-accent",
+  "border-warn-border bg-warn-bg text-warn",
+  "border-good/30 bg-good-bg text-good",
+  "border-line-strong/70 bg-surface-muted text-fg",
+] as const;
+
+/** Consistent badge styling for built-in and custom session types. */
+export function sessionKindBadgeClass(kind: string | null | undefined, savedTypes?: string[]): string {
+  const label = sessionKindLabel(kind);
+  if (!label) return KIND_BADGE_TONES[3];
+  const lower = label.toLowerCase();
+  if (lower === "official session") return KIND_BADGE_TONES[0];
+  if (lower === "optional slot") return KIND_BADGE_TONES[1];
+  if (savedTypes && savedTypes.length > 0) {
+    const idx = savedTypes.findIndex((t) => sessionKindLabel(t).toLowerCase() === lower);
+    if (idx >= 0) return KIND_BADGE_TONES[idx % KIND_BADGE_TONES.length];
+  }
+  let hash = 0;
+  for (let i = 0; i < lower.length; i++) hash = (hash * 31 + lower.charCodeAt(i)) >>> 0;
+  return KIND_BADGE_TONES[hash % KIND_BADGE_TONES.length];
+}
+
+/** Deduplicates a lab's saved session types (normalising legacy 'official'/'optional', preserving order). */
+export function normaliseSessionTypes(saved: (string | null | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of saved) {
+    const label = sessionKindLabel(raw);
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(label);
+  }
+  return out;
+}

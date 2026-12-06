@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { GroupBlock } from "@/components/GroupBlock";
 import { ScheduleGroupList } from "@/components/ScheduleGroupList";
 import { groupState } from "@/lib/group-state";
-import type { Group, ScheduleDay, TimeSlot } from "@/lib/schedule";
+import { sessionKindBadgeClass, sessionKindLabel, type Group, type ScheduleDay, type TimeSlot } from "@/lib/schedule";
 import { formatDay, formatRange, formatShortDay } from "@/lib/time";
 
 type Props = {
@@ -20,22 +20,27 @@ type Props = {
   bookingWindowUntilMs?: number;
   /** Booking window length in days (used to compute when a future slot opens). */
   bookingWindowDays?: number | null;
+  /** Lab's configured session type labels (for consistent badge colors). */
+  sessionTypes?: string[];
 };
 
 /**
  * One session day as a list of times. Each time shows its groups A, B, C… (one per unit
  * in service). A group shows its hardware once someone has booked it.
  */
-export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyAction, bookingWindowUntilMs, bookingWindowDays }: Props) {
+export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyAction, bookingWindowUntilMs, bookingWindowDays, sessionTypes }: Props) {
+  const kindLabel = sessionKindLabel(d.kind);
   return (
     <section id={`day-${d.day}`} className={`flex scroll-mt-36 flex-col gap-3 lg:scroll-mt-20 ${d.past ? "opacity-60" : ""}`} aria-labelledby={`h-${d.day}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 id={`h-${d.day}`} className="text-xl font-semibold">{formatDay(d.first)}</h2>
           {d.title && <span className="text-base font-semibold text-fg">{d.title}</span>}
-          <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${d.kind === "official" ? "border-accent-border bg-accent-soft text-accent" : "border-warn-border bg-warn-bg text-warn"}`}>
-            {d.kind === "official" ? "Official session" : "Optional slot"}
-          </span>
+          {kindLabel && (
+            <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${sessionKindBadgeClass(d.kind, sessionTypes)}`}>
+              {kindLabel}
+            </span>
+          )}
           <span className="muted text-sm">
             {formatRange(d.sessionStart, d.sessionEnd)}
             {d.room ? ` · ${d.room}` : ""}

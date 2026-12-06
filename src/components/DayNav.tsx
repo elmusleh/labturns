@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { sessionKindShortLabel } from "@/lib/schedule";
 import { formatShortDay } from "@/lib/time";
 
 export type DayLink = { day: string; at: string; kind: string; free: number; past?: boolean; mine?: boolean };
@@ -87,7 +88,7 @@ export function DayNav({ days, today, label = "Sessions" }: { days: DayLink[]; t
                   {d.day === today && <span className="rounded bg-accent px-1.5 text-[11px] font-bold text-accent-fg">Today</span>}
                 </span>
                 <span className="muted text-xs whitespace-nowrap">
-                  {d.kind === "official" ? "Official" : "Optional"} ·{" "}
+                  {sessionKindShortLabel(d.kind) ? `${sessionKindShortLabel(d.kind)} · ` : ""}
                   {d.mine ? "your turn" : d.free > 0 ? `${d.free} seats free` : "no free seats"}
                 </span>
               </a>

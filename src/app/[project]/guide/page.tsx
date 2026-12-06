@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BackLink } from "@/components/BackLink";
 import { getPublicSettings } from "@/lib/public";
-import { splitGroupName } from "@/lib/schedule";
+import { sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatRange } from "@/lib/time";
 import { projectPath, requireProject } from "@/lib/project";
@@ -15,7 +15,7 @@ const WEEKDAY_FMT = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone
 type SessionPattern = {
   key: string;
   weekday: string;
-  kind: "official" | "optional";
+  kindLabel: string;
   time: string;
   room: string | null;
 };
@@ -27,13 +27,13 @@ function summarizeSessions(
   const seen = new Map<string, SessionPattern>();
   for (const se of sessions) {
     const weekday = WEEKDAY_FMT.format(new Date(se.starts_at));
-    const kind = se.kind === "official" ? "official" : "optional";
+    const kindLabel = sessionKindLabel(se.kind);
     const time = formatRange(se.starts_at, se.ends_at);
     const room = se.room?.trim() || null;
-    const key = `${weekday}|${kind}|${time}|${room ?? ""}`;
-    if (!seen.has(key)) seen.set(key, { key, weekday, kind, time, room });
+    const key = `${weekday}|${kindLabel.toLowerCase()}|${time}|${room ?? ""}`;
+    if (!seen.has(key)) seen.set(key, { key, weekday, kindLabel, time, room });
   }
-  return [...seen.values()].sort((a, b) => (a.kind === "official" ? 0 : 1) - (b.kind === "official" ? 0 : 1));
+  return [...seen.values()];
 }
 
 function parseKeyPoints(raw: string | null | undefined): { title: string | null; body: string }[] {
@@ -165,7 +165,9 @@ export default async function GuidePage() {
           <ul className="flex flex-col gap-2">
             {sessionPatterns.map((p) => (
               <li key={p.key}>
-                <b>{p.weekday}s ({p.kind === "official" ? "official session" : "optional slot"}):</b>{" "}
+                <b>
+                  {p.weekday}s{p.kindLabel ? ` (${p.kindLabel})` : ""}:
+                </b>{" "}
                 {p.time}{p.room ? `, ${p.room}` : ""}.
               </li>
             ))}

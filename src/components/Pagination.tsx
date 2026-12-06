@@ -27,14 +27,20 @@ export function Pagination({
   totalPages,
   hrefFor,
   label = "Pagination",
+  totalItems,
+  pageSize,
 }: {
   page: number;
   totalPages: number;
   hrefFor: (p: number) => string;
   label?: string;
+  totalItems?: number;
+  pageSize?: number;
 }) {
   if (totalPages <= 1) return null;
   const items = pageWindow(page, totalPages);
+  const start = totalItems && pageSize ? (page - 1) * pageSize + 1 : null;
+  const end = totalItems && pageSize ? Math.min(page * pageSize, totalItems) : null;
   const btnBase =
     "inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border px-2.5 text-sm font-semibold no-underline transition-all duration-150";
   const btnIdle = "border-line bg-surface text-fg hover:border-accent hover:bg-accent-soft hover:text-accent";
@@ -42,9 +48,17 @@ export function Pagination({
   const btnDisabled = "border-line/60 bg-surface-muted text-muted opacity-55 cursor-not-allowed";
 
   return (
-    <nav aria-label={label} className="flex flex-wrap items-center justify-between gap-3 pt-2">
+    <nav aria-label={label} className="no-print flex flex-wrap items-center justify-between gap-3 pt-2">
       <p className="muted text-xs tabular-nums">
-        Page <b className="text-fg">{page}</b> of <b className="text-fg">{totalPages}</b>
+        {start !== null && end !== null && totalItems !== undefined ? (
+          <>
+            Showing <b className="text-fg">{start}–{end}</b> of <b className="text-fg">{totalItems}</b>
+          </>
+        ) : (
+          <>
+            Page <b className="text-fg">{page}</b> of <b className="text-fg">{totalPages}</b>
+          </>
+        )}
       </p>
       <ul className="flex flex-wrap items-center gap-1">
         <li>

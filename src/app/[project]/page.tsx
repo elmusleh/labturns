@@ -232,6 +232,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 bookLabel="Book"
                 bookingWindowUntilMs={settings?.booking_window_days ? now + settings.booking_window_days * 86_400_000 : undefined}
                 bookingWindowDays={settings?.booking_window_days ?? null}
+                sessionTypes={settings?.session_types}
                 notifyAction={
                   user && waitlistOn && notifyHardware.length > 0 ? (
                     <NotifyMeButton hardware={notifyHardware} sessions={notifySessions} defaultSessionId={d.sessionId} returnPath={`${base}#day-${d.day}`} />

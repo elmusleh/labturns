@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import type { ScheduleDay } from "@/lib/schedule";
+import { sessionKindLabel, type ScheduleDay } from "@/lib/schedule";
 import { formatDay, formatRange, formatShortDay } from "@/lib/time";
 
 /** Neutralise spreadsheet formula prefixes (Excel/CSV injection). */
@@ -91,7 +91,8 @@ function addScheduleDaySheet(
   ws.mergeCells(2, 1, 2, totalCols);
   const subCell = ws.getCell(2, 1);
   const metaParts = [
-    day.kind === "official" ? "Official session" : "Optional slot",
+    day.title || "",
+    sessionKindLabel(day.kind),
     formatRange(day.sessionStart, day.sessionEnd),
     day.room || "",
   ].filter(Boolean);

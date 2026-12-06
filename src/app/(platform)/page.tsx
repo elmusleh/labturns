@@ -112,13 +112,15 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
       </section>
 
       <section id="your-labs" aria-labelledby="yours-title" className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="yours-title" className="text-2xl font-extrabold">
-            Your labs
-            {user && yourLabs.length > PAGE_SIZE && (
-              <span className="muted ml-2 text-base font-normal tabular-nums">({yourLabs.length})</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 id="yours-title" className="text-2xl font-extrabold">Your labs</h2>
+            {user && (
+              <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
+                {yourLabs.length}
+              </span>
             )}
-          </h2>
+          </div>
           {!user && <Link href="/login" className="link text-sm">Sign in to sync across devices</Link>}
         </div>
 

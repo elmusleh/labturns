@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { buildSlot, fragmentedSeatsInfo, groupDays, pickDefaultGroup, splitGroupName, timeKey, unitLetter, withoutBooking, type ScheduleRow } from "@/lib/schedule";
+import {
+  buildSlot,
+  fragmentedSeatsInfo,
+  groupDays,
+  normaliseSessionTypes,
+  pickDefaultGroup,
+  sessionKindBadgeClass,
+  sessionKindLabel,
+  sessionKindShortLabel,
+  splitGroupName,
+  timeKey,
+  unitLetter,
+  withoutBooking,
+  type ScheduleRow,
+} from "@/lib/schedule";
 
 const row = (over: Partial<ScheduleRow>): ScheduleRow => ({
   turn_id: "t", session_id: "s1", session_kind: "official", session_room: "Lab room", session_note: null,
@@ -145,5 +159,35 @@ describe("pickDefaultGroup & fragmentedSeatsInfo", () => {
     // 4 people still fit in H → not fragmented.
     expect(pickDefaultGroup(slot.groups, cart, 4)?.letter).toBe("H");
     expect(fragmentedSeatsInfo(slot.groups, cart, 4)).toBeNull();
+  });
+});
+
+describe("custom session types", () => {
+  it("maps legacy official/optional cleanly and preserves custom labels", () => {
+    expect(sessionKindLabel("official")).toBe("Official session");
+    expect(sessionKindLabel("optional")).toBe("Optional slot");
+    expect(sessionKindLabel("Workshop")).toBe("Workshop");
+    expect(sessionKindLabel("   ")).toBe("");
+
+    expect(sessionKindShortLabel("official")).toBe("Official");
+    expect(sessionKindShortLabel("Official session")).toBe("Official");
+    expect(sessionKindShortLabel("optional")).toBe("Optional");
+    expect(sessionKindShortLabel("Exam prep")).toBe("Exam prep");
+  });
+
+  it("deduplicates saved and legacy types without duplicating official/Official session", () => {
+    expect(normaliseSessionTypes(["Official session", "official", "Optional slot", "Workshop", "workshop", ""])).toEqual([
+      "Official session",
+      "Optional slot",
+      "Workshop",
+    ]);
+  });
+
+  it("assigns stable badge tones for legacy and custom types", () => {
+    expect(sessionKindBadgeClass("official")).toContain("bg-accent-soft");
+    expect(sessionKindBadgeClass("optional")).toContain("bg-warn-bg");
+    const saved = ["Official session", "Optional slot", "Workshop", "Exam prep"];
+    expect(sessionKindBadgeClass("Workshop", saved)).toContain("bg-good-bg");
+    expect(sessionKindBadgeClass("Exam prep", saved)).toContain("bg-surface-muted");
   });
 });

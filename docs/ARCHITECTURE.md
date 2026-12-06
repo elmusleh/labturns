@@ -36,7 +36,7 @@ LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scope
 
 Migrations live in `supabase/migrations/`. Key tables:
 
-- **`projects`** — one row per lab (`project_slug`, `status` in `draft|open|closed`, `allowed_domains`, `max_upcoming_bookings`, `booking_window_days`, `schedule_open_sessions_limit`, `delete_after`, `delete_project_after`, `coordinator_email`, `waitlist_enabled`, etc.).
+- **`projects`** — one row per lab (`project_slug`, `status` in `draft|open|closed`, `allowed_domains`, `max_upcoming_bookings`, `booking_window_days`, `schedule_open_sessions_limit`, `session_types`, `delete_after`, `delete_project_after`, `coordinator_email`, `waitlist_enabled`, etc.).
 - **`lab_groups` & `kits`** — hardware categories and individual physical units (`available` flag).
 - **`session_series` & `sessions` & `turns`** — optional recurring schedule rules (`daily|weekly|monthly|yearly`, weekdays, `never|until|count` ends, rolling watermarks), materialized session blocks (optional `title`, `room`, `note`), and generated time slots per kit (`letter` A, B, C…). Active series automatically keep up to `schedule_open_sessions_limit` (default `10`, adjustable in Admin → Settings) upcoming non-full sessions materialized via `src/lib/series.ts` (triggered on creation, when a session fills up, when the admin raises the limit, and daily via cron).
 - **`bookings`** — active/cancelled seat reservations (`seats`, `user_id`, `status`, `reminded_at`).
