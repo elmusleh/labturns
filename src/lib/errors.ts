@@ -51,6 +51,10 @@ const MESSAGES: Record<string, string> = {
   session_has_bookings: "This session has active bookings. Cancel the session instead.",
   session_times: "The end time must be after the start time.",
   recurrence_end_before_start: "The repeat end date must be on or after the first session date.",
+  session_after_delete_date: "This session date is after the lab's personal data deletion date. Extend 'Delete personal data after' (or switch to Rolling retention) in Settings first.",
+  recurrence_after_delete_date: "The repeat end date is after the lab's personal data deletion date. Pick an earlier end date, or extend 'Delete personal data after' in Settings first.",
+  delete_after_before_sessions: "Cannot set 'Delete personal data after' earlier than an existing upcoming session. Cancel or remove those sessions first, pick a later date, or switch to Rolling retention.",
+  delete_project_before_data: "'Delete lab after' must be on or after 'Delete personal data after'.",
   last_admin: "Could not remove: at least one admin must remain.",
   unknown: "Something went wrong. Try again, or walk in — the lab is open to everyone.",
 };

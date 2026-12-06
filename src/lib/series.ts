@@ -8,6 +8,7 @@ import {
   type RecurrenceFreq,
   type RecurrenceRule,
 } from "@/lib/recurrence";
+import { effectiveSeriesMaxDate, type RetentionMode } from "@/lib/retention";
 import { groupDays } from "@/lib/schedule";
 import { addDays, berlinDay, berlinMidnight } from "@/lib/time";
 
@@ -96,7 +97,7 @@ export async function materializeSeries(seriesId: string): Promise<number> {
 
   const { data: project } = await admin
     .from("projects")
-    .select("id, status, schedule_open_sessions_limit")
+    .select("id, status, schedule_open_sessions_limit, retention_mode, delete_after")
     .eq("id", series.project_id)
     .maybeSingle();
 
@@ -105,6 +106,9 @@ export async function materializeSeries(seriesId: string): Promise<number> {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const today = berlinDay(new Date(nowMs));
+  const retentionMode: RetentionMode = project.retention_mode === "rolling" ? "rolling" : "semester";
+  const maxDate = effectiveSeriesMaxDate(today, SERIES_LOOKAHEAD_DAYS, retentionMode, project.delete_after);
+  if (maxDate < today) return 0;
   const targetOpen = Math.max(1, Math.min(50, project.schedule_open_sessions_limit ?? DEFAULT_OPEN_SESSIONS_LIMIT));
   const maxFutureCeiling = Math.max(targetOpen + 15, 25);
 
@@ -144,7 +148,7 @@ export async function materializeSeries(seriesId: string): Promise<number> {
   const dates = generateOccurrences(seriesToRule(series), {
     afterDate: series.last_generated_date,
     minDate: series.last_generated_date ? today : null,
-    maxDate: addDays(today, SERIES_LOOKAHEAD_DAYS),
+    maxDate,
     maxCount: allowed,
     alreadyGenerated: series.generated_count,
   });

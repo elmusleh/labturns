@@ -16,9 +16,10 @@ import { requireProject } from "@/lib/project";
 import type { Project } from "@/lib/public";
 import { notifyBookingMovedByStaff, notifySessionRoomChanged, notifyStaffCancellation, notifyWaitlistForBooking } from "@/lib/notify";
 import { normaliseSessionTypes, sessionKindLabel, splitGroupName } from "@/lib/schedule";
+import { validateRetentionDates, validateSessionAgainstRetention } from "@/lib/retention";
 import { berlinInstant, materializeSeries, topUpProjectSeries, topUpSeriesForSession } from "@/lib/series";
 import { isoWeekday } from "@/lib/recurrence";
-import { formatDay, formatRange } from "@/lib/time";
+import { berlinDay, formatDay, formatRange } from "@/lib/time";
 
 const uuid = z.uuid();
 const go = (path: string, key: "ok" | "error", code: string): never => redirect(`${path}${path.includes("?") ? "&" : "?"}${key}=${code}`);
@@ -65,6 +66,8 @@ export async function saveSettings(f: FormData) {
       allowed_domains: z.string().max(1000).default(""),
       seats_per_turn: z.coerce.number().int().min(1).max(20),
       turn_minutes: z.coerce.number().int().min(15).max(240),
+      retention_mode: z.enum(["semester", "rolling"]).default("semester"),
+      rolling_retention_days: z.coerce.number().int().min(1).max(365).default(30),
       last_regular_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")),
       delete_after: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       delete_project_after: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
@@ -106,6 +109,32 @@ export async function saveSettings(f: FormData) {
   previous.delete(d.project_slug);
   const domains = d.allowed_domains.split(/[\s,]+/).map((x) => x.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
   const supabase = await createClient();
+
+  // Guard against setting delete_after earlier than existing upcoming sessions (semester mode)
+  // or setting delete_project_after before delete_after.
+  let latestUpcomingSessionDay: string | null = null;
+  if (d.retention_mode === "semester") {
+    const { data: latestRow } = await supabase
+      .from("sessions")
+      .select("starts_at")
+      .eq("project_id", project.id)
+      .eq("cancelled", false)
+      .gt("ends_at", new Date().toISOString())
+      .order("starts_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (latestRow?.starts_at) {
+      latestUpcomingSessionDay = berlinDay(new Date(latestRow.starts_at));
+    }
+  }
+  const retentionErr = validateRetentionDates({
+    retentionMode: d.retention_mode,
+    deleteAfter: d.delete_after,
+    deleteProjectAfter: d.delete_project_after || null,
+    latestUpcomingSessionDay,
+  });
+  if (retentionErr) go(`${base}/admin/settings`, "error", retentionErr);
+
   const { error } = await supabase
     .from("projects")
     .update({
@@ -120,6 +149,8 @@ export async function saveSettings(f: FormData) {
       allowed_domains: domains,
       seats_per_turn: d.seats_per_turn,
       turn_minutes: d.turn_minutes,
+      retention_mode: d.retention_mode,
+      rolling_retention_days: d.rolling_retention_days,
       last_regular_day: d.last_regular_day || null,
       delete_after: d.delete_after,
       delete_project_after: d.delete_project_after || null,
@@ -378,6 +409,16 @@ export async function addSession(f: FormData) {
   const starts = berlinInstant(d.day, d.start);
   const ends = berlinInstant(d.day, d.end);
   if (ends <= starts) go(`${base}/admin/sessions`, "error", "session_times");
+
+  const sessionRetentionErr = validateSessionAgainstRetention({
+    retentionMode: project.retention_mode,
+    deleteAfter: project.delete_after,
+    day: d.day,
+    repeatEnabled: d.repeat_enabled === "yes",
+    endsType: d.ends_type,
+    endsOn: d.ends_on || null,
+  });
+  if (sessionRetentionErr) go(`${base}/admin/sessions`, "error", sessionRetentionErr);
 
   const kind = sessionKindLabel(d.kind).slice(0, 40);
   const minutes = d.turn_minutes ? Number(d.turn_minutes) : null;

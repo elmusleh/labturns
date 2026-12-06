@@ -160,7 +160,11 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
       <section className="card flex flex-col gap-3 border-bad/40" aria-labelledby="del-account">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="del-account" className="text-lg font-semibold">Delete my account &amp; data</h2>
-          {(() => {
+          {project.retention_mode === "rolling" ? (
+            <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent tabular-nums">
+              Rolling cleanup · {project.rolling_retention_days}d
+            </span>
+          ) : (() => {
             const cd = deletionCountdown(project.delete_after, nowMs);
             return cd ? (
               <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent tabular-nums">
@@ -169,14 +173,22 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
             ) : null;
           })()}
         </div>
-        <p className="muted text-sm">
-          All personal data for this lab is scheduled to be deleted automatically after{" "}
-          <b className="text-fg">{formatRetentionDate(project.delete_after)}</b> (set by the lab administrator)
-          {project.delete_project_after ? (
-            <>, and the lab itself is scheduled for removal after <b className="text-fg">{formatRetentionDate(project.delete_project_after)}</b></>
-          ) : null}
-          .
-        </p>
+        {project.retention_mode === "rolling" ? (
+          <p className="muted text-sm">
+            This is an ongoing lab. Past bookings, waitlist entries, and walk-in records are deleted automatically{" "}
+            <b className="text-fg">{project.rolling_retention_days} {project.rolling_retention_days === 1 ? "day" : "days"}</b>{" "}
+            after each session ends (configured by the lab administrator).
+          </p>
+        ) : (
+          <p className="muted text-sm">
+            All personal data for this lab is scheduled to be deleted automatically after{" "}
+            <b className="text-fg">{formatRetentionDate(project.delete_after)}</b> (set by the lab administrator)
+            {project.delete_project_after ? (
+              <>, and the lab itself is scheduled for removal after <b className="text-fg">{formatRetentionDate(project.delete_project_after)}</b></>
+            ) : null}
+            .
+          </p>
+        )}
         {blockedFromDelete ? (
           <p className="muted text-sm">
             {blockers.soleAdminLabs.length > 0 ? (

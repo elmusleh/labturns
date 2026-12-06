@@ -16,6 +16,7 @@ import {
   type RecurrenceRule,
 } from "@/lib/recurrence";
 import { sessionKindLabel } from "@/lib/schedule";
+import type { RetentionMode } from "@/lib/retention";
 import { addDays, berlinMidnight, formatShortDay } from "@/lib/time";
 
 type RepeatMode = "none" | RecurrenceFreq;
@@ -63,6 +64,8 @@ type Props = {
   sessionTypes: string[];
   knownRooms: string[];
   settingsHref: string;
+  retentionMode?: RetentionMode;
+  deleteAfter?: string | null;
   /** Optional prefilled values (used for "Duplicate" on an existing session card). */
   initial?: SessionDraft;
   triggerLabel?: string;
@@ -86,6 +89,8 @@ export function AddSessionModal({
   sessionTypes,
   knownRooms,
   settingsHref,
+  retentionMode = "semester",
+  deleteAfter = null,
   initial,
   triggerLabel = "Add session",
   triggerClassName = "btn btn-sm",
@@ -355,6 +360,7 @@ export function AddSessionModal({
                     name="day"
                     type="date"
                     required
+                    max={retentionMode === "semester" && deleteAfter ? deleteAfter : undefined}
                     value={day}
                     onChange={(e) => handleDayChange(e.target.value)}
                     className="field text-sm"
@@ -498,7 +504,14 @@ export function AddSessionModal({
                         checked={endsType === "never"}
                         onChange={() => setEndsType("never")}
                       />
-                      <span>Never <span className="muted text-xs">(rolling schedule)</span></span>
+                      <span>
+                        Never{" "}
+                        <span className="muted text-xs">
+                          {retentionMode === "semester" && deleteAfter
+                            ? `(rolling schedule · stops after ${deleteAfter})`
+                            : "(rolling schedule)"}
+                        </span>
+                      </span>
                     </label>
 
                     <div className="flex flex-wrap items-center gap-2.5">
@@ -516,6 +529,7 @@ export function AddSessionModal({
                         aria-label="Repeat end date"
                         disabled={endsType !== "until"}
                         min={day}
+                        max={retentionMode === "semester" && deleteAfter ? deleteAfter : undefined}
                         value={endsOn}
                         onChange={(e) => setEndsOn(e.target.value)}
                         className="field !min-h-10 !w-auto !py-1.5 text-sm"

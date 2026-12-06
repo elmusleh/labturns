@@ -18,6 +18,7 @@ import {
   shouldShowPageSize,
 } from "@/lib/admin-prefs";
 import { describeRecurrence } from "@/lib/recurrence";
+import { isSeriesCappedByRetention } from "@/lib/retention";
 import { normaliseSessionTypes, sessionKindBadgeClass, sessionKindLabel } from "@/lib/schedule";
 import { DEFAULT_OPEN_SESSIONS_LIMIT, isSeriesExhausted, seriesToRule, type SeriesRow } from "@/lib/series";
 import { createClient } from "@/lib/supabase/server";
@@ -137,6 +138,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
             sessionTypes={savedTypes}
             knownRooms={knownRooms}
             settingsHref={`${base}/admin/settings#schedule_open_sessions_limit`}
+            retentionMode={project.retention_mode}
+            deleteAfter={project.delete_after}
           />
         </div>
       </div>
@@ -280,6 +283,12 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         {sr.turn_minutes ? ` · ${sr.turn_minutes}′ turns` : ""}
                         {sr.gap_minutes ? ` · ${sr.gap_minutes}′ break` : ""}
                       </p>
+                      {isSeriesCappedByRetention(sr, project.retention_mode, project.delete_after) && (
+                        <p className="muted text-xs">
+                          Stops at data deletion date (<b className="text-fg">{project.delete_after}</b>) ·{" "}
+                          <Link className="link" href={`${base}/admin/settings#s-schedule`}>Extend or switch to Rolling in Settings</Link>
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -453,6 +462,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         sessionTypes={savedTypes}
                         knownRooms={knownRooms}
                         settingsHref={`${base}/admin/settings#schedule_open_sessions_limit`}
+                        retentionMode={project.retention_mode}
+                        deleteAfter={project.delete_after}
                         triggerLabel="Duplicate"
                         triggerClassName="btn-secondary btn-sm"
                         triggerIcon="copy"

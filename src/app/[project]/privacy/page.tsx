@@ -4,13 +4,13 @@ import { BackLink } from "@/components/BackLink";
 import { PLATFORM_NAME } from "@/lib/brand";
 import { env } from "@/lib/env";
 import { getOperator, LEGAL_LAST_UPDATED } from "@/lib/legal";
-import { projectPath } from "@/lib/project";
+import { projectPath, requireProject } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Privacy" };
 
 /** Generic platform-wide Privacy notice under GDPR Art. 13 (independent student volunteer model). */
 export default async function PrivacyPage() {
-  const base = await projectPath();
+  const [base, project] = await Promise.all([projectPath(), requireProject()]);
   const operator = getOperator();
   const address = [operator.street, operator.postalCity, operator.country].filter(Boolean).join(", ");
 
@@ -84,12 +84,26 @@ export default async function PrivacyPage() {
 
       <h2 className="text-xl font-semibold">How long</h2>
       <p>
-        Each lab has its own automatic data-deletion date configured by its lab administrator (you can see the exact date
-        and countdown for your lab on <Link className="link" href={`${base}/me`}>My bookings</Link>). Once that date passes,
-        all personal data for that lab (bookings, waitlist entries, walk-in marks, and lab membership) is deleted
-        automatically overnight and the lab is archived (or removed completely if a lab-deletion date is also set). Accounts
-        with no remaining data across any lab are deleted automatically as well. You can also delete your account immediately
-        at any time from <Link className="link" href={`${base}/me`}>My bookings</Link>.
+        Each lab configures automatic personal-data cleanup in one of two modes (you can see the exact schedule for this
+        lab on <Link className="link" href={`${base}/me`}>My bookings</Link>):
+      </p>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>
+          <b>Semester mode{project.retention_mode === "semester" ? " (active for this lab)" : ""}:</b> once the lab&apos;s
+          configured data-deletion date passes, all personal data for that lab (bookings, waitlist entries, walk-in marks,
+          and lab membership) is deleted automatically overnight and the lab is archived (or removed completely if a
+          lab-deletion date is also set).
+        </li>
+        <li>
+          <b>Rolling mode{project.retention_mode === "rolling" ? ` (active for this lab — ${project.rolling_retention_days} days)` : ""}:</b>{" "}
+          for ongoing labs, past bookings, expired waitlist entries, walk-in marks, and inactive lab memberships are deleted
+          automatically overnight a configured number of days after each session ends, while the lab itself stays active.
+        </li>
+      </ul>
+      <p>
+        In both modes, accounts with no remaining data across any lab are deleted automatically after 30 days of inactivity.
+        You can also delete your account immediately at any time from{" "}
+        <Link className="link" href={`${base}/me`}>My bookings</Link>.
       </p>
 
       <h2 className="text-xl font-semibold">Your rights</h2>

@@ -18,6 +18,7 @@ export function parseGuideFaqs(raw: unknown): GuideFaq[] {
 }
 
 export type ProjectStatus = "draft" | "open" | "closed" | "archived";
+export type RetentionMode = "semester" | "rolling";
 
 /** One project (course run or lab): its identity, public texts and booking rules. No personal data. */
 export type PublicSettings = {
@@ -36,6 +37,8 @@ export type PublicSettings = {
   supervisory_authority: string;
   coordinator_email: string | null;
   contact_note: string | null;
+  retention_mode: RetentionMode;
+  rolling_retention_days: number;
   delete_after: string;
   delete_project_after: string | null;
   allowed_domains: string[];
@@ -62,10 +65,15 @@ export type PublicSettings = {
 export type Project = PublicSettings;
 
 const PROJECT_COLUMNS =
-  "id, status, is_default, description, course_name, term_label, course_code, project_slug, previous_project_slugs, institution_name, lecturer_name, dpo_contact, supervisory_authority, coordinator_email, contact_note, delete_after, delete_project_after, allowed_domains, seats_per_turn, turn_minutes, submission_date, submission_label, max_upcoming_bookings, booking_window_days, schedule_open_sessions_limit, session_types, schedule_intro, schedule_end_enabled, schedule_end_eyebrow, schedule_end_title, schedule_end_note, guide_intro, guide_key_points, guide_prep_note, guide_extra_note, guide_faqs, waitlist_enabled";
+  "id, status, is_default, description, course_name, term_label, course_code, project_slug, previous_project_slugs, institution_name, lecturer_name, dpo_contact, supervisory_authority, coordinator_email, contact_note, retention_mode, rolling_retention_days, delete_after, delete_project_after, allowed_domains, seats_per_turn, turn_minutes, submission_date, submission_label, max_upcoming_bookings, booking_window_days, schedule_open_sessions_limit, session_types, schedule_intro, schedule_end_enabled, schedule_end_eyebrow, schedule_end_title, schedule_end_note, guide_intro, guide_key_points, guide_prep_note, guide_extra_note, guide_faqs, waitlist_enabled";
 
-type ProjectRow = Omit<PublicSettings, "guide_faqs" | "status"> & { guide_faqs: unknown; status: string };
-const toProject = (row: ProjectRow): Project => ({ ...row, status: row.status as ProjectStatus, guide_faqs: parseGuideFaqs(row.guide_faqs) });
+type ProjectRow = Omit<PublicSettings, "guide_faqs" | "status" | "retention_mode"> & { guide_faqs: unknown; status: string; retention_mode: string };
+const toProject = (row: ProjectRow): Project => ({
+  ...row,
+  status: row.status as ProjectStatus,
+  retention_mode: row.retention_mode === "rolling" ? "rolling" : "semester",
+  guide_faqs: parseGuideFaqs(row.guide_faqs),
+});
 
 /** A project by its current URL code (any status; callers decide who may see drafts). One read per request. */
 export const getProjectBySlug = cache(async (slug: string): Promise<Project | null> => {

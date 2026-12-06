@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { Flash } from "@/components/Flash";
 import { GuideFaqsEditor } from "@/components/GuideFaqsEditor";
+import { RetentionSettingsEditor } from "@/components/RetentionSettingsEditor";
 import { ScheduleEndEditor } from "@/components/ScheduleEndEditor";
 import { env } from "@/lib/env";
 import { suggestProjectSlug } from "@/lib/paths";
 import { parseGuideFaqs } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
+import { berlinDay } from "@/lib/time";
 import { requireAdmin } from "@/lib/auth";
 import { requireProject } from "@/lib/project";
 import { saveSettings } from "../actions";
@@ -17,8 +19,26 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
   const supabase = await createClient();
   const project = await requireProject();
   await requireAdmin();
-  const { data: s } = await supabase.from("projects").select("*").eq("id", project.id).single();
+  const nowIso = new Date().toISOString();
+  const [{ data: s }, { data: latestSession }, { count: activeSeriesCount }] = await Promise.all([
+    supabase.from("projects").select("*").eq("id", project.id).single(),
+    supabase
+      .from("sessions")
+      .select("starts_at")
+      .eq("project_id", project.id)
+      .eq("cancelled", false)
+      .gt("ends_at", nowIso)
+      .order("starts_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("session_series")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", project.id)
+      .eq("active", true),
+  ]);
   if (!s) return <p>Settings row missing. Run the seed.</p>;
+  const latestUpcomingSessionDay = latestSession?.starts_at ? berlinDay(new Date(latestSession.starts_at)) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -88,17 +108,19 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             hint="e.g. “Deggendorf Institute of Technology (THD)”." />
         </section>
 
-        <section className="card flex flex-col gap-4" aria-labelledby="s-schedule">
-          <h2 id="s-schedule" className="text-xl font-semibold">Schedule text &amp; key dates</h2>
+        <section id="s-schedule" className="card flex flex-col gap-4" aria-labelledby="s-schedule-heading">
+          <h2 id="s-schedule-heading" className="text-xl font-semibold">Schedule text &amp; data retention</h2>
           <Field id="schedule_intro" label="Intro line under “Lab schedule”" defaultValue={s.schedule_intro} />
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field id="last_regular_day" label="Last regular lab day" type="date" defaultValue={s.last_regular_day ?? ""} required={false}
-              hint="Used for the capacity check." />
-            <Field id="delete_after" label="Delete personal data after" type="date" defaultValue={s.delete_after}
-              hint="Purges all student data and automatically archives this lab overnight." />
-            <Field id="delete_project_after" label="Delete lab after (optional)" type="date" defaultValue={s.delete_project_after ?? ""} required={false}
-              hint="Leave empty to keep archived. This lab is removed automatically after this date." />
-          </div>
+          <RetentionSettingsEditor
+            initialMode={s.retention_mode === "rolling" ? "rolling" : "semester"}
+            initialRollingDays={s.rolling_retention_days ?? 30}
+            initialLastRegularDay={s.last_regular_day ?? ""}
+            initialDeleteAfter={s.delete_after}
+            initialDeleteProjectAfter={s.delete_project_after ?? ""}
+            submissionDate={s.submission_date ?? null}
+            latestUpcomingSessionDay={latestUpcomingSessionDay}
+            activeSeriesCount={activeSeriesCount ?? 0}
+          />
         </section>
 
         <section className="card flex flex-col gap-4" aria-labelledby="s-end">

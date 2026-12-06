@@ -4,11 +4,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
 import { sendMany } from "@/lib/email/send";
 import { getTodayEmailQuota, sendWebhookAlert } from "@/lib/email/quota-server";
-import { capacityWarning, setupAlert, withProject } from "@/lib/email/templates";
+import { capacityWarning, prePurgeWarning, setupAlert, withProject } from "@/lib/email/templates";
 import { refreshDemoLab } from "@/lib/demo";
 import { checkHumanCheck } from "@/lib/health";
 import { summariseCapacity, type CapacityRow } from "@/lib/capacity";
+import { formatRetentionDate } from "@/lib/legal";
 import { sendReminders } from "@/lib/notify";
+import { shouldSendPrePurgeWarning } from "@/lib/retention";
 import { topUpProjectSeries } from "@/lib/series";
 import { addDays, berlinDay, berlinMidnight } from "@/lib/time";
 import { projectLabel, projectShortName } from "@/lib/brand";
@@ -37,11 +39,21 @@ export async function GET(request: NextRequest) {
   const reminders = await sendReminders(berlinMidnight(tomorrow), berlinMidnight(addDays(tomorrow, 1)));
 
   const admin = createAdminClient();
-  const [{ data: projects }, { data: platformAdmins }, { data: staff }] = await Promise.all([
-    admin.from("projects").select("id, project_slug, course_code, course_name, term_label, coordinator_email, capacity_alert_sent_at, last_regular_day").eq("status", "open"),
+  const today = berlinDay(new Date());
+  const [{ data: allNonArchived }, { data: platformAdmins }, { data: staff }, { data: activeSeries }] = await Promise.all([
+    admin
+      .from("projects")
+      .select("id, status, project_slug, course_code, course_name, term_label, coordinator_email, capacity_alert_sent_at, last_regular_day, retention_mode, delete_after, purge_warning_sent_for")
+      .in("status", ["open", "closed"]),
     admin.from("platform_admins").select("email"),
     admin.from("project_staff").select("project_id, email"),
+    admin.from("session_series").select("project_id").eq("active", true),
   ]);
+  const projects = (allNonArchived ?? []).filter((p) => p.status === "open");
+  const activeSeriesCountByProject = new Map<string, number>();
+  for (const s of activeSeries ?? []) {
+    activeSeriesCountByProject.set(s.project_id, (activeSeriesCountByProject.get(s.project_id) ?? 0) + 1);
+  }
 
   // Rolling recurring sessions: materialize upcoming occurrences as older sessions pass.
   let seriesSessionsAdded = 0;
@@ -69,6 +81,37 @@ export async function GET(request: NextRequest) {
     await admin.from("projects").update({ capacity_alert_sent_at: new Date().toISOString() }).eq("id", p.id);
   }
 
+  // Pre-purge warning: notify staff 14 days before a semester-mode lab's delete_after fires.
+  let purgeWarningEmails = 0;
+  for (const p of allNonArchived ?? []) {
+    const check = shouldSendPrePurgeWarning({
+      retentionMode: p.retention_mode === "rolling" ? "rolling" : "semester",
+      status: p.status,
+      deleteAfter: p.delete_after,
+      purgeWarningSentFor: p.purge_warning_sent_for,
+      today,
+    });
+    if (!check.due) continue;
+    const to = [...new Set([p.coordinator_email, ...(staff ?? []).filter((x) => x.project_id === p.id).map((x) => x.email)].filter((e): e is string => Boolean(e)))];
+    if (!to.length) continue;
+    const settingsUrl = `${env.siteUrl()}${projectHref(p.project_slug, "/admin/settings#s-schedule")}`;
+    const seriesCount = activeSeriesCountByProject.get(p.id) ?? 0;
+    const sent = await sendMany(
+      to.map((addr) =>
+        withProject(
+          prePurgeWarning(addr, formatRetentionDate(p.delete_after), check.daysLeft, seriesCount, settingsUrl),
+          projectShortName(p),
+          projectLabel(p),
+          p.coordinator_email,
+        ),
+      ),
+    );
+    if (sent > 0) {
+      purgeWarningEmails += sent;
+      await admin.from("projects").update({ purge_warning_sent_for: p.delete_after }).eq("id", p.id);
+    }
+  }
+
   // Sign-in health: a wrong Turnstile secret silently blocks every sign-in.
   const humanCheck = await checkHumanCheck();
   let setupEmails = 0;
@@ -90,6 +133,7 @@ export async function GET(request: NextRequest) {
     seriesSessionsAdded,
     demo,
     capacityEmails,
+    purgeWarningEmails,
     shortGroups,
     humanCheck: humanCheck.status,
     setupEmails,

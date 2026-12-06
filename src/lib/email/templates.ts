@@ -144,3 +144,25 @@ export function quotaAlert(to: string, headline: string, lines: string[], accoun
   ], { label: "View platform status", url: accountUrl });
   return { to, subject: headline, html, text };
 }
+
+export function prePurgeWarning(
+  to: string,
+  deleteAfterLabel: string,
+  daysLeft: number,
+  activeSeriesCount: number,
+  settingsUrl: string,
+): Email {
+  const when = daysLeft === 0 ? "after today (overnight)" : daysLeft === 1 ? "in 1 day" : `in ${daysLeft} days`;
+  const lines = [
+    `Personal data for this lab is scheduled to be purged automatically ${when} (after ${deleteAfterLabel}), and the lab will be archived.`,
+    ...(activeSeriesCount > 0
+      ? [`You currently have ${activeSeriesCount} active recurring ${activeSeriesCount === 1 ? "schedule" : "schedules"} capped at this date.`]
+      : []),
+    "If the lab is still running, open Settings to extend 'Delete personal data after' or switch to Rolling retention mode.",
+  ];
+  const { html, text } = wrap("Upcoming automatic data cleanup", lines, {
+    label: "Review retention settings",
+    url: settingsUrl,
+  });
+  return { to, subject: `Action needed: data cleanup ${when} (${deleteAfterLabel})`, html, text };
+}

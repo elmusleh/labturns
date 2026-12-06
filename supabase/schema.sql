@@ -1153,15 +1153,19 @@ CREATE OR REPLACE FUNCTION "public"."purge_personal_data"("p_force" boolean DEFA
     AS $$
 declare
   v_project record;
+  v_cutoff timestamptz;
   v_projects int := 0;
+  v_rolling_bookings int := 0;
   v_deleted_projects int := 0;
   v_abandoned_drafts int := 0;
   v_users int;
+  v_rows int;
 begin
-  -- Step 1: purge personal data and archive projects past delete_after.
+  -- Step 1a: semester-mode projects past delete_after -> purge all personal data and archive.
   for v_project in
     select p.id from public.projects p
     where p.purged_at is null
+      and p.retention_mode = 'semester'
       and (p_project_id is null or p.id = p_project_id)
       and (p_force or current_date > p.delete_after)
   loop
@@ -1171,6 +1175,53 @@ begin
     delete from public.project_members m where m.project_id = v_project.id;
     update public.projects set purged_at = now(), status = 'archived' where id = v_project.id;
     v_projects := v_projects + 1;
+  end loop;
+
+  -- Step 1b: rolling-mode active projects -> purge only old past records, keep lab & upcoming bookings alive.
+  for v_project in
+    select p.id, p.rolling_retention_days from public.projects p
+    where p.retention_mode = 'rolling'
+      and p.status <> 'archived'
+      and (p_project_id is null or p.id = p_project_id)
+  loop
+    v_cutoff := now() - make_interval(days => v_project.rolling_retention_days);
+
+    delete from public.bookings b
+    where b.project_id = v_project.id
+      and exists (
+        select 1 from public.turns t
+        where t.id = b.turn_id
+          and t.ends_at < v_cutoff
+      );
+    get diagnostics v_rows = row_count;
+    v_rolling_bookings := v_rolling_bookings + v_rows;
+
+    delete from public.waitlist w
+    where w.project_id = v_project.id
+      and (
+        (w.session_id is not null and exists (
+          select 1 from public.sessions s
+          where s.id = w.session_id
+            and s.ends_at < v_cutoff
+        ))
+        or (w.session_id is null and w.created_at < v_cutoff)
+      );
+
+    delete from public.walkin_done w
+    where w.project_id = v_project.id
+      and w.created_at < v_cutoff;
+
+    delete from public.project_members m
+    where m.project_id = v_project.id
+      and m.added_at < v_cutoff
+      and not exists (select 1 from public.bookings b where b.project_id = v_project.id and b.user_id = m.user_id)
+      and not exists (select 1 from public.waitlist w where w.project_id = v_project.id and w.user_id = m.user_id)
+      and not exists (select 1 from public.walkin_done w where w.project_id = v_project.id and w.user_id = m.user_id)
+      and not exists (
+        select 1 from auth.users u
+        join public.project_staff ps on ps.project_id = v_project.id and lower(ps.email) = lower(u.email)
+        where u.id = m.user_id
+      );
   end loop;
 
   -- Step 2: delete already-purged projects past delete_project_after.
@@ -1205,12 +1256,12 @@ begin
   -- Step 4: keep email_usage tidy (keep last 90 days of daily counters).
   delete from public.email_usage where day < current_date - 90;
 
-  if v_projects = 0 and v_deleted_projects = 0 and v_abandoned_drafts = 0 and v_users = 0 then
+  if v_projects = 0 and v_rolling_bookings = 0 and v_deleted_projects = 0 and v_abandoned_drafts = 0 and v_users = 0 then
     return 'not_due';
   end if;
   return format(
-    'purged %s project(s); %s project(s) deleted; %s draft(s) reclaimed; %s accounts deleted',
-    v_projects, v_deleted_projects, v_abandoned_drafts, v_users
+    'purged %s project(s); %s rolling booking(s); %s project(s) deleted; %s draft(s) reclaimed; %s accounts deleted',
+    v_projects, v_rolling_bookings, v_deleted_projects, v_abandoned_drafts, v_users
   );
 end;
 $$;
@@ -1603,7 +1654,13 @@ Done early?: Finished ahead of time? Free the remaining time under My bookings â
     "delete_project_after" "date",
     "schedule_open_sessions_limit" smallint DEFAULT 10,
     "session_types" "text"[] DEFAULT ARRAY['Official session'::"text", 'Optional slot'::"text"] NOT NULL,
+    "retention_mode" "text" DEFAULT 'semester'::"text" NOT NULL,
+    "rolling_retention_days" integer DEFAULT 30 NOT NULL,
+    "purge_warning_sent_for" "date",
+    CONSTRAINT "projects_delete_project_after_check" CHECK ((("delete_project_after" IS NULL) OR ("delete_project_after" >= "delete_after"))),
     CONSTRAINT "projects_description_check" CHECK (("char_length"("description") <= 500)),
+    CONSTRAINT "projects_retention_mode_check" CHECK (("retention_mode" = ANY (ARRAY['semester'::"text", 'rolling'::"text"]))),
+    CONSTRAINT "projects_rolling_retention_days_check" CHECK ((("rolling_retention_days" >= 1) AND ("rolling_retention_days" <= 365))),
     CONSTRAINT "projects_schedule_open_sessions_limit_check" CHECK ((("schedule_open_sessions_limit" IS NULL) OR (("schedule_open_sessions_limit" >= 1) AND ("schedule_open_sessions_limit" <= 50)))),
     CONSTRAINT "projects_status_check" CHECK (("status" = ANY (ARRAY['draft'::"text", 'open'::"text", 'closed'::"text", 'archived'::"text"]))),
     CONSTRAINT "settings_booking_window_days_check" CHECK ((("booking_window_days" IS NULL) OR (("booking_window_days" >= 1) AND ("booking_window_days" <= 180)))),
@@ -1633,6 +1690,12 @@ COMMENT ON COLUMN "public"."projects"."delete_project_after" IS 'Optional date a
 COMMENT ON COLUMN "public"."projects"."schedule_open_sessions_limit" IS 'How many upcoming sessions with free spots to keep visible on the schedule (and materialized for rolling recurring series). NULL = show all.';
 
 COMMENT ON COLUMN "public"."projects"."session_types" IS 'Reusable session type labels shown in the Add Session dropdown for this lab (editable by lab admins).';
+
+COMMENT ON COLUMN "public"."projects"."retention_mode" IS 'semester = purge all personal data and archive lab after delete_after; rolling = keep lab active and purge past records rolling_retention_days after each session ends.';
+
+COMMENT ON COLUMN "public"."projects"."rolling_retention_days" IS 'In rolling retention mode, days after a session ends before past bookings/waitlist/walkin records are purged (1-365).';
+
+COMMENT ON COLUMN "public"."projects"."purge_warning_sent_for" IS 'The delete_after date for which the 14-day pre-purge coordinator warning email was already sent.';
 
 CREATE TABLE IF NOT EXISTS "public"."rate_limits" (
     "key" "text" NOT NULL,
