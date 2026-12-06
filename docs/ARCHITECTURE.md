@@ -1,0 +1,83 @@
+# Architecture
+
+This document summarizes how LabTurns is structured so developers and AI agents can make changes that match existing patterns and security invariants.
+
+## 1. Route structure
+
+LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scoped** pages (`/[project]/...`). `src/proxy.ts` inspects the incoming path, sets `x-project-slug` and `x-pathname`, applies CSP nonces, and handles legacy path redirects (`projectRedirectTarget()` in `src/lib/paths.ts`).
+
+### Platform routes (`src/app/(platform)/`)
+| Route | Purpose |
+|---|---|
+| `/` | Lab directory: open a lab by code/link (with clipboard `<PasteButton>`), create a new lab, and browse **Your labs** (paginated at 6/page). |
+| `/new` | Self-service lab creation (up to 3 active labs for non-platform-admins; unlimited for platform admins). |
+| `/account` | Signed-in account overview: **Administering** and **Joined** labs (paginated), Platform admins management (for platform admins), and sole-admin-safe account deletion (`<TypedConfirmDialog>`). |
+| `/login`, `/auth/confirm`, `/auth/signout` | Passwordless 6-digit OTP + magic-link sign-in (with `autoComplete="one-time-code"` and `<PasteButton>`) and sign-out. |
+| `/r/[token]` | Signed one-click manage / free-seat link (used in reminder & notification emails; works without signing in). |
+| `/claim/[token]` | Signed join-group link shared by a team booker so teammates can claim 1 seat independently. |
+| `/impressum` | Platform-level Legal notice (§ 18(2) MStV), populated from `OPERATOR_*` environment variables (`src/lib/legal.ts`). |
+
+### Lab routes (`src/app/[project]/`)
+| Route | Purpose |
+|---|---|
+| `/[project]` | Public schedule grid (days, hardware groups, live free seat counts, waitlist "Notify me" button). |
+| `/[project]/book`, `/book/time`, `/book/turn/[id]` | Booking flow, seat count updates, self-move, and teammate join-group QR/link modal. |
+| `/[project]/me`, `/me/ics`, `/me/booking/[id]/ics` | Student's upcoming bookings, waitlist subscriptions, `.ics` calendar downloads, auto-delete countdown, and self-service account deletion. |
+| `/[project]/schedule`, `/schedule/xlsx` | Printable landscape Plan-B door sheet (seat counts only, no student emails, configurable walk-in rows) and matching `.xlsx` workbook. |
+| `/[project]/guide`, `/contact`, `/privacy`, `/terms` | Lab guide, coordinator contact (WhatsApp/phone/email), GDPR privacy notice, and terms of use. |
+| `/[project]/admin/*` | Lab administration: Overview, **Bookings** (all upcoming/all sessions, search, manual reserve, move/cancel, CSV & `.xlsx` export), **Sessions** (add, edit room/limits, cancel/delete), **Hardware** (groups, units, out-of-service toggle), **Settings** (rules, status `Draft`/`Live`/`Paused`, retention dates, allowed domains), and **Staff** (add/remove admins + Danger zone delete lab). |
+
+### Background jobs (`src/app/api/cron/daily/route.ts`)
+- Triggered daily by Vercel Cron (`0 15 * * *` in `vercel.json`), authenticated with `Authorization: Bearer $CRON_SECRET`.
+- Sends day-before reminders (`reminded_at` idempotency), per-lab capacity warnings (at most once every 3 days), and Turnstile health alerts to platform admins.
+
+---
+
+## 2. Database model & security invariants
+
+Migrations live in `supabase/migrations/`. Key tables:
+
+- **`projects`** — one row per lab (`project_slug`, `status` in `draft|open|closed`, `allowed_domains`, `max_upcoming_bookings`, `booking_window_days`, `delete_after`, `delete_project_after`, `coordinator_email`, `waitlist_enabled`, etc.).
+- **`lab_groups` & `kits`** — hardware categories and individual physical units (`available` flag).
+- **`sessions` & `turns`** — scheduled lab blocks and generated time slots per kit (`letter` A, B, C…).
+- **`bookings`** — active/cancelled seat reservations (`seats`, `user_id`, `status`, `reminded_at`).
+- **`waitlist`** — students waiting for a freed seat on a hardware type (specific session or any upcoming session), with 10-minute anti-spam cooldown (`notified_at`).
+- **`project_staff` & `platform_admins`** — per-lab admins and platform-wide admins. `keep_one_staff()` and `keep_one_admin()` (`SECURITY DEFINER` triggers) ensure at least one admin always remains while allowing self-removal when another admin exists.
+- **`project_members`** — tracks which labs a user has opened/joined for the `/` directory and `/account`.
+
+### Invariants
+- **All booking mutations run through SQL RPCs** (`book_turn`, `move_booking`, `update_booking`, `cancel_booking`, `claim_seat`) with row-level locks + advisory locks to prevent race-condition overbooking.
+- **Data retention** runs in Postgres via `pg_cron` (`purge_personal_data`), clearing personal data after `delete_after` and removing expired labs after `delete_project_after`.
+
+---
+
+## 3. Email pipeline
+
+All app emails go through `src/lib/email/send.ts` (SMTP via Nodemailer or Resend API) using templates in `src/lib/email/templates.ts` and orchestration in `src/lib/notify.ts`.
+
+- **Never throws:** `sendEmail()` logs failures and returns `false` so email outages never break bookings.
+- **Per-lab branding & `Reply-To`:** `withProject()` / `forProject()` prefixes subjects with `[CODE]`, names the lab in the footer, and sets `Reply-To` to `project.coordinator_email` (falling back to global `EMAIL_REPLY_TO`).
+- **Triggers:**
+  1. Sign-in 6-digit OTP + link (Supabase Auth)
+  2. Day-before reminder (`reminder`, daily cron)
+  3. Waitlist free-spot alert (`waitlistOffer`, on cancel, move, seat reduction, or account deletion)
+  4. Staff cancellation (`bookingCancelledByStaff` — kit unavailable, session cancelled/deleted, admin cancelled)
+  5. Staff group move (`bookingMovedByStaff`)
+  6. Session room change (`bookingRoomChanged` — only when `room` actually changes)
+  7. Teammate claimed a seat (`seatClaimed`)
+  8. Admin manual reservation (`bookingConfirmation` when admin enters a student email)
+  9. Staff added welcome email (`staffAdded`)
+  10. Capacity warning (`capacityWarning`, daily cron)
+  11. Turnstile health alert (`setupAlert`, daily cron)
+  12. Student self-booking confirmation (`bookingConfirmation`, opt-in via `SEND_BOOKING_CONFIRMATIONS=true`)
+
+---
+
+## 4. UI & design conventions
+
+- **Layout widths:** `max-w-3xl` for secondary/reading pages (`/account`, `/impressum`, `/privacy`, `/terms`, `/contact`, `/guide`, `/me`, `/new`, `/login`); `max-w-5xl` for workspace/grid pages (`/`, `/[project]`, `/[project]/admin/*`).
+- **Header:** Split `LabSwitcher` on the left (shows top 4 recent labs + *"View all N labs →"*) and `SiteNav` Account dropdown on the right.
+- **Pagination:** Reusable `<Pagination>` (`src/components/Pagination.tsx`) with truncated page numbers (`1 … 4 5 6 … 20`) and Prev/Next arrows.
+- **Destructive actions:** Always confirm with `<TypedConfirmDialog>` (GitHub-style typed confirmation for deleting a lab or deleting an account).
+- **Clipboard convenience:** `<PasteButton>` uses `navigator.clipboard.readText()` with graceful focus fallback on lab code and 6-digit OTP inputs.
+- **Plan-B parity:** `/[project]/schedule` (HTML print sheet) and `/[project]/schedule/xlsx` (`src/lib/excel.ts`) share the same day/group grid layout and walk-in row options.

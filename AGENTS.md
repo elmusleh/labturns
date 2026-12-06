@@ -1,45 +1,56 @@
-# AI Agent Instructions — MRO Lab Booking
+# AI Agent Instructions — LabTurns
 
-Independent project under `~/dev/`. See `~/dev/AGENTS.md` for shared rules.
+LabTurns is an open-source, multi-lab scheduling web app built with Next.js 16 (App Router, Server Actions), React 19, TypeScript, Tailwind CSS, and Supabase Postgres (with Row Level Security on every table).
 
-## Project docs (standard set)
-- `README.md` — project overview and setup.
-- `AGENTS.md` — this file (agent instructions).
-- `GUIDELINES.md` — coding standards and conventions.
-- `PREFERENCES.md` — user/project preferences and owner knowledge profile.
-- `ASSUMPTIONS.md` — AI-to-human ledger of unspoken assumptions and blind spots (read/update on non-trivial choices or spotted risks).
-- `CHANGELOG.md` — change history (Keep a Changelog format).
-- `SUGGESTIONS.md` — post-implementation suggestions ledger (with Priority, Effort, Reversibility, and Trigger to Act).
-- `.ai-sync/` — HANDOFF.md, PLAN.md, PROGRESS.md (agent continuity).
+## Documentation map
 
-## On Start
-1. Read this file and `.ai-sync/HANDOFF.md` (if present).
-2. Read `docs/PROJECT_BRIEF.md` before planning, coding or changing app behaviour — it is the single source of truth for context, decisions (D1–D11), privacy rules (P1–P10) and open questions.
-3. Read `~/docs/agents/supabase.md` before any Supabase work. This app needs its **own** Supabase project (Frankfurt); never reuse the mawqiei.net or other projects.
-4. Read `docs/DEVELOPMENT.md` before running or changing code or SQL; `docs/DEPLOYMENT.md` before touching production; `docs/SEMESTER_SETUP.md` when a semester ends.
-5. Read `docs/TEAM_INVITES_PLAN.md` before building teammate invitations (design, edge cases, privacy; not built yet).
-6. Read `docs/MULTI_PROJECT_PLAN.md` before platform-naming (LabTurns), domain, email-sender, de-branding or multi-project schema work (step-by-step plan, owner reviews each step).
-7. Read `docs/AI_HANDS_ON.md` when taking over the project, debugging production, or needing the complete operational runbook.
-8. Match existing code patterns in this project.
+Read the relevant doc before making changes:
 
-## Rules
-1. This project is NOT synced to the phone (huge file count/storage) — keep it that way; don't add large binaries unless asked.
-2. Run verification (build + typecheck) before stopping.
-3. **Commit every completed change before reporting back** — stage explicit paths, never `git add -A`; a dirty `git status` claim of "done" is not done. Never commit another writer's in-flight edits. See `~/dev/AGENTS.md` § Commit After Every Implementation.
-4. Document decisions; the next agent has zero context.
+- [`README.md`](README.md) — project overview and quickstart.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — routes, Postgres schema & RLS/RPC invariants, email triggers, and UI/design conventions.
+- [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — local setup, testing (unit, DB, Playwright), and SQL migration workflow.
+- [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — production deployment on Supabase + Vercel + SMTP/Resend + Turnstile.
+- [`docs/SEMESTER_SETUP.md`](docs/SEMESTER_SETUP.md) — coordinator checklist for rolling over to a new semester or creating a new lab.
+- [`CHANGELOG.md`](CHANGELOG.md) — Keep a Changelog history (update `[Unreleased]` for notable changes).
+- `.ai-sync/HANDOFF.md` & `SUGGESTIONS.md` — optional gitignored local developer notes (read/update if present; never commit).
 
-## .ai-sync
-If `.ai-sync/` is missing in this project, create it (HANDOFF.md, PROGRESS.md, PLAN.md, sessions/) before starting work, using the scaffold from `~/dev/AGENTS.md`. Keep it updated on stop.
+## Core engineering invariants
 
-## Post-Implementation Suggestions
-After each implementation, give the user up to 9 NEW potential improvements or next-step suggestions for this project, each with a priority percentage (how critical it is) and a plain-English what/why/how so a non-expert can judge them. Record unimplemented/deferred/skipped items in `SUGGESTIONS.md` and **delete** items once implemented (do not mark them done or keep a completed archive; `CHANGELOG.md` and git commits record completed work). Must not repeat already-done/suggested items; see `~/dev/AGENTS.md` § Post-Implementation Suggestions.
+1. **Enforce booking & access rules in Postgres, not just the UI.**
+   - Students never write directly to `bookings`; all mutations go through Postgres RPCs (`book_turn`, `move_booking`, `update_booking`, `cancel_booking`, `claim_seat`) using row locks + per-user advisory locks.
+   - Every table has Row Level Security enabled. `anon` only accesses `public_schedule()` (seat counts, never student emails).
+   - `SECURITY DEFINER` functions and triggers MUST include `set search_path = ''` and qualify table names with `public.` (e.g., `keep_one_staff()`, `keep_one_admin()`).
+   - Use `createAdminClient()` (service-role key) **only** server-side for email lookups, signed token actions (`/r/[token]`, `/claim/[token]`), rate limiting, and `/api/cron/daily`.
+2. **Scope every query by project.**
+   - Project routes live under `src/app/[project]/` and resolve the active lab via the `x-project-slug` header set in `src/proxy.ts` (`requireProject()` / `getPublicSettings()`).
+   - Every admin action must verify `adminContext()` and scope mutations with `.eq("project_id", project.id)`.
+   - Never hardcode course-specific data (labs, kits, sessions, rooms, domains, dates, or personal operator contact details). Operator details come from `OPERATOR_*` env vars via `getOperator()` in `src/lib/legal.ts`.
+3. **Email safety.**
+   - `sendEmail()` (`src/lib/email/send.ts`) must never throw so an SMTP hiccup never breaks a booking.
+   - Wrap lab emails with `withProject()` / `forProject()` so subjects get `[CODE]`, footers name the lab, and `Reply-To` uses the lab's `coordinator_email` (falling back to global `EMAIL_REPLY_TO`).
+   - Keep `SEND_BOOKING_CONFIRMATIONS` opt-in (`false` by default) to protect low-quota SMTP accounts.
+4. **Privacy by design.**
+   - Store only email addresses and booking/waitlist records — never names, matriculation numbers, attendance, or grades.
+   - Never commit personal addresses, phone numbers, secrets, or real production IDs/hostnames.
+5. **UI & design consistency.**
+   - Mobile-first, clean editorial layout with plain-English copy for students.
+   - Secondary pages (Privacy, Terms, Impressum, Contact, Guide, Account, Manage booking) use `max-w-3xl`; workspace/schedule/admin pages use `max-w-5xl`.
+   - Use shared components: `<BackLink>`, `<Pagination>`, `<TypedConfirmDialog>`, `<ShareLabButton>`, `<PasteButton>`, `<SubmitButton>`.
+   - Keep `ShareLabButton` on lab directory cards (`/`), `/account`, and booking manage modals (avoid duplicating it inside the schedule header, settings header, or top-left lab switcher).
+   - Keep the printable schedule (`/[project]/schedule`) and Excel export (`/[project]/schedule/xlsx`) aligned 1-to-1.
 
-<!-- Updated: 2026-11-01 -->
+## Verification before committing
 
+Run all checks after code or SQL changes:
 
-## Agent Documentation Rules
+```bash
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run build
+```
 
-When creating, finding, or updating Markdown docs for this project, follow `~/AGENTS.md` § Agent Documentation Rules: keep this file short, put topic detail in its own file with a `read_when` trigger, keep one owner per fact, search before creating a new file, and fix or delete stale docs.
+If you changed SQL migrations, also run `npm run db:reset && npm run db:types && npm run test:db`. Stage explicit file paths when committing (avoid blind `git add -A`).
 
 <!-- BEGIN:nextjs-agent-rules -->
 

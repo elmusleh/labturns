@@ -29,7 +29,15 @@ cp .env.example .env.local   # fill Supabase keys from `npx supabase status`
 npm run dev
 ```
 
-See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for local testing, database migrations, and environment setup.
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Route map, Postgres schema & RLS/RPC invariants, email pipeline, and UI conventions |
+| [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Local setup, unit/DB/Playwright tests, and SQL migration workflow |
+| [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) | Deploying your own instance on Supabase + Vercel + SMTP/Resend + Turnstile |
+| [`docs/SEMESTER_SETUP.md`](docs/SEMESTER_SETUP.md) | Rolling over to a new semester or setting up a new lab |
+| [`AGENTS.md`](AGENTS.md) | Coding standards and invariants for AI agents and contributors |
 
 ## Project structure
 
