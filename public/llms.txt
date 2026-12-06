@@ -15,7 +15,7 @@ Last updated: 2026-12-06
 
 ## Problem solved
 
-University teaching labs often have 100–200 students sharing 3–5 physical hardware kits per experiment. Without visibility into free kits, students arrive simultaneously, rooms overcrowd, and instructors direct traffic instead of teaching. LabTurns acts as a voluntary, lightweight booking layer on top of walk-in access.
+University teaching labs often have 100–200 students sharing 3–5 physical hardware kits per experiment. Without visibility into free kits, students arrive simultaneously, rooms overcrowd, and instructors direct traffic instead of teaching. LabTurns provides a lightweight booking layer that adapts to each lab's own policy (voluntary priority alongside walk-ins, or required reservations).
 
 ## Key capabilities
 

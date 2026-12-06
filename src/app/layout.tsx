@@ -12,8 +12,8 @@ const body = Source_Sans_3({ variable: "--font-body", subsets: ["latin"] });
 export async function generateMetadata(): Promise<Metadata> {
   const s = await getPublicSettings();
   const description = s?.course_name
-    ? `Book a lab turn for ${s.course_name}${s.term_label ? ` · ${s.term_label}` : ""}. Voluntary; walk-in is always possible.`
-    : `${PLATFORM_TAGLINE}. Voluntary; walk-in is always possible.`;
+    ? `Book a lab turn for ${s.course_name}${s.term_label ? ` · ${s.term_label}` : ""}.`
+    : `${PLATFORM_TAGLINE}.`;
   return {
     // Absolute URLs for the link-preview image and canonical links.
     metadataBase: new URL(env.siteUrl()),

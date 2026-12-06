@@ -108,7 +108,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
           name: "What is LabTurns used for?",
           acceptedAnswer: {
             "@type": "Answer",
-            text: "LabTurns schedules shared university teaching-lab hardware and equipment turns so students can see free units and reserve seats alone or as a team while walk-in access remains possible.",
+            text: "LabTurns schedules shared university teaching-lab hardware, equipment turns, and visit-only sessions so students can see free capacity and reserve seats alone or as a team, supporting both voluntary and required lab booking policies.",
           },
         },
         {

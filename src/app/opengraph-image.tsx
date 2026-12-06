@@ -21,7 +21,7 @@ export default function OpenGraphImage() {
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <div style={{ fontSize: 58, fontWeight: 700, color: "#4338ca" }}>Find your lab project</div>
           <div style={{ fontSize: 34, color: "#4b5563" }}>See free times and book a lab turn with the hardware you need.</div>
-          <div style={{ fontSize: 30, color: "#6b7280" }}>Voluntary; walk-in is always possible.</div>
+          <div style={{ fontSize: 30, color: "#6b7280" }}>For teams &amp; solo students — open source &amp; privacy-first.</div>
         </div>
       </div>
     ),
