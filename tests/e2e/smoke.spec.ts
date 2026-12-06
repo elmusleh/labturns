@@ -26,7 +26,7 @@ async function signInCode(email: string): Promise<string> {
 
 async function signIn(page: Page, email: string) {
   await page.goto("/login");
-  await page.getByLabel("Student email").fill(email);
+  await page.getByLabel("Email address").fill(email);
   await page.getByRole("button", { name: "Send me a sign-in code" }).click();
   await expect(page.getByLabel("Code")).toBeVisible({ timeout: 30_000 });
   await page.getByLabel("Code").fill(await signInCode(email));
