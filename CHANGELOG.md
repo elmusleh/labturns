@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Non-technical documentation: added [`docs/WHY_LABTURNS.md`](docs/WHY_LABTURNS.md) (teaching-lab hardware bottleneck, 12-option effort & fit comparison matrix, and when to use other tools) and [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md) (three-layer hybrid model, bench groups, team/solo smart packing, claim/join QR links, Plan-B exports, and privacy lifecycle), linked from `README.md` and `AGENTS.md`.
 - Security & maintenance setup: added `SECURITY.md`, `.github/dependabot.yml` (weekly grouped npm + GitHub Actions updates), and resolved moderate transitive Dependabot alerts (`glob` → `^14.0.6`, `uuid` → `^11.1.1`) via `package.json` overrides (`npm audit`: 0 vulnerabilities).
 - Open-source prep: added MIT `LICENSE`, updated `README.md` for **LabTurns**, moved personal operator details in `src/lib/legal.ts` to `OPERATOR_*` environment variables, and added a `GitHub` source-code link in the footer (`GITHUB_REPO_URL`).
 - Four email notification improvements: **session room-change emails** (`bookingRoomChanged` / `notifySessionRoomChanged`) when staff updates a session's room, **waitlist alerts on seat reduction** (`updateBooking`), **per-lab `Reply-To`** using each lab's `coordinator_email` (falling back to global `EMAIL_REPLY_TO`), and **staff welcome emails** (`staffAdded`) when someone is added under Admin → Staff.
@@ -27,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed staff self-removal failing with `At least one admin must remain` when another admin existed (`20261206000100_fix_keep_one_staff_definer.sql`: made `keep_one_staff()` and `keep_one_admin()` `SECURITY DEFINER` so the `AFTER DELETE` trigger can see remaining admins under RLS; `removeAdmin` now redirects cleanly to the lab home when a non-platform-admin removes themselves).
 
 ### Changed
+- Renamed remaining legacy `mro-lab-booking` / `mro_*` identifiers to `labturns` across `package.json`, `package-lock.json`, `.env.example`, `supabase/config.jsonc`, login flow cookies, schedule view storage keys (with legacy read fallback), scripts, and unit tests; schedule sign-in banner (`src/app/[project]/page.tsx`) now displays each lab's configured `allowed_domains` dynamically.
 - Clarified on the booking confirmation banner, Manage booking page, and My bookings page that bookings are active immediately without an instant confirmation email (students receive a reminder email the day before and any room/schedule updates).
 - Privacy notice now names Namecheap (Stellar hosting in the EU) and optional WhatsApp contact links explicitly; Privacy and Terms link to `/contact` and `/impressum` instead of repeating raw email addresses.
 - Footer removes the redundant `Projects` link and shows the app version and automatic build/deploy date next to `© 2026 LabTurns`.

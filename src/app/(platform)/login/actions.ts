@@ -9,9 +9,9 @@ import { isAllowedEmail, isValidEmail, normaliseEmail } from "@/lib/domain";
 import { CODE_LIFETIME_MINUTES, cooldownLeft, safeNext } from "@/lib/login";
 import { hashKey } from "@/lib/tokens";
 
-const PENDING_COOKIE = "mro_login_email";
-const SENT_COOKIE = "mro_login_sent";
-const NEXT_COOKIE = "mro_login_next";
+const PENDING_COOKIE = "labturns_login_email";
+const SENT_COOKIE = "labturns_login_sent";
+const NEXT_COOKIE = "labturns_login_next";
 
 const loginCookie = {
   httpOnly: true,

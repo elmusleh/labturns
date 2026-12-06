@@ -6,8 +6,9 @@ export type ScheduleMode = "boxes" | "list";
 export type BoxSize = "sm" | "md" | "lg";
 export type ScheduleViewPrefs = { mode: ScheduleMode; size: BoxSize };
 
-const STORAGE_KEY = "mro_schedule_view_v2";
-const EVENT = "mro-schedule-view-v2";
+const STORAGE_KEY = "labturns_schedule_view_v2";
+const LEGACY_STORAGE_KEY = "mro_schedule_view_v2";
+const EVENT = "labturns-schedule-view-v2";
 const DEFAULT_PREFS: ScheduleViewPrefs = { mode: "boxes", size: "md" };
 
 let cachedRaw: string | null = null;
@@ -16,7 +17,7 @@ let cachedPrefs: ScheduleViewPrefs = DEFAULT_PREFS;
 function getSnapshot(): ScheduleViewPrefs {
   if (typeof window === "undefined") return DEFAULT_PREFS;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (raw === cachedRaw) return cachedPrefs;
     cachedRaw = raw;
     if (!raw) {

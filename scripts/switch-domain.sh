@@ -4,8 +4,8 @@
 # and the Supabase Auth site URL + redirect allow-list. The old *.vercel.app
 # address stays allowed so existing links keep working.
 #
-# Before running: the DNS records are in Cloudflare (docs/DEPLOYMENT.md
-# "Custom domain") and the hostname is added to the Turnstile widget, otherwise
+# Before running: the DNS records are in Cloudflare (docs/SELF_HOSTING.md
+# "Custom domain & DNS checklist") and the hostname is added to the Turnstile widget, otherwise
 # sign-in on the new domain fails. Redeploy afterwards.
 #
 # Usage: scripts/switch-domain.sh
@@ -28,7 +28,7 @@ if ! curl -sfo /dev/null "$SITE_URL"; then
   exit 1
 fi
 read -rp "Is ${SITE_URL#https://} added to the Turnstile widget hostnames in Cloudflare? [y/N] " OK
-[ "$OK" = "y" ] || { echo "Add it first (Cloudflare → Turnstile → MRO Lab Booking → Hostnames)." >&2; exit 1; }
+[ "$OK" = "y" ] || { echo "Add it first (Cloudflare → Turnstile → LabTurns → Hostnames)." >&2; exit 1; }
 
 printf %s "$SITE_URL" | npx vercel env add SITE_URL production --force --no-sensitive >/dev/null
 echo "Vercel SITE_URL = $SITE_URL"

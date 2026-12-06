@@ -26,9 +26,9 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   if (await getUser()) redirect(next);
   const privacyHref = await projectPath("/privacy");
   const jar = await cookies();
-  const pending = jar.get("mro_login_email")?.value;
+  const pending = jar.get("labturns_login_email")?.value;
   const step = sp.step === "code" && pending ? "code" : "email";
-  const secondsLeft = cooldownLeft(Number(jar.get("mro_login_sent")?.value), requestTime());
+  const secondsLeft = cooldownLeft(Number(jar.get("labturns_login_sent")?.value), requestTime());
   const siteKey = env.turnstileSiteKey();
   const hasCode = env.authEmailHasCode();
 

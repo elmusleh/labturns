@@ -37,7 +37,7 @@ fi
 CHECK="$(curl -s -X POST https://challenges.cloudflare.com/turnstile/v0/siteverify \
   --data-urlencode "secret=$TURNSTILE_SECRET_KEY" --data-urlencode "response=dummy-token")"
 case "$CHECK" in
-  *invalid-input-secret*) echo "Cloudflare says this secret key is wrong. Copy the Secret key of the 'MRO Lab Booking' widget again." >&2; exit 1 ;;
+  *invalid-input-secret*) echo "Cloudflare says this secret key is wrong. Copy the Secret key of the 'LabTurns' widget again." >&2; exit 1 ;;
   *invalid-input-response*|*'"success":true'*) echo "Cloudflare accepted the secret key." ;;
   *) echo "Could not confirm the secret with Cloudflare (answer: ${CHECK:0:120}). Not saving." >&2; exit 1 ;;
 esac

@@ -115,7 +115,21 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
       {!user && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm">
           <span>
-            <b>Want to book a group or set spot alerts?</b> Sign in once with your university email (<code>@stud.th-deg.de</code> or <code>@th-deg.de</code>).
+            <b>Want to book a group or set spot alerts?</b> Sign in once with your university email
+            {settings?.allowed_domains && settings.allowed_domains.length > 0 ? (
+              <>
+                {" ("}
+                {settings.allowed_domains.map((d, i) => (
+                  <span key={d}>
+                    {i > 0 && (i === settings.allowed_domains.length - 1 ? " or " : ", ")}
+                    <code>@{d}</code>
+                  </span>
+                ))}
+                {")."}
+              </>
+            ) : (
+              "."
+            )}
           </span>
           <Link className="btn btn-sm" href="/login">Sign in to book</Link>
         </div>
