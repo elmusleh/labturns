@@ -2,11 +2,60 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/Icon";
 import { LogoMark } from "@/components/LogoMark";
 import { PLATFORM_NAME } from "@/lib/brand";
 import { projectHref } from "@/lib/paths";
+
+const MAX_DROPDOWN_LABS = 3;
+const RECENT_ORDER_KEY = "labturns:recent-lab-order";
+const RECENT_ORDER_EVENT = "labturns:recent-lab-order-changed";
+const MAX_STORED_RECENT = 24;
+
+function rawRecentOrder(): string {
+  if (typeof window === "undefined") return "[]";
+  try {
+    return window.localStorage.getItem(RECENT_ORDER_KEY) ?? "[]";
+  } catch {
+    return "[]";
+  }
+}
+
+function parseRecentOrder(text: string): string[] {
+  try {
+    const v = JSON.parse(text);
+    return Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordRecentLab(slug: string): void {
+  if (typeof window === "undefined" || !slug) return;
+  try {
+    const prev = parseRecentOrder(rawRecentOrder());
+    if (prev[0] === slug) return;
+    const next = [slug, ...prev.filter((s) => s !== slug)].slice(0, MAX_STORED_RECENT);
+    window.localStorage.setItem(RECENT_ORDER_KEY, JSON.stringify(next));
+    window.dispatchEvent(new Event(RECENT_ORDER_EVENT));
+  } catch {
+    // Ignore storage errors in private browsing.
+  }
+}
+
+function subscribeRecentOrder(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === RECENT_ORDER_KEY || e.key === null) onChange();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(RECENT_ORDER_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(RECENT_ORDER_EVENT, onChange);
+  };
+}
 
 export type SwitcherLab = {
   slug: string;
@@ -90,23 +139,35 @@ export function LabSwitcher({
     };
   }, [open]);
 
-  // Combine cached labs with current lab (ensuring current is always first when inside a lab).
+  // Record the current lab as most recently visited whenever the user opens or switches into it.
+  const currentSlug = current?.slug ?? null;
+  useEffect(() => {
+    if (currentSlug) recordRecentLab(currentSlug);
+  }, [currentSlug]);
+
+  const recentRaw = useSyncExternalStore(subscribeRecentOrder, rawRecentOrder, () => "[]");
+  const recentOrder = useMemo(() => parseRecentOrder(recentRaw), [recentRaw]);
+
+  // Combine cached labs with current lab, ordered by: current first, then most recently visited, then alphabetical.
   const labs: SwitcherLab[] = (() => {
     const base = signedIn && fetchedLabs ? [...fetchedLabs] : [];
     if (current && !base.some((l) => l.slug === current.slug)) {
       base.unshift(current);
     }
-    if (current) {
-      base.sort(
-        (a, b) =>
-          Number(b.slug === current.slug) - Number(a.slug === current.slug) ||
-          a.courseName.localeCompare(b.courseName),
-      );
-    }
+    const rank = (slug: string) => {
+      const idx = recentOrder.indexOf(slug);
+      return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
+    };
+    base.sort(
+      (a, b) =>
+        Number(Boolean(current && b.slug === current.slug)) -
+          Number(Boolean(current && a.slug === current.slug)) ||
+        rank(a.slug) - rank(b.slug) ||
+        a.courseName.localeCompare(b.courseName),
+    );
     return base;
   })();
 
-  const MAX_DROPDOWN_LABS = 4;
   const visibleLabs = labs.slice(0, MAX_DROPDOWN_LABS);
   const hiddenCount = Math.max(0, labs.length - visibleLabs.length);
   const menuItem =
@@ -200,7 +261,10 @@ export function LabSwitcher({
                       href={projectHref(lab.slug)}
                       role="menuitem"
                       tabIndex={open ? 0 : -1}
-                      onClick={() => setOpen(false)}
+                      onClick={() => {
+                        recordRecentLab(lab.slug);
+                        setOpen(false);
+                      }}
                       aria-current={isCurrent ? "page" : undefined}
                       className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 no-underline transition ${
                         isCurrent ? "bg-accent-soft text-accent" : "text-fg hover:bg-accent-soft/60 hover:text-accent"
