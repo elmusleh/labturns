@@ -197,10 +197,14 @@ run("multiple projects (database)", () => {
     }
   });
 
-  it("lets platform admins create or copy a project; nobody else", async () => {
+  it("lets signed-in users create a blank project, and only admins copy an existing one", async () => {
     const [owner, student] = [await makeUser("owner"), await makeUser("nobody")];
-    const denied = await student.client.rpc("create_project", { p_slug: `test-x-${tag}`, p_course_name: "Nope" });
-    expect(denied.error).not.toBeNull();
+    const deniedCopy = await student.client.rpc("create_project", { p_slug: `test-x-${tag}`, p_course_name: "Nope", p_copy_from: A });
+    expect(deniedCopy.error).not.toBeNull();
+
+    const selfMade = await student.client.rpc("create_project", { p_slug: `test-s-${tag}`, p_course_name: "Self Lab" });
+    expect(selfMade.error).toBeNull();
+    created.push(selfMade.data!);
 
     await service.from("platform_admins").insert({ email: owner.email });
     const copy = await owner.client.rpc("create_project", {

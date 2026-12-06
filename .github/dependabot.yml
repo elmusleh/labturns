@@ -21,6 +21,12 @@ updates:
           - "patch"
     labels:
       - "dependencies"
+    ignore:
+      # Major TypeScript & Node type bumps are done intentionally when upgrading the runtime/toolchain.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
