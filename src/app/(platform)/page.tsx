@@ -134,108 +134,130 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
     },
   ];
 
-  return (
-    <div className="flex flex-col gap-10">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
-      />
-      <section aria-labelledby="open-title" className="flex flex-col gap-4">
-        <p className="eyebrow">Lab session booking</p>
-        <h1 id="open-title" className="text-4xl font-extrabold tracking-tight sm:text-5xl">Open or create a lab</h1>
-        <p className="muted max-w-2xl text-base sm:text-lg">
-          Enter a lab code like <code className="font-mono text-fg">rob-101-f26</code> to see the schedule and book a turn,
-          type <code className="font-mono text-fg">demo</code> for a sandbox, or create a new schedule for your course, workshop, or makerspace.
-        </p>
+  const returningWithLabs = Boolean(user && yourLabs.length > 0);
 
-        <div className="card flex flex-col gap-5">
-          <form id="open-project" action={openProjectByCode} className="flex flex-col gap-2">
-            <label className="label" htmlFor="code">Lab code or link</label>
-            <div className="flex items-stretch gap-2">
-              <input
-                id="code"
-                name="code"
-                required
-                maxLength={300}
-                defaultValue={typedCode}
-                className="field min-w-0 grow font-mono"
-                placeholder="rob-101-f26"
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-              />
-              <PasteButton targetId="code" />
-              {openTurnstileSiteKey ? (
-                <HumanCheckButton
-                  siteKey={openTurnstileSiteKey}
-                  pendingLabel="…"
-                  className="btn shrink-0 !w-11 !px-0"
-                  ariaLabel="Open lab"
-                  title="Open lab"
-                >
-                  <Icon name="arrowRight" className="h-5 w-5" />
-                </HumanCheckButton>
-              ) : (
-                <SubmitButton
-                  pendingLabel="…"
-                  className="btn shrink-0 !w-11 !px-0"
-                  ariaLabel="Open lab"
-                  title="Open lab"
-                >
-                  <Icon name="arrowRight" className="h-5 w-5" />
-                </SubmitButton>
-              )}
-            </div>
-          </form>
-
-          <div className="flex items-center gap-3" aria-hidden="true">
-            <span className="h-px flex-1 bg-line" />
-            <span className="muted text-xs font-semibold uppercase tracking-wider">or</span>
-            <span className="h-px flex-1 bg-line" />
-          </div>
-
-          <div className="flex justify-center">
-            <Link href={user ? "/new" : "/login?next=%2Fnew"} className="btn w-full sm:w-auto sm:min-w-52">
-              <Icon name="plus" />
-              Create a lab
-            </Link>
-          </div>
+  const openOrCreateSection = (
+    <section aria-labelledby="open-title" className="flex flex-col gap-4">
+      {!returningWithLabs ? (
+        <>
+          <p className="eyebrow">Lab session booking</p>
+          <h1 id="open-title" className="text-4xl font-extrabold tracking-tight sm:text-5xl">Open or create a lab</h1>
+          <p className="muted max-w-2xl text-base sm:text-lg">
+            Book shared lab hardware and visit slots for your course, or run your own lab schedule.
+          </p>
+        </>
+      ) : (
+        <div className="flex flex-col gap-1">
+          <h2 id="open-title" className="text-2xl font-extrabold">Open or create a lab</h2>
+          <p className="muted text-sm">
+            Join another lab with its code or link, or start a new schedule.
+          </p>
         </div>
+      )}
 
-        <Flash ok={sp.ok} error={sp.error} />
-      </section>
-
-      <section id="your-labs" aria-labelledby="yours-title" className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h2 id="yours-title" className="text-2xl font-extrabold">Your labs</h2>
-            {user && (
-              <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
-                {yourLabs.length}
-              </span>
+      <div className="card flex flex-col gap-5">
+        <form id="open-project" action={openProjectByCode} className="flex flex-col gap-2">
+          <label className="label" htmlFor="code">Have a lab code or link?</label>
+          <div className="flex items-stretch gap-2">
+            <input
+              id="code"
+              name="code"
+              required
+              maxLength={300}
+              defaultValue={typedCode}
+              className="field min-w-0 grow font-mono"
+              placeholder="rob-101-f26"
+              aria-describedby="code-hint"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <PasteButton targetId="code" />
+            {openTurnstileSiteKey ? (
+              <HumanCheckButton
+                siteKey={openTurnstileSiteKey}
+                pendingLabel="…"
+                className="btn shrink-0 !w-11 !px-0"
+                ariaLabel="Open lab"
+                title="Open lab"
+              >
+                <Icon name="arrowRight" className="h-5 w-5" />
+              </HumanCheckButton>
+            ) : (
+              <SubmitButton
+                pendingLabel="…"
+                className="btn shrink-0 !w-11 !px-0"
+                ariaLabel="Open lab"
+                title="Open lab"
+              >
+                <Icon name="arrowRight" className="h-5 w-5" />
+              </SubmitButton>
             )}
           </div>
-          {!user && <Link href="/login" className="link text-sm">Sign in to sync across devices</Link>}
+          <p id="code-hint" className="muted text-xs">
+            No code? Type <code className="font-mono text-fg">demo</code> to explore a sandbox.
+          </p>
+        </form>
+
+        <div className="flex items-center gap-3" aria-hidden="true">
+          <span className="h-px flex-1 bg-line" />
+          <span className="muted text-xs font-semibold uppercase tracking-wider">or</span>
+          <span className="h-px flex-1 bg-line" />
         </div>
 
-        {!user ? (
-          <RecentProjects />
-        ) : yourLabs.length === 0 ? (
-          <div className="card flex flex-col items-start gap-2 border-dashed bg-surface-muted/40">
-            <div className="flex items-center gap-2 text-sm font-semibold text-fg">
-              <Icon name="calendar" className="h-4 w-4 text-muted" />
-              No labs yet
-            </div>
-            <p className="muted text-sm">
-              Labs you open, book in, or administer will appear here. Enter a lab code or link above, type{" "}
-              <code className="font-mono text-fg">demo</code> to launch a sandbox, or click{" "}
-              <Link href="/new" className="link">Create a lab</Link> to start your own schedule.
-            </p>
+        <div className="flex flex-col items-center gap-2 text-center">
+          <p className="muted text-xs">Running a course or workshop?</p>
+          <Link href={user ? "/new" : "/login?next=%2Fnew"} className="btn w-full sm:w-auto sm:min-w-52">
+            <Icon name="plus" />
+            Create a lab
+          </Link>
+        </div>
+      </div>
+
+      {!returningWithLabs && (
+        <p className="muted text-center text-xs">
+          Passwordless sign-in · Stores only your email and bookings · Open source (MIT)
+        </p>
+      )}
+    </section>
+  );
+
+  const yourLabsSection = (
+    <section id="your-labs" aria-labelledby="yours-title" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {returningWithLabs ? (
+            <h1 id="yours-title" className="text-3xl font-extrabold tracking-tight sm:text-4xl">Your labs</h1>
+          ) : (
+            <h2 id="yours-title" className="text-2xl font-extrabold">Your labs</h2>
+          )}
+          {user && (
+            <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
+              {yourLabs.length}
+            </span>
+          )}
+        </div>
+        {!user && <Link href="/login" className="link text-sm">Sign in to sync across devices</Link>}
+      </div>
+
+      {!user ? (
+        <RecentProjects />
+      ) : yourLabs.length === 0 ? (
+        <div className="card flex flex-col items-start gap-2 border-dashed bg-surface-muted/40">
+          <div className="flex items-center gap-2 text-sm font-semibold text-fg">
+            <Icon name="calendar" className="h-4 w-4 text-muted" />
+            No labs yet
           </div>
-        ) : (
-          <>
-            <ul className="grid gap-3 sm:grid-cols-2">
-              {pagedLabs.map((p) => {
+          <p className="muted text-sm">
+            Labs you open, book in, or administer will appear here. Enter a lab code or link above, type{" "}
+            <code className="font-mono text-fg">demo</code> to launch a sandbox, or click{" "}
+            <Link href="/new" className="link">Create a lab</Link> to start your own schedule.
+          </p>
+        </div>
+      ) : (
+        <>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {pagedLabs.map((p) => {
               const manages = canManage(p.id);
               const hasBookings = bookedIn.has(p.id);
               return (
@@ -296,16 +318,39 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
                 </li>
               );
             })}
-            </ul>
-            <Pagination
-              page={currentPage}
-              totalPages={totalPages}
-              hrefFor={(p) => (p === 1 ? "/#your-labs" : `/?page=${p}#your-labs`)}
-              label="Your labs pages"
-            />
-          </>
-        )}
-      </section>
+          </ul>
+          <Pagination
+            page={currentPage}
+            totalPages={totalPages}
+            hrefFor={(p) => (p === 1 ? "/#your-labs" : `/?page=${p}#your-labs`)}
+            label="Your labs pages"
+          />
+        </>
+      )}
+    </section>
+  );
+
+  return (
+    <div className="flex flex-col gap-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
+      {returningWithLabs ? (
+        <>
+          <Flash ok={sp.ok} error={sp.error} />
+          {yourLabsSection}
+          {openOrCreateSection}
+        </>
+      ) : (
+        <>
+          <div className="flex flex-col gap-4">
+            {openOrCreateSection}
+            <Flash ok={sp.ok} error={sp.error} />
+          </div>
+          {yourLabsSection}
+        </>
+      )}
     </div>
   );
 }
