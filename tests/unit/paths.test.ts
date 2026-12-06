@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { safeNext } from "@/lib/login";
 import {
-  isValidProjectSlug, LEGACY_PROJECT_PATHS, mayNeedProjectRedirect, pathInProject, PLATFORM_PATHS, parseProjectCode, projectHref, projectRedirectTarget, projectSegment, RESERVED_SLUGS, suggestProjectSlug,
+  isDemoCode, isValidProjectSlug, LEGACY_PROJECT_PATHS, mayNeedProjectRedirect, pathInProject, PLATFORM_PATHS, parseProjectCode, projectHref, projectRedirectTarget, projectSegment, RESERVED_SLUGS, suggestProjectSlug,
 } from "@/lib/paths";
 
 describe("project URLs", () => {
@@ -107,6 +107,14 @@ describe("open a project by code", () => {
     }
   });
   it("rejects empty, reserved or impossible codes", () => {
-    for (const v of ["", "  ", "ab", "admin", "https://labturns.com/", "https://labturns.com/login", "a".repeat(41)]) expect(parseProjectCode(v)).toBeNull();
+    for (const v of ["", "  ", "ab", "admin", "demo", "https://labturns.com/", "https://labturns.com/login", "https://labturns.com/demo", "a".repeat(41)]) expect(parseProjectCode(v)).toBeNull();
+  });
+  it("recognizes the built-in browser demo code in any form", () => {
+    for (const v of ["demo", " DEMO ", "/demo", "https://labturns.com/demo", "labturns.com/demo?role=admin"]) {
+      expect(isDemoCode(v)).toBe(true);
+    }
+    for (const v of ["demo-1", "rob-101-f26", "", "admin"]) {
+      expect(isDemoCode(v)).toBe(false);
+    }
   });
 });

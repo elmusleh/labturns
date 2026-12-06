@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { getUser, requirePlatformAdmin, requireUser } from "@/lib/auth";
 import { isValidEmail, normaliseEmail } from "@/lib/domain";
-import { parseProjectCode, projectHref } from "@/lib/paths";
+import { isDemoCode, parseProjectCode, projectHref } from "@/lib/paths";
 import { rememberProject } from "@/lib/project";
 import { getProjectByFormerSlug, getProjectBySlug } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -17,6 +17,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export async function openProjectByCode(f: FormData) {
   const raw = String(f.get("code") ?? "").slice(0, 300);
+  if (isDemoCode(raw)) redirect("/demo");
   const code = parseProjectCode(raw);
   const notFound = () => redirect(`/?error=project_not_found&code=${encodeURIComponent(raw.trim().slice(0, 60))}#open-project`);
   if (!code) notFound();

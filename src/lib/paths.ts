@@ -7,7 +7,7 @@
 
 /** Top-level names the platform uses or may use; a project code can never be one of them. Keep in sync with the DB check. */
 export const RESERVED_SLUGS = [
-  "account", "admin", "api", "app", "auth", "book", "claim", "contact", "guide", "help", "impressum", "login", "logout",
+  "account", "admin", "api", "app", "auth", "book", "claim", "contact", "demo", "guide", "help", "impressum", "login", "logout",
   "me", "new", "now", "privacy", "project", "projects", "schedule", "settings", "signout",
   "static", "terms", "www", "favicon.ico", "robots.txt", "sitemap.xml",
 ] as const;
@@ -47,7 +47,7 @@ export function pathInProject(pathname: string, slug: string): string {
 }
 
 /** Top-level segments that are platform pages, never a project code; the proxy leaves them alone. */
-export const PLATFORM_PATHS = ["account", "api", "auth", "claim", "impressum", "login", "new", "r"] as const;
+export const PLATFORM_PATHS = ["account", "api", "auth", "claim", "demo", "impressum", "login", "new", "r"] as const;
 
 const LEGACY = new Set<string>(LEGACY_PROJECT_PATHS);
 const PLATFORM = new Set<string>(PLATFORM_PATHS);
@@ -105,14 +105,10 @@ export function projectSegment(pathname: string): string | null {
   return SLUG_RE.test(first) ? first : null;
 }
 
-/**
- * What a student typed or pasted into "Open your project" → a project code, or null:
- *   "mro-m-1-f26", " MRO M 1 F26 ", "mro_m_1_f26"           → "mro-m-1-f26"
- *   "https://labturns.com/mro-m-1-f26/book?x=1", "/mro-m-1-f26" → "mro-m-1-f26"
- */
-export function parseProjectCode(input: string): string | null {
+/** Normalises a typed or pasted code/URL into its first lowercase hyphenated segment (without checking reserved words). */
+function normalizeCodeSegment(input: string): string {
   let s = input.trim();
-  if (!s) return null;
+  if (!s) return "";
   if (s.includes("/")) {
     let path = s;
     try {
@@ -120,10 +116,24 @@ export function parseProjectCode(input: string): string | null {
       const withHost = s.includes("://") ? s : /^[^/\s]+\.[^/\s]+\//.test(s) ? `https://${s}` : `https://x/${s.replace(/^\/+/, "")}`;
       path = new URL(withHost).pathname;
     } catch {
-      return null;
+      return "";
     }
     s = path.split("/").filter(Boolean)[0] ?? "";
   }
-  s = s.toLowerCase().replace(/[\s_.]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  return s.toLowerCase().replace(/[\s_.]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+}
+
+/** True when the user typed or pasted the built-in browser sandbox code ("demo", "/demo", "https://…/demo"). */
+export function isDemoCode(input: string): boolean {
+  return normalizeCodeSegment(input) === "demo";
+}
+
+/**
+ * What a student typed or pasted into "Open your project" → a project code, or null:
+ *   "rob-101-f26", " ROB 101 F26 ", "rob_101_f26"               → "rob-101-f26"
+ *   "https://labturns.com/rob-101-f26/book?x=1", "/rob-101-f26" → "rob-101-f26"
+ */
+export function parseProjectCode(input: string): string | null {
+  const s = normalizeCodeSegment(input);
   return isValidProjectSlug(s) ? s : null;
 }

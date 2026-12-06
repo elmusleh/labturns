@@ -21,12 +21,12 @@ export function NewProjectForm({ sources, initial }: { sources: { id: string; la
       <div>
         <label className="label" htmlFor="course_name">Course or lab name</label>
         <input id="course_name" name="course_name" required maxLength={200} className="field" defaultValue={initial.course_name}
-          placeholder="Advanced Methods in Control Engineering (MRO-M-1)" />
+          placeholder="Robotics & Control Lab (ROB-101)" />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="course_code">Short code</label>
-          <input id="course_code" name="course_code" maxLength={24} className="field" value={code} onChange={(e) => setCode(e.target.value)} placeholder="MRO-M-1" />
+          <input id="course_code" name="course_code" maxLength={24} className="field" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ROB-101" />
           <p className="muted mt-1 text-sm">Shown in the top bar, emails and calendar entries.</p>
         </div>
         <div>
@@ -46,8 +46,8 @@ export function NewProjectForm({ sources, initial }: { sources: { id: string; la
         </div>
         <p id="slug-help" className={`mt-1 text-sm ${shownSlug && !slugOk ? "text-bad" : "muted"}`}>
           {shownSlug && !slugOk
-            ? "Use 3–40 lowercase letters, digits and hyphens, and not a reserved word (admin, login, new…)."
-            : "Course code + term letter + 2-digit year, e.g. mro-m-1-f27. Every page of this lab lives under it."}
+            ? "Use 3–40 lowercase letters, digits and hyphens, and not a reserved word (admin, demo, login, new…)."
+            : "Course code + term letter + 2-digit year, e.g. rob-101-f27. Every page of this lab lives under it."}
         </p>
       </div>
       <div>

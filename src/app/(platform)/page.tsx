@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Flash } from "@/components/Flash";
 import { Icon } from "@/components/Icon";
+import { LocalDemoCard } from "@/components/LocalDemoCard";
 import { Pagination } from "@/components/Pagination";
 import { PasteButton } from "@/components/PasteButton";
 import { RecentProjects } from "@/components/RecentProjects";
@@ -80,8 +81,6 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   const pagedLabs = yourLabs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const typedCode = typeof sp.code === "string" ? sp.code.slice(0, 60) : "";
-  const demoSlug = env.demoLabSlug();
-  const demoLab = demoSlug ? projects.find((p) => p.project_slug === demoSlug && p.status === "open") : undefined;
 
   const siteUrl = env.siteUrl().replace(/\/+$/, "");
   const structuredData = [
@@ -141,8 +140,8 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         <p className="eyebrow">Lab session booking</p>
         <h1 id="open-title" className="text-4xl font-extrabold tracking-tight sm:text-5xl">Open or create a lab</h1>
         <p className="muted max-w-2xl text-base sm:text-lg">
-          Enter a lab code like <code className="font-mono text-fg">{demoLab ? demoLab.project_slug : "robotics-lab"}</code> to see
-          the schedule and book a turn, or start a new lab schedule for your course, workshop, or makerspace.
+          Enter a lab code like <code className="font-mono text-fg">rob-101-f26</code> to see the schedule and book a turn,
+          or type <code className="font-mono text-fg">demo</code> below to try an interactive sandbox in your browser.
         </p>
 
         <div className="card flex flex-col gap-4">
@@ -157,7 +156,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
                   maxLength={300}
                   defaultValue={typedCode}
                   className="field font-mono"
-                  placeholder={demoLab ? demoLab.project_slug : "robotics-lab"}
+                  placeholder="rob-101-f26"
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -174,17 +173,10 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
                 ? "Running a course, workshop, or shared hardware lab? Start your own schedule."
                 : "Want to run a lab schedule or try it out? Sign in with any email — no separate signup needed."}
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              {demoLab && (
-                <Link href={projectHref(demoLab.project_slug)} className="btn-secondary btn-sm shrink-0">
-                  Try live demo
-                </Link>
-              )}
-              <Link href={user ? "/new" : "/login?next=%2Fnew"} className="btn-secondary btn-sm shrink-0">
-                <Icon name="plus" />
-                Create a lab
-              </Link>
-            </div>
+            <Link href={user ? "/new" : "/login?next=%2Fnew"} className="btn-secondary btn-sm shrink-0">
+              <Icon name="plus" />
+              Create a lab
+            </Link>
           </div>
         </div>
 
@@ -207,18 +199,22 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         {!user ? (
           <RecentProjects />
         ) : yourLabs.length === 0 ? (
-          <div className="card flex flex-col items-start gap-2 border-dashed bg-surface-muted/40">
-            <div className="flex items-center gap-2 text-sm font-semibold text-fg">
-              <Icon name="calendar" className="h-4 w-4 text-muted" />
-              No labs yet
+          <div className="flex flex-col gap-3">
+            <LocalDemoCard />
+            <div className="card flex flex-col items-start gap-2 border-dashed bg-surface-muted/40">
+              <div className="flex items-center gap-2 text-sm font-semibold text-fg">
+                <Icon name="calendar" className="h-4 w-4 text-muted" />
+                No labs yet
+              </div>
+              <p className="muted text-sm">
+                Labs you open, book in, or administer will appear here. Enter a lab code or link above, or click{" "}
+                <Link href="/new" className="link">Create a lab</Link> to start your own schedule.
+              </p>
             </div>
-            <p className="muted text-sm">
-              Labs you open, book in, or administer will appear here. Enter a lab code or link above, or click{" "}
-              <Link href="/new" className="link">Create a lab</Link> to start your own schedule.
-            </p>
           </div>
         ) : (
           <>
+            <LocalDemoCard />
             <ul className="grid gap-3 sm:grid-cols-2">
               {pagedLabs.map((p) => {
               const manages = canManage(p.id);

@@ -8,6 +8,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-06]
 
 ### Added
+- **Browser-local interactive `/demo` sandbox** (`src/lib/demo-sandbox.ts`, `src/app/(platform)/demo/*`, `src/components/LocalDemoCard.tsx`, `tests/unit/demo-sandbox.test.ts`):
+  - Typing `demo` in the home page input (or visiting `/demo`) launches an isolated, zero-database, zero-auth interactive sandbox stored strictly in the visitor's browser (`localStorage`), with dynamic upcoming dates, shared hardware + `Lab visit · No hardware`, pre-seeded benches, a **User / Admin** role switcher (schedule, booking with smart packing, QR modal + simulated teammate seat claim, moves, waitlist, hardware out-of-service toggles, sessions, settings, and Plan-B print sheet), and a **delete-to-reset** lifecycle (reopening `demo` resumes local state; deleting via Admin → Danger zone or the home card clears it so typing `demo` again starts fresh).
+  - Reserved `"demo"` in `RESERVED_SLUGS` and `PLATFORM_PATHS` (`src/lib/paths.ts`) and removed the extra "Try live demo" button from `/` in favor of mentioning `demo` directly in the description above the code input.
 - **Search & AI discoverability (SEO / AEO)** (`src/app/robots.ts`, `src/app/sitemap.ts`, `public/llms.txt`, `src/app/(platform)/page.tsx`, `src/proxy.ts`):
   - Enabled search-engine indexing (`robots: { index: true, follow: true }`) and canonical URL on the public platform home (`/`) while keeping all individual course labs (`/[project]/*`), `/login`, `/account`, `/r/*`, and `/claim/*` strictly `noindex`.
   - Added `/robots.txt`, `/sitemap.xml`, and `/llms.txt` (bypassing `src/proxy.ts` session/DB middleware) plus `SoftwareApplication` and `FAQPage` JSON-LD structured data on `/`.
@@ -37,6 +40,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 - Reusable truncated **Pagination** component (`src/components/Pagination.tsx`, handles 2 to 1,000+ pages with ellipsis and Prev/Next arrows) applied to `/` Your labs and `/account` Administering / Joined sections; Lab Switcher dropdown capped to top 4 recent labs with "View all N labs →".
 
 ### Changed
+- Standardized generic lab code examples to `rob-101-f26` (`ROB-101`) across home page copy, error messages (`src/lib/errors.ts`), `not-found.tsx`, `NewProjectForm.tsx`, and `admin/settings/page.tsx`.
 - Adopted date-based release sections (`YYYY-MM-DD`) in `CHANGELOG.md` and linked the footer's `Updated <date>` label in `SiteFrame.tsx` directly to `CHANGELOG.md` when `GITHUB_REPO_URL` is set.
 - Renamed remaining legacy `mro-lab-booking` / `mro_*` identifiers to `labturns` across `package.json`, `package-lock.json`, `.env.example`, `supabase/config.jsonc`, login flow cookies, schedule view storage keys (with legacy read fallback), scripts, and unit tests; schedule sign-in banner (`src/app/[project]/page.tsx`) now displays each lab's configured `allowed_domains` dynamically.
 - Clarified on the booking confirmation banner, Manage booking page, and My bookings page that bookings are active immediately without an instant confirmation email (students receive a reminder email the day before and any room/schedule updates).

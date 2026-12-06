@@ -71,10 +71,10 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             <Field id="term_label" label="Term / semester" defaultValue={s.term_label} required={false} maxLength={60}
               hint="Shown after the course name on the schedule, e.g. “Fall 2026/2027”. Leave empty to hide." />
             <Field id="course_code" label="Short code" defaultValue={s.course_code} required={false} maxLength={24}
-              hint="Used in the top bar, calendar entries and share texts, e.g. “MRO-M-1”. Empty = course name." />
+              hint="Used in the top bar, calendar entries and share texts, e.g. “ROB-101”. Empty = course name." />
             <Field id="project_slug" label="Project URL code" defaultValue={s.project_slug} maxLength={40}
               pattern="[a-z0-9]+(-[a-z0-9]+)*" autoCapitalize="none" spellCheck={false}
-              hint={`Course code + term, e.g. “${suggestProjectSlug(s.course_code || "mro-m-1", s.term_label || "Fall 2026")}”. Every page lives under ${env.siteUrl().replace(/^https?:\/\//, "")}/${s.project_slug}/… . Renaming keeps the old code as a redirect, but print new QR codes.`} />
+              hint={`Course code + term, e.g. “${suggestProjectSlug(s.course_code || "rob-101", s.term_label || "Fall 2026")}”. Every page lives under ${env.siteUrl().replace(/^https?:\/\//, "")}/${s.project_slug}/… . Renaming keeps the old code as a redirect, but print new QR codes.`} />
             <Field id="allowed_domains" label="Allowed email domains (optional, comma-separated)" defaultValue={s.allowed_domains.join(", ")} required={false} maxLength={1000}
               hint="Leave empty to allow any email address. Add domains like university.edu, stud.university.edu to restrict booking to your organisation." />
             <Field id="seats_per_turn" label="Default seats per group" type="number" min={1} max={20} defaultValue={String(s.seats_per_turn)} />
