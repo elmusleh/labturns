@@ -2,6 +2,8 @@
 
 A lightweight, open-source web app for scheduling shared university lab hardware and equipment turns. Students can see which hardware units are free and reserve a seat alone or for a team — while walk-in access remains possible.
 
+> Curious why this exists alongside Moodle, LibreBooking, Cal.com, or NEMO? Read [**Why LabTurns?**](docs/WHY_LABTURNS.md) and [**How LabTurns Works**](docs/HOW_IT_WORKS.md).
+
 ## Screenshots
 
 ### Live lab schedule
@@ -44,6 +46,8 @@ npm run dev
 
 | Document | What it covers |
 |---|---|
+| [`docs/WHY_LABTURNS.md`](docs/WHY_LABTURNS.md) | The hardware-bottleneck problem, 12-option effort & fit matrix, and when not to use LabTurns |
+| [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md) | Three-layer operating model, bench groups (`A, B, C…`), team/solo QR links, walk-ins, and privacy lifecycle |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Route map, Postgres schema & RLS/RPC invariants, email pipeline, and UI conventions |
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Local setup, unit/DB/Playwright tests, and SQL migration workflow |
 | [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) | Deploying your own instance on Supabase + Vercel + SMTP/Resend + Turnstile |

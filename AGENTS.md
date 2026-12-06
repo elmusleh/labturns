@@ -7,6 +7,8 @@ LabTurns is an open-source, multi-lab scheduling web app built with Next.js 16 (
 Read the relevant doc before making changes:
 
 - [`README.md`](README.md) — project overview and quickstart.
+- [`docs/WHY_LABTURNS.md`](docs/WHY_LABTURNS.md) — problem statement, effort & fit comparison matrix against existing tools, and scope boundaries.
+- [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md) — non-technical walkthrough of bench groups, team/solo seats, QR links, walk-in hybrid, and privacy lifecycle.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — routes, Postgres schema & RLS/RPC invariants, email triggers, and UI/design conventions.
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — local setup, testing (unit, DB, Playwright), and SQL migration workflow.
 - [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — production deployment on Supabase + Vercel + SMTP/Resend + Turnstile.
