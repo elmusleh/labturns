@@ -5,7 +5,7 @@ import { Flash } from "@/components/Flash";
 import { NewProjectForm } from "@/components/NewProjectForm";
 import { requireUser } from "@/lib/auth";
 import { env } from "@/lib/env";
-import { listProjectsSummary } from "@/lib/public";
+import { listProjects } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasServerTurnstile } from "@/lib/turnstile";
 
@@ -17,7 +17,7 @@ export default async function NewProjectPage({ searchParams }: PageProps<"/new">
   const sp = await searchParams;
   const admin = createAdminClient();
   const [projects, { data: staffRows }] = await Promise.all([
-    listProjectsSummary(),
+    listProjects(),
     admin.from("project_staff").select("project_id").eq("email", user.email.toLowerCase()),
   ]);
   const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
