@@ -8,6 +8,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-06]
 
 ### Added
+- **Schedule Filter modal & active filter chips** (`src/lib/schedule-filter.ts`, `src/components/ScheduleFilterButton.tsx`, `src/app/[project]/page.tsx`, `tests/unit/schedule-filter.test.ts`):
+  - Added a **Filter** button next to **Notify me** and **View** on `/[project]` (consolidating the old standalone "Only free spots" toggle) with URL-persisted, shareable filters for **Hardware / activity** (accurately preserving open empty benches available for that hardware), **Only free spots**, **Minimum free seats on one bench**, **Day of week**, **Session type**, **Time of day** (Morning / Afternoon), **Room**, and **My bookings only** — automatically hiding facets that don't apply to a lab and showing a live matching-day count inside the modal.
+  - Added a removable **ActiveFilterBar** above the schedule and automatic `hw` / `seats` preselection in `BookForm` when booking from a filtered schedule.
 - **Lab template export/import (`.json`), real private Sandbox labs, and server-side Turnstile / brute-force protection** (`src/lib/lab-template.ts`, `src/lib/lab-import.ts`, `src/lib/sandbox-template.json`, `src/lib/turnstile.ts`, `src/app/[project]/admin/template/route.ts`, `src/app/(platform)/demo/page.tsx`):
   - Added privacy-safe **Export lab template (`.json`)** in **Admin → Settings** (`GET /[project]/admin/template`), exporting settings, hardware groups/units, recurring schedules, relative upcoming sessions, and guide/FAQs while excluding student emails, bookings, waitlists, and staff.
   - Refactored `/new` (**Create a lab**) into a clear 2-step layout with selectable starting-point cards (**Blank lab**, **Copy existing**, and drag-and-drop **Import `.json`** with instant template preview), Cloudflare Turnstile (`TURNSTILE_SECRET_KEY` Siteverify), and a per-user creation rate limit.

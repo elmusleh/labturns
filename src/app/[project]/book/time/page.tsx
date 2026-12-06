@@ -35,6 +35,9 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const at = typeof sp.at === "string" && !Number.isNaN(Date.parse(sp.at)) ? new Date(sp.at) : null;
   const letter = typeof sp.u === "string" && /^[A-Z]{1,2}$/.test(sp.u) ? sp.u : undefined;
   const moveId = typeof sp.move === "string" && UUID.test(sp.move) ? sp.move : undefined;
+  const preselectHw = typeof sp.hw === "string" && UUID.test(sp.hw) ? sp.hw : undefined;
+  const rawSeats = typeof sp.seats === "string" ? Number(sp.seats) : NaN;
+  const preselectSeats = Number.isInteger(rawSeats) && rawSeats >= 1 && rawSeats <= 20 ? rawSeats : undefined;
   if (!sessionId || !at) notFound();
 
   const dayStr = berlinDay(at);
@@ -136,6 +139,8 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
           hardware={t.hardware}
           groups={t.groups}
           preselect={letter}
+          preselectHw={preselectHw}
+          preselectSeats={preselectSeats}
           ret={ret}
           move={moving ? { id: moving.id, seats: moving.seats, hardwareId: moving.groupId } : undefined}
         />

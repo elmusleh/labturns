@@ -30,6 +30,8 @@ type Props = {
   hardware: HardwareAtTime[];
   groups: Group[];
   preselect?: string;
+  preselectHw?: string;
+  preselectSeats?: number;
   ret: string;
   /** When moving an existing booking: its id and how many people it is for. */
   move?: { id: string; seats: number; hardwareId: string };
@@ -39,15 +41,17 @@ type Props = {
  * 1. Hardware. 2. How many people (for new bookings). 3. Group (smart best-fit default, never forced).
  * Groups stay open until full: teammates can also book the same letter themselves.
  */
-export function BookForm({ sessionId, at, hardware, groups, preselect, ret, move }: Props) {
+export function BookForm({ sessionId, at, hardware, groups, preselect, preselectHw, preselectSeats, ret, move }: Props) {
   const pre = groups.find((g) => g.letter === preselect);
-  const [hwId, setHwId] = useState(pre?.hardwareId ?? move?.hardwareId ?? "");
-  const [seats, setSeats] = useState(move?.seats ?? 1);
+  const validPreHw = preselectHw && hardware.some((h) => h.groupId === preselectHw && h.units > 0) ? preselectHw : undefined;
+  const maxGroupCap = Math.max(...groups.map((g) => g.total), 5);
+  const initialSeats = move?.seats ?? (preselectSeats ? Math.min(Math.max(preselectSeats, 1), maxGroupCap) : 1);
+  const [hwId, setHwId] = useState(pre?.hardwareId ?? move?.hardwareId ?? validPreHw ?? "");
+  const [seats, setSeats] = useState(initialSeats);
   const [picked, setPicked] = useState(preselect ?? "");
 
   const hw = hardware.find((h) => h.groupId === hwId);
   const need = move?.seats ?? seats;
-  const maxGroupCap = Math.max(...groups.map((g) => g.total), 5);
   const group = hw ? pickDefaultGroup(groups, hw, need, picked) : undefined;
   const fragmented = hw && !group ? fragmentedSeatsInfo(groups, hw, need) : null;
   const totalHwFree = hw

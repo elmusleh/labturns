@@ -6,6 +6,7 @@ import { DomainMismatchBanner } from "@/components/DomainMismatchBanner";
 import { Flash } from "@/components/Flash";
 import { NotifyMeButton } from "@/components/NotifyMeButton";
 import { ScheduleDayView } from "@/components/ScheduleDayView";
+import { ActiveFilterBar, ScheduleFilterButton } from "@/components/ScheduleFilterButton";
 import { ScheduleViewSwitch } from "@/components/ScheduleViewSwitch";
 import { getUser } from "@/lib/auth";
 import { isAllowedForProject } from "@/lib/domain";
@@ -13,6 +14,14 @@ import { projectHref } from "@/lib/paths";
 import { getPublicSchedule } from "@/lib/public";
 import { applyRollingScheduleWindow } from "@/lib/recurrence";
 import { groupDays, withoutBooking } from "@/lib/schedule";
+import {
+  buildScheduleFilterHref,
+  countActiveFilters,
+  EMPTY_FILTERS,
+  extractFilterOptions,
+  filterScheduleDays,
+  parseScheduleFilters,
+} from "@/lib/schedule-filter";
 import { addDays, berlinDay, berlinMidnight, formatDay, formatRange, formatShortDay, relativeTurn } from "@/lib/time";
 import { getMyUpcoming, manageHref } from "./book/data";
 import { timeHref } from "./book/time/href";
@@ -42,12 +51,15 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   ]);
   const settings = project;
   const moveId = typeof sp.move === "string" ? sp.move : undefined;
-  const onlyFree = sp.free === "1";
+  const filters = parseScheduleFilters(sp);
+  const activeFilterCount = countActiveFilters(filters);
   const showAll = sp.all === "1";
   const moving = moveId ? mineList.find((b) => b.id === moveId) : undefined;
   const nextBooking = !moving ? mineList[0] : undefined;
   // While moving, the booking being moved doesn't block its own time.
   const mine = new Map(mineList.filter((b) => b.id !== moving?.id).map((b) => [b.turnId, manageHref(base, b)]));
+  const mineTurnIds = [...mine.keys()];
+  const mineTurnSet = new Set(mineTurnIds);
   const mineDays = new Set(mineList.map((b) => berlinDay(b.starts_at)));
 
   const days = groupDays(rows, now);
@@ -65,20 +77,14 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   const openLimit = settings?.schedule_open_sessions_limit ?? null;
   const { visible: windowedUpcoming, hiddenCount } = applyRollingScheduleWindow(upcoming, openLimit, mineDays, showAll);
   const canCollapse = showAll && openLimit !== null && applyRollingScheduleWindow(upcoming, openLimit, mineDays, false).hiddenCount > 0;
-  const visibleDays = onlyFree
-    ? windowedUpcoming
-        .map((d) => ({ ...d, slots: d.slots.filter((t) => t.free > 0) }))
-        .filter((d) => d.slots.length > 0)
-    : windowedUpcoming;
-  const hasFullDays = windowedUpcoming.some((d) => d.slots.some((t) => t.free === 0));
-  const scheduleHref = (opts: { free?: boolean; all?: boolean }) => {
-    const q = new URLSearchParams();
-    if (moving) q.set("move", moving.id);
-    if (opts.free) q.set("free", "1");
-    if (opts.all) q.set("all", "1");
-    const qs = q.toString();
-    return qs ? `${base}?${qs}` : base;
+  const filterOptions = extractFilterOptions(windowedUpcoming);
+  const visibleDays = filterScheduleDays(windowedUpcoming, filters, mineTurnSet);
+  const bookPreselect = {
+    hw: filters.hw.length === 1 ? filters.hw[0] : undefined,
+    seats: filters.seats,
   };
+  const scheduleHref = (opts: { all?: boolean }) =>
+    buildScheduleFilterHref(base, filters, { moveId: moving?.id, all: opts.all });
   const submission = settings?.submission_date ? new Date(`${settings.submission_date}T12:00:00Z`) : null;
   const waitlistOn = settings?.waitlist_enabled ?? true;
   const domainAllowed = !user || isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
@@ -116,13 +122,16 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {hasFullDays && (
-            <Link
-              className={onlyFree ? "btn btn-sm" : "btn-secondary btn-sm"}
-              href={scheduleHref({ free: !onlyFree, all: showAll })}
-            >
-              {onlyFree ? "Free spots only ×" : "Only free spots"}
-            </Link>
+          {windowedUpcoming.length > 0 && (
+            <ScheduleFilterButton
+              base={base}
+              active={filters}
+              options={filterOptions}
+              days={windowedUpcoming}
+              mineTurnIds={mineTurnIds}
+              moveId={moving?.id}
+              showAll={showAll}
+            />
           )}
           {user && domainAllowed && waitlistOn && notifyHardware.length > 0 && (
             <NotifyMeButton hardware={notifyHardware} sessions={notifySessions} triggerLabel="Notify me" returnPath={base} />
@@ -130,6 +139,16 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
           <ScheduleViewSwitch />
         </div>
       </header>
+
+      <ActiveFilterBar
+        base={base}
+        active={filters}
+        options={filterOptions}
+        shownCount={visibleDays.length}
+        totalCount={windowedUpcoming.length}
+        moveId={moving?.id}
+        showAll={showAll}
+      />
 
       {!user && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm">
@@ -195,13 +214,15 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
               <path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
             </svg>
           </span>
-          {onlyFree ? (
+          {activeFilterCount > 0 ? (
             <>
               <div className="flex max-w-md flex-col gap-1">
-                <h2 className="text-xl font-bold">No sessions with free spots right now</h2>
-                <p className="muted text-sm">All upcoming sessions are currently full. You can still view the full schedule or walk in.</p>
+                <h2 className="text-xl font-bold">No sessions match your filters</h2>
+                <p className="muted text-sm">Try removing one of your active filters to see more sessions, or walk in on open benches.</p>
               </div>
-              <Link className="btn btn-sm" href={base}>Show all sessions</Link>
+              <Link className="btn btn-sm" href={buildScheduleFilterHref(base, EMPTY_FILTERS, { moveId: moving?.id, all: showAll })}>
+                Clear all filters
+              </Link>
             </>
           ) : user?.isAdmin ? (
             <>
@@ -238,7 +259,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 key={d.day}
                 d={d}
                 mine={mine}
-                bookHref={user ? (t, g) => timeHref(base, t, g?.letter, moving?.id) : () => "/login"}
+                bookHref={user ? (t, g) => timeHref(base, t, g?.letter, moving?.id, bookPreselect) : () => "/login"}
                 bookLabel="Book"
                 bookingWindowUntilMs={settings?.booking_window_days ? now + settings.booking_window_days * 86_400_000 : undefined}
                 bookingWindowDays={settings?.booking_window_days ?? null}
@@ -265,7 +286,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 </p>
                 <Link
                   className="btn-secondary btn-sm shrink-0"
-                  href={scheduleHref({ free: onlyFree, all: hiddenCount > 0 })}
+                  href={scheduleHref({ all: hiddenCount > 0 })}
                 >
                   {hiddenCount > 0
                     ? `Show ${hiddenCount} later ${hiddenCount === 1 ? "session" : "sessions"}`
