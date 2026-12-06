@@ -140,14 +140,11 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
       <Flash ok={sp.ok} error={sp.error} />
 
       <section className="card flex flex-col gap-5" aria-labelledby="account-labs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 id="account-labs" className="text-xl font-semibold">Your labs</h2>
-            <p className="muted text-sm">
-              Every lab you administer, joined, or have active bookings in.
-            </p>
-          </div>
-          <Link href="/new" className="btn btn-sm">Create a lab</Link>
+        <div>
+          <h2 id="account-labs" className="text-xl font-semibold">Your labs</h2>
+          <p className="muted text-sm">
+            Every lab you administer, joined, or have active bookings in.
+          </p>
         </div>
 
         {adminLabs.length === 0 && joinedLabs.length === 0 ? (
