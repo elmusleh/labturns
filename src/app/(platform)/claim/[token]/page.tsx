@@ -22,7 +22,7 @@ type SourceBooking = {
   status: string;
   seats: number;
   turn_id: string;
-  project: { allowed_domains: string[] } | null;
+  project: { allowed_domains: string[]; timezone: string } | null;
   turn: {
     starts_at: string;
     ends_at: string;
@@ -54,7 +54,7 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
   const admin = createAdminClient();
   const { data } = await admin
     .from("bookings")
-    .select("id, project_id, user_id, status, seats, turn_id, project:projects(allowed_domains), turn:turns(starts_at, ends_at, letter, kit:kits(label, available, lab_group:lab_groups(name)), session:sessions(room, cancelled))")
+    .select("id, project_id, user_id, status, seats, turn_id, project:projects(allowed_domains, timezone), turn:turns(starts_at, ends_at, letter, kit:kits(label, available, lab_group:lab_groups(name)), session:sessions(room, cancelled))")
     .eq("id", payload.b)
     .maybeSingle();
 
@@ -83,8 +83,9 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
   const domainAllowed = !user || isAllowedForProject(user.email, allowedDomains, isStaff);
   const claimPath = `/claim/${token}`;
 
+  const tz = src.project?.timezone;
   const hw = splitGroupName(src.turn.kit?.lab_group?.name ?? "Hardware").name;
-  const when = `${formatDay(src.turn.starts_at)}, ${formatRange(src.turn.starts_at, src.turn.ends_at)}`;
+  const when = `${formatDay(src.turn.starts_at, tz)}, ${formatRange(src.turn.starts_at, src.turn.ends_at, tz)}`;
   const claimable = Math.max(src.seats - 1, 0);
   const isOwner = Boolean(user && src.user_id === user.id);
   const unavailable = src.turn.session?.cancelled || !src.turn.kit?.available;

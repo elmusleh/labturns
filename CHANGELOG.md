@@ -8,6 +8,15 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-06]
 
 ### Added
+- **Per-lab IANA timezone support** (`src/lib/time.ts`, `src/lib/series.ts`, `src/lib/schedule.ts`, `src/lib/schedule-filter.ts`, `src/lib/notify.ts`, `src/lib/excel.ts`, `src/app/[project]/admin/settings/page.tsx`, `tests/unit/time.test.ts`):
+  - Honored `projects.timezone` across session creation, recurring series materialization (with DST-safe two-pass conversion), schedule/booking/guide/account views, waitlist & reminder emails, CSV/Excel exports, and JSON templates, with a **Lab timezone** selector in **Admin → Settings**.
+- **Optional per-hardware upcoming booking cap** (`20261206000900_per_hardware_booking_cap.sql`, `src/app/[project]/admin/settings/page.tsx`, `src/app/[project]/guide/page.tsx`, `src/app/[project]/book/time/page.tsx`, `src/lib/errors.ts`, `src/lib/lab-template.ts`):
+  - Added `projects.max_bookings_per_hardware` (`1–20`, optional) enforced atomically in `book_turn` (including `book_group` and `move_booking`) and `claim_seat`, preventing students from hoarding multiple upcoming turns on scarce hardware while keeping other hardware bookable.
+- **Bulk-edit recurring schedules & 1-click Copy day link** (`src/components/EditSeriesModal.tsx`, `src/components/CopyLinkButton.tsx`, `src/app/[project]/admin/actions.ts`, `src/app/[project]/admin/sessions/page.tsx`):
+  - Added **Edit** on recurring schedule cards to update title, session type, room, room limit, contact, and note across the series and optionally propagate to all upcoming sessions (automatically emailing booked students if the room changes).
+  - Added a 1-click **Copy day link** button (`#day-YYYY-MM-DD`) on upcoming session cards in **Admin → Sessions**.
+- **Anonymous utilization summary (0% PII)** (`src/lib/utilization.ts`, `tests/unit/utilization.test.ts`, `src/app/[project]/admin/bookings/page.tsx`, `src/lib/excel.ts`, `tests/unit/excel.test.ts`):
+  - Added a collapsible **Utilization summary** card on **Admin → Bookings** and a dedicated **`Utilization (anonymous)`** worksheet in `.xlsx` exports showing overall fill rate, per-hardware demand, and peak time windows using aggregate counts only (zero personal data).
 - **Precision "Notify me" waitlist alerts** (`20261206000800_waitlist_precision.sql`, `src/lib/waitlist.ts`, `src/components/NotifyMeButton.tsx`, `src/lib/notify.ts`, `tests/unit/waitlist.test.ts`):
   - Added exact **time-slot targeting** (`slot_starts_at`) and **minimum seats needed** (`min_seats`) to `waitlist`, with inline **Notify me** buttons on individual full time slots (`ScheduleDayView`) and an instant **"Already free — Book now →"** guard inside the modal.
   - Hid the top-bar **Notify me** button completely until at least one slot is full, and replaced the vague "Any upcoming session" option with **"New sessions or extra hardware added"** (now triggered automatically when staff add a session, restore a broken unit, or increase unit counts).
@@ -68,6 +77,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 - Footer removes the redundant `Projects` link and shows the automatic build/deploy date next to `© 2026 LabTurns`.
 
 ### Fixed
+- **Lab template Sunday weekday validation** (`src/lib/lab-template.ts`, `tests/unit/lab-template.test.ts`): allowed ISO Sunday (`7`) in `recurring_series[].weekdays` (matching Postgres `session_series` `1..7`), normalized legacy `0 → 7`, aligned `interval_n` max (`52`) and `session_types` max (`20`), and updated fallback default `session_types` to `["Official session", "Optional slot"]`.
 - **Admin → Hardware deletion & card cleanup** (`src/app/[project]/admin/hardware/page.tsx`, `src/app/[project]/admin/actions.ts`, `src/components/HardwareUnitCountForm.tsx`, `src/components/Confirm.tsx`, `src/lib/errors.ts`):
   - Fixed `<Confirm>` modals staying open after form submit when a server action redirects with an error, which previously hid `<Flash>` notices behind the backdrop.
   - Enabled one-click hardware deletion directly from every hardware card (`deleteLabGroup`) and fixed individual unit deletion (`deleteKit`) to notify active upcoming bookings and delete cleanly instead of blocking on historical/cancelled bookings.

@@ -3,10 +3,13 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { AddSessionModal } from "@/components/AddSessionModal";
 import { Confirm } from "@/components/Confirm";
+import { CopyLinkButton } from "@/components/CopyLinkButton";
+import { EditSeriesModal } from "@/components/EditSeriesModal";
 import { Flash } from "@/components/Flash";
 import { Icon } from "@/components/Icon";
 import { Pagination } from "@/components/Pagination";
 import { SessionsControls } from "@/components/SessionsControls";
+import { env } from "@/lib/env";
 import {
   ADMIN_PREFS_COOKIE,
   DEFAULT_ADMIN_PAGE_SIZE,
@@ -31,6 +34,7 @@ import {
   removeSessionType,
   setSeriesActive,
   setSessionCancelled,
+  updateSeriesFuture,
   updateSessionRoom,
 } from "../actions";
 import { projectPath, requireProject } from "@/lib/project";
@@ -60,8 +64,9 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
     supabase.from("kits").select("id", { count: "exact", head: true }).eq("project_id", project.id).eq("available", true),
   ]);
 
+  const tz = project.timezone;
   const now = new Date();
-  const today = berlinDay(now);
+  const today = berlinDay(now, tz);
   const allSessions = sessions ?? [];
   const seriesList = (seriesRows ?? []) as SeriesRow[];
   const savedTypes = normaliseSessionTypes(project.session_types ?? []);
@@ -140,6 +145,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
             settingsHref={`${base}/admin/settings#schedule_open_sessions_limit`}
             retentionMode={project.retention_mode}
             deleteAfter={project.delete_after}
+            timezone={tz}
           />
         </div>
       </div>
@@ -292,6 +298,22 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <EditSeriesModal
+                        action={updateSeriesFuture}
+                        series={{
+                          id: sr.id,
+                          title: sr.title,
+                          kind: sr.kind,
+                          room: sr.room,
+                          max_people: sr.max_people,
+                          contact: sr.contact,
+                          note: sr.note,
+                          scheduleLabel: `${shortTime(sr.start_time)}–${shortTime(sr.end_time)} · ${describeRecurrence(seriesToRule(sr))}`,
+                        }}
+                        upcomingCount={upcomingCount}
+                        sessionTypes={savedTypes}
+                        knownRooms={knownRooms}
+                      />
                       {!completed && (
                         <form action={setSeriesActive}>
                           <input type="hidden" name="seriesId" value={sr.id} />
@@ -388,14 +410,14 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                 const past = new Date(s.ends_at) <= now;
                 const kindLabel = sessionKindLabel(s.kind);
                 const rowTypes = normaliseSessionTypes([...savedTypes, kindLabel]);
-                const sessionDay = berlinDay(s.starts_at);
+                const sessionDay = berlinDay(s.starts_at, tz);
                 const duplicateDay = addDays(sessionDay, 7) >= today ? addDays(sessionDay, 7) : today;
                 return (
                   <li key={s.id} className={`card flex flex-col gap-3 ${past ? "opacity-60" : ""}`}>
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                        <span className="font-bold">{formatShortDay(s.starts_at)}</span>
-                        <span className="tabular-nums text-sm">{formatRange(s.starts_at, s.ends_at)}</span>
+                        <span className="font-bold">{formatShortDay(s.starts_at, tz)}</span>
+                        <span className="tabular-nums text-sm">{formatRange(s.starts_at, s.ends_at, tz)}</span>
                         {s.title && <span className="font-semibold text-sm text-fg">· {s.title}</span>}
                         {kindLabel && (
                           <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${sessionKindBadgeClass(s.kind, savedTypes)}`}>
@@ -452,6 +474,13 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
 
                     <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
                       <Link className="btn-secondary btn-sm" href={`${base}/admin/bookings?session=${s.id}`}>Bookings</Link>
+                      {!past && !s.cancelled && (
+                        <CopyLinkButton
+                          url={`${env.siteUrl()}${base}#day-${sessionDay}`}
+                          label="Copy day link"
+                          copiedLabel="Link copied"
+                        />
+                      )}
                       <AddSessionModal
                         action={addSession}
                         defaultDate={duplicateDay}
@@ -464,6 +493,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         settingsHref={`${base}/admin/settings#schedule_open_sessions_limit`}
                         retentionMode={project.retention_mode}
                         deleteAfter={project.delete_after}
+                        timezone={tz}
                         triggerLabel="Duplicate"
                         triggerClassName="btn-secondary btn-sm"
                         triggerIcon="copy"
@@ -472,8 +502,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           title: s.title ?? "",
                           kind: kindLabel,
                           day: duplicateDay,
-                          start: formatTime(s.starts_at),
-                          end: formatTime(s.ends_at),
+                          start: formatTime(s.starts_at, tz),
+                          end: formatTime(s.ends_at, tz),
                           room: s.room ?? "",
                           note: s.note ?? "",
                           turnMinutes: s.turn_minutes ? String(s.turn_minutes) : "",

@@ -66,6 +66,7 @@ type Props = {
   settingsHref: string;
   retentionMode?: RetentionMode;
   deleteAfter?: string | null;
+  timezone?: string | null;
   /** Optional prefilled values (used for "Duplicate" on an existing session card). */
   initial?: SessionDraft;
   triggerLabel?: string;
@@ -91,6 +92,7 @@ export function AddSessionModal({
   settingsHref,
   retentionMode = "semester",
   deleteAfter = null,
+  timezone = null,
   initial,
   triggerLabel = "Add session",
   triggerClassName = "btn btn-sm",
@@ -572,7 +574,7 @@ export function AddSessionModal({
                         First dates:{" "}
                         {previewDates
                           .slice(0, 3)
-                          .map((d) => formatShortDay(berlinMidnight(d)))
+                          .map((d) => formatShortDay(berlinMidnight(d, timezone), timezone))
                           .join(" · ")}
                         {previewDates.length > 3 ? " …" : ""}
                       </p>

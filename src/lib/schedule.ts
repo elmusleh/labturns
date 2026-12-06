@@ -171,7 +171,7 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
 }
 
 /** Groups schedule rows into session days, each a list of time slots. */
-export function groupDays(rows: ScheduleRow[], nowMs: number): ScheduleDay[] {
+export function groupDays(rows: ScheduleRow[], nowMs: number, tz?: string | null): ScheduleDay[] {
   const bySession = new Map<string, ScheduleRow[]>();
   for (const r of rows) bySession.set(r.session_id, [...(bySession.get(r.session_id) ?? []), r]);
 
@@ -189,7 +189,7 @@ export function groupDays(rows: ScheduleRow[], nowMs: number): ScheduleDay[] {
     }
     const last = slots.reduce((m, t) => (t.end > m ? t.end : m), slots[0].end);
     days.push({
-      day: berlinDay(s.starts_at), sessionId: s.session_id, first: slots[0].at, last,
+      day: berlinDay(s.starts_at, tz), sessionId: s.session_id, first: slots[0].at, last,
       sessionStart: s.session_starts_at, sessionEnd: s.session_ends_at, kind: s.session_kind,
       room: s.session_room, title: s.session_title ?? null, note: s.session_note, contact: s.session_contact ?? null, maxPeople: s.session_max_people,
       past: new Date(last).getTime() <= nowMs,

@@ -515,6 +515,7 @@ declare
   v_load record;
   v_seats int := p_seats;
   v_limit int;
+  v_hw_limit int;
   v_window int;
   v_id uuid;
 begin
@@ -542,8 +543,8 @@ begin
   if not v_turn.available then raise exception 'kit_unavailable' using errcode = 'P0001'; end if;
   if v_turn.ends_at <= now() then raise exception 'turn_ended' using errcode = 'P0001'; end if;
 
-  select p.seats_per_turn, p.max_upcoming_bookings, p.booking_window_days
-    into v_cap, v_limit, v_window
+  select p.seats_per_turn, p.max_upcoming_bookings, p.max_bookings_per_hardware, p.booking_window_days
+    into v_cap, v_limit, v_hw_limit, v_window
   from public.projects p where p.id = v_turn.project_id;
 
   if v_window is not null and v_turn.starts_at > now() + make_interval(days => v_window) then
@@ -563,12 +564,27 @@ begin
     raise exception 'invalid_seats' using errcode = 'P0001';
   end if;
 
-  -- Optional cap set by the coordinator, counted within this project.
+  -- Optional overall upcoming-booking cap set by the coordinator, counted within this project.
   if v_limit is not null and (
     select count(*) from public.bookings b join public.turns t on t.id = b.turn_id
     where b.user_id = v_uid and b.status = 'active' and b.project_id = v_turn.project_id and t.ends_at > now()
   ) >= v_limit then
     raise exception 'booking_limit' using errcode = 'P0001';
+  end if;
+
+  -- Optional per-hardware upcoming-booking cap set by the coordinator, counted within this project.
+  if v_hw_limit is not null and (
+    select count(*)
+    from public.bookings b
+    join public.turns t on t.id = b.turn_id
+    join public.kits k on k.id = t.kit_id
+    where b.user_id = v_uid
+      and b.status = 'active'
+      and b.project_id = v_turn.project_id
+      and k.lab_group_id = v_turn.lab_group_id
+      and t.ends_at > now()
+  ) >= v_hw_limit then
+    raise exception 'hardware_booking_limit' using errcode = 'P0001';
   end if;
 
   -- A person can't be in two places at once, whichever project.
@@ -594,7 +610,10 @@ begin
   delete from public.waitlist w
   where w.user_id = v_uid
     and w.lab_group_id = v_turn.lab_group_id
-    and (w.session_id = v_turn.session_id or w.session_id is null);
+    and (
+      w.session_id is null
+      or (w.session_id = v_turn.session_id and (w.slot_starts_at is null or w.slot_starts_at = v_turn.starts_at))
+    );
 
   return v_id;
 end;
@@ -753,6 +772,7 @@ declare
   v_src public.bookings%rowtype;
   v_turn record;
   v_limit int;
+  v_hw_limit int;
   v_new_id uuid;
 begin
   if v_uid is null then
@@ -787,13 +807,30 @@ begin
   if not v_turn.available then raise exception 'kit_unavailable' using errcode = 'P0001'; end if;
   if v_turn.ends_at <= now() then raise exception 'turn_ended' using errcode = 'P0001'; end if;
 
-  -- Respect the project's optional upcoming-booking cap.
-  select p.max_upcoming_bookings into v_limit from public.projects p where p.id = v_src.project_id;
+  -- Respect the project's optional overall and per-hardware upcoming-booking caps.
+  select p.max_upcoming_bookings, p.max_bookings_per_hardware
+    into v_limit, v_hw_limit
+  from public.projects p where p.id = v_src.project_id;
+
   if v_limit is not null and (
     select count(*) from public.bookings b join public.turns t on t.id = b.turn_id
     where b.user_id = v_uid and b.status = 'active' and b.project_id = v_src.project_id and t.ends_at > now()
   ) >= v_limit then
     raise exception 'booking_limit' using errcode = 'P0001';
+  end if;
+
+  if v_hw_limit is not null and (
+    select count(*)
+    from public.bookings b
+    join public.turns t on t.id = b.turn_id
+    join public.kits k on k.id = t.kit_id
+    where b.user_id = v_uid
+      and b.status = 'active'
+      and b.project_id = v_src.project_id
+      and k.lab_group_id = v_turn.lab_group_id
+      and t.ends_at > now()
+  ) >= v_hw_limit then
+    raise exception 'hardware_booking_limit' using errcode = 'P0001';
   end if;
 
   -- Claimant cannot already hold a booking at this time (including in this same group).
@@ -818,7 +855,10 @@ begin
   delete from public.waitlist w
   where w.user_id = v_uid
     and w.lab_group_id = v_turn.lab_group_id
-    and (w.session_id = v_turn.session_id or w.session_id is null);
+    and (
+      w.session_id is null
+      or (w.session_id = v_turn.session_id and (w.slot_starts_at is null or w.slot_starts_at = v_turn.starts_at))
+    );
 
   return v_new_id;
 end;
@@ -1681,8 +1721,10 @@ Done early?: Finished ahead of time? Free the remaining time under My bookings â
     "retention_mode" "text" DEFAULT 'semester'::"text" NOT NULL,
     "rolling_retention_days" integer DEFAULT 30 NOT NULL,
     "purge_warning_sent_for" "date",
+    "max_bookings_per_hardware" smallint,
     CONSTRAINT "projects_delete_project_after_check" CHECK ((("delete_project_after" IS NULL) OR ("delete_project_after" >= "delete_after"))),
     CONSTRAINT "projects_description_check" CHECK (("char_length"("description") <= 500)),
+    CONSTRAINT "projects_max_bookings_per_hardware_check" CHECK ((("max_bookings_per_hardware" IS NULL) OR (("max_bookings_per_hardware" >= 1) AND ("max_bookings_per_hardware" <= 20)))),
     CONSTRAINT "projects_retention_mode_check" CHECK (("retention_mode" = ANY (ARRAY['semester'::"text", 'rolling'::"text"]))),
     CONSTRAINT "projects_rolling_retention_days_check" CHECK ((("rolling_retention_days" >= 1) AND ("rolling_retention_days" <= 365))),
     CONSTRAINT "projects_schedule_open_sessions_limit_check" CHECK ((("schedule_open_sessions_limit" IS NULL) OR (("schedule_open_sessions_limit" >= 1) AND ("schedule_open_sessions_limit" <= 50)))),
@@ -1720,6 +1762,8 @@ COMMENT ON COLUMN "public"."projects"."retention_mode" IS 'semester = purge all 
 COMMENT ON COLUMN "public"."projects"."rolling_retention_days" IS 'In rolling retention mode, days after a session ends before past bookings/waitlist/walkin records are purged (1-365).';
 
 COMMENT ON COLUMN "public"."projects"."purge_warning_sent_for" IS 'The delete_after date for which the 14-day pre-purge coordinator warning email was already sent.';
+
+COMMENT ON COLUMN "public"."projects"."max_bookings_per_hardware" IS 'Optional cap on upcoming active bookings one student may hold for the same hardware type (lab_group); null = no per-hardware cap.';
 
 CREATE TABLE IF NOT EXISTS "public"."rate_limits" (
     "key" "text" NOT NULL,
@@ -1836,7 +1880,11 @@ CREATE TABLE IF NOT EXISTS "public"."waitlist" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "notified_at" timestamp with time zone,
     "lab_group_id" "uuid",
-    "project_id" "uuid" NOT NULL
+    "project_id" "uuid" NOT NULL,
+    "slot_starts_at" timestamp with time zone,
+    "min_seats" integer DEFAULT 1 NOT NULL,
+    CONSTRAINT "waitlist_min_seats_check" CHECK ((("min_seats" >= 1) AND ("min_seats" <= 20))),
+    CONSTRAINT "waitlist_slot_requires_session_check" CHECK ((("slot_starts_at" IS NULL) OR ("session_id" IS NOT NULL)))
 );
 
 ALTER TABLE "public"."waitlist" OWNER TO "postgres";
@@ -1984,9 +2032,11 @@ CREATE INDEX "waitlist_project_idx" ON "public"."waitlist" USING "btree" ("proje
 
 CREATE INDEX "waitlist_project_user_idx" ON "public"."waitlist" USING "btree" ("project_id", "user_id");
 
-CREATE UNIQUE INDEX "waitlist_user_group_any" ON "public"."waitlist" USING "btree" ("user_id", "lab_group_id") WHERE ("session_id" IS NULL);
+CREATE UNIQUE INDEX "waitlist_user_group_any" ON "public"."waitlist" USING "btree" ("user_id", "lab_group_id") WHERE (("session_id" IS NULL) AND ("slot_starts_at" IS NULL));
 
-CREATE UNIQUE INDEX "waitlist_user_group_session" ON "public"."waitlist" USING "btree" ("user_id", "lab_group_id", "session_id") WHERE ("session_id" IS NOT NULL);
+CREATE UNIQUE INDEX "waitlist_user_group_session" ON "public"."waitlist" USING "btree" ("user_id", "lab_group_id", "session_id") WHERE (("session_id" IS NOT NULL) AND ("slot_starts_at" IS NULL));
+
+CREATE UNIQUE INDEX "waitlist_user_group_slot" ON "public"."waitlist" USING "btree" ("user_id", "lab_group_id", "session_id", "slot_starts_at") WHERE (("session_id" IS NOT NULL) AND ("slot_starts_at" IS NOT NULL));
 
 CREATE INDEX "walkin_done_project_idx" ON "public"."walkin_done" USING "btree" ("project_id");
 
@@ -2184,6 +2234,8 @@ CREATE POLICY "waitlist_own_delete" ON "public"."waitlist" FOR DELETE TO "authen
 CREATE POLICY "waitlist_own_insert" ON "public"."waitlist" FOR INSERT TO "authenticated" WITH CHECK ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."can_participate_in_project"("project_id")));
 
 CREATE POLICY "waitlist_own_read" ON "public"."waitlist" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_project_admin"("project_id")));
+
+CREATE POLICY "waitlist_own_update" ON "public"."waitlist" FOR UPDATE TO "authenticated" USING (("user_id" = ( SELECT "auth"."uid"() AS "uid"))) WITH CHECK (("user_id" = ( SELECT "auth"."uid"() AS "uid")));
 
 ALTER TABLE "public"."walkin_done" ENABLE ROW LEVEL SECURITY;
 

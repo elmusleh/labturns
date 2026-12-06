@@ -67,9 +67,20 @@ describe("excel export helpers", () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as unknown as ArrayBuffer);
     expect(wb.worksheets.map((w) => w.name)[0]).toBe("Bookings");
-    expect(wb.worksheets.length).toBe(2);
+    expect(wb.worksheets.map((w) => w.name)[1]).toBe("Utilization (anonymous)");
+    expect(wb.worksheets.length).toBe(3);
     const bookingsSheet = wb.getWorksheet("Bookings")!;
     expect(bookingsSheet.getRow(2).getCell(9).value).toBe("student@stud.th-deg.de");
     expect(bookingsSheet.getRow(2).getCell(10).value).toBe("'=EVIL()");
+
+    // Anonymous utilization sheet must aggregate counts and contain zero email addresses
+    const utilSheet = wb.getWorksheet("Utilization (anonymous)")!;
+    const utilValues: string[] = [];
+    utilSheet.eachRow((row) => {
+      row.eachCell((cell) => utilValues.push(String(cell.value ?? "")));
+    });
+    expect(utilValues.join(" ")).not.toContain("@");
+    expect(utilValues).toContain("Pendulum cart");
+    expect(utilValues).toContain("30%");
   });
 });

@@ -24,8 +24,8 @@ function requestTime(): number {
   return new Date().getTime();
 }
 
-function BookingCard({ b, nowMs, base }: { b: MyBooking; nowMs: number; base: string }) {
-  const rel = relativeTurn(b.starts_at, b.ends_at, nowMs);
+function BookingCard({ b, nowMs, base, tz }: { b: MyBooking; nowMs: number; base: string; tz?: string | null }) {
+  const rel = relativeTurn(b.starts_at, b.ends_at, nowMs, tz);
   return (
     <li className="card flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-4">
@@ -35,7 +35,7 @@ function BookingCard({ b, nowMs, base }: { b: MyBooking; nowMs: number; base: st
         </span>
         <div>
           <p className="flex flex-wrap items-baseline gap-x-2 font-semibold">
-            <span>{formatDay(b.starts_at)} · {formatRange(b.starts_at, b.ends_at)}</span>
+            <span>{formatDay(b.starts_at, tz)} · {formatRange(b.starts_at, b.ends_at, tz)}</span>
             <span className="rounded bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent">{rel}</span>
           </p>
           <p>{b.hardware} <span className="muted">({b.kit}){b.room ? ` · ${b.room}` : ""}</span></p>
@@ -44,7 +44,7 @@ function BookingCard({ b, nowMs, base }: { b: MyBooking; nowMs: number; base: st
           </p>
         </div>
       </div>
-      <Link className="btn btn-sm" href={manageHref(base, b)} aria-label={`Manage booking: group ${b.letter ?? ""}, ${formatDay(b.starts_at)}`}>
+      <Link className="btn btn-sm" href={manageHref(base, b)} aria-label={`Manage booking: group ${b.letter ?? ""}, ${formatDay(b.starts_at, tz)}`}>
         Manage
       </Link>
     </li>
@@ -55,6 +55,7 @@ function BookingCard({ b, nowMs, base }: { b: MyBooking; nowMs: number; base: st
 export default async function MePage({ searchParams }: PageProps<"/[project]/me">) {
   const [user, sp, project, supabase] = await Promise.all([requireUser(), searchParams, requireProject(), createClient()]);
   const base = projectHref(project.project_slug);
+  const tz = project.timezone;
   const nowMs = requestTime();
   const nowIso = new Date(nowMs).toISOString();
   const [{ upcoming, past }, { data: waitlist }, { data: staffCancelled }, blockers] = await Promise.all([
@@ -114,7 +115,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
             <Link className="btn" href={base}>See free times</Link>
           </div>
         ) : (
-          <ul className="flex flex-col gap-3">{upcoming.map((b) => <BookingCard key={b.id} b={b} nowMs={nowMs} base={base} />)}</ul>
+          <ul className="flex flex-col gap-3">{upcoming.map((b) => <BookingCard key={b.id} b={b} nowMs={nowMs} base={base} tz={tz} />)}</ul>
         )}
       </section>
 
@@ -131,7 +132,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
                 w.session_id && w.slot_starts_at
                   ? `${base}/book/time?s=${encodeURIComponent(w.session_id)}&at=${encodeURIComponent(w.slot_starts_at)}`
                   : session
-                    ? `${base}#day-${berlinDay(session.starts_at)}`
+                    ? `${base}#day-${berlinDay(session.starts_at, tz)}`
                     : null;
               return (
                 <li key={w.id} className="card flex flex-wrap items-center justify-between gap-3">
@@ -140,9 +141,9 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
                     <span>
                       ·{" "}
                       {w.slot_starts_at
-                        ? `${formatShortDay(w.slot_starts_at)}, ${formatTime(w.slot_starts_at)}`
+                        ? `${formatShortDay(w.slot_starts_at, tz)}, ${formatTime(w.slot_starts_at, tz)}`
                         : session
-                          ? `${formatShortDay(session.starts_at)} (any time)`
+                          ? `${formatShortDay(session.starts_at, tz)} (any time)`
                           : "New sessions or freed spots"}
                     </span>
                     {minSeats > 1 && (
@@ -174,7 +175,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
           <ul className="muted mt-2 flex flex-col gap-1 text-sm">
             {past.reverse().map((b) => (
               <li key={b.id}>
-                {formatShortDay(b.starts_at)} {formatRange(b.starts_at, b.ends_at)} · group {b.letter ?? "?"} · {b.hardware}
+                {formatShortDay(b.starts_at, tz)} {formatRange(b.starts_at, b.ends_at, tz)} · group {b.letter ?? "?"} · {b.hardware}
               </li>
             ))}
           </ul>
@@ -189,7 +190,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
               Rolling cleanup · {project.rolling_retention_days}d
             </span>
           ) : (() => {
-            const cd = deletionCountdown(project.delete_after, nowMs);
+            const cd = deletionCountdown(project.delete_after, nowMs, tz);
             return cd ? (
               <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent tabular-nums">
                 Auto-delete {cd.label}

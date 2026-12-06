@@ -114,6 +114,7 @@ export type NotifySessionOption = {
 export function buildNotifyCatalog(
   upcomingDays: readonly ScheduleDay[],
   hardwareIds: readonly string[],
+  tz?: string | null,
 ): { sessions: NotifySessionOption[]; hasAnyFullSlot: boolean } {
   let hasAnyFullSlot = false;
   const sessions: NotifySessionOption[] = [];
@@ -137,10 +138,10 @@ export function buildNotifyCatalog(
       return {
         sessionId: d.sessionId,
         day: d.day,
-        dayLabel: formatShortDay(d.first),
+        dayLabel: formatShortDay(d.first, tz),
         slotAt: s.at,
         slotEnd: s.end,
-        timeLabel: formatRange(s.at, s.end),
+        timeLabel: formatRange(s.at, s.end, tz),
         freeByHardware,
         totalFree: s.free,
       };
@@ -149,7 +150,7 @@ export function buildNotifyCatalog(
     sessions.push({
       id: d.sessionId,
       day: d.day,
-      label: `${formatShortDay(d.first)} · ${formatRange(d.sessionStart, d.sessionEnd)}`,
+      label: `${formatShortDay(d.first, tz)} · ${formatRange(d.sessionStart, d.sessionEnd, tz)}`,
       maxFreeByHardware,
       slots,
     });

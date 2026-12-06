@@ -40,12 +40,14 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const preselectSeats = Number.isInteger(rawSeats) && rawSeats >= 1 && rawSeats <= 20 ? rawSeats : undefined;
   if (!sessionId || !at) notFound();
 
-  const dayStr = berlinDay(at);
+  const project = await requireProject();
+  const tz = project.timezone;
+  const dayStr = berlinDay(at, tz);
   const [rows, mine] = await Promise.all([
-    getPublicSchedule(berlinMidnight(dayStr), berlinMidnight(addDays(dayStr, 1))),
+    getPublicSchedule(berlinMidnight(dayStr, tz), berlinMidnight(addDays(dayStr, 1), tz)),
     getMyUpcoming(),
   ]);
-  const day = groupDays(rows.filter((r) => r.session_id === sessionId), requestTime())[0];
+  const day = groupDays(rows.filter((r) => r.session_id === sessionId), requestTime(), tz)[0];
   const found = day?.slots.find((s) => Date.parse(s.at) === at.getTime());
   if (!day || !found) notFound();
 
@@ -61,7 +63,6 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const ret = timeHref(base, t, letter, moving?.id);
   const anyFree = t.groups.some((g) => g.free > 0);
 
-  const project = await requireProject();
   const domainAllowed = isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const supabase = await createClient();
   const [{ data: waiting }, settings] = await Promise.all([
@@ -73,16 +74,16 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const live = t.started && !t.ended;
   const windowDays = settings?.booking_window_days ?? null;
   const tooEarly = Boolean(windowDays && Date.parse(t.at) > requestTime() + windowDays * 86_400_000);
-  const opensOn = tooEarly && windowDays ? formatDay(new Date(Date.parse(t.at) - windowDays * 86_400_000)) : null;
+  const opensOn = tooEarly && windowDays ? formatDay(new Date(Date.parse(t.at) - windowDays * 86_400_000), tz) : null;
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
-      <BackLink href={moving ? `${base}?move=${moving.id}#day-${berlinDay(t.at)}` : `${base}#day-${berlinDay(t.at)}`} label="Back to schedule" />
+      <BackLink href={moving ? `${base}?move=${moving.id}#day-${berlinDay(t.at, tz)}` : `${base}#day-${berlinDay(t.at, tz)}`} label="Back to schedule" />
       <header className="flex flex-col gap-1">
         <p className="eyebrow">
-          {[sessionKindLabel(day.kind), formatDay(t.at)].filter(Boolean).join(" · ")}
+          {[sessionKindLabel(day.kind), formatDay(t.at, tz)].filter(Boolean).join(" · ")}
         </p>
-        <h1 className="text-3xl font-extrabold">{moving ? "Move to" : "Book"} {formatRange(t.at, t.end)}</h1>
+        <h1 className="text-3xl font-extrabold">{moving ? "Move to" : "Book"} {formatRange(t.at, t.end, tz)}</h1>
         <p className="muted">
           {live ? "In progress · " : ""}
           {t.free > 0 ? `${t.free} of ${t.capacity} places free` : "Full"}
@@ -94,7 +95,7 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
       {moving && (
         <p className="rounded-lg border-2 border-accent bg-accent-soft px-4 py-3">
           Moving your booking for <b>{moving.seats} {moving.seats === 1 ? "person" : "people"}</b> from group {moving.letter},{" "}
-          {formatDay(moving.starts_at)} {formatRange(moving.starts_at, moving.ends_at)}. Your old place is freed only when the move succeeds.
+          {formatDay(moving.starts_at, tz)} {formatRange(moving.starts_at, moving.ends_at, tz)}. Your old place is freed only when the move succeeds.
         </p>
       )}
       {live && (
@@ -102,9 +103,24 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
           <b>This session is already in progress.</b> Booking claims a free spot — walk-ins already using a kit keep priority.
         </p>
       )}
-      {!moving && settings?.max_upcoming_bookings && (
+      {!moving && (settings?.max_upcoming_bookings || settings?.max_bookings_per_hardware) && (
         <p className="muted text-sm">
-          Note: you can hold up to <b>{settings.max_upcoming_bookings}</b> upcoming {settings.max_upcoming_bookings === 1 ? "booking" : "bookings"} at once ({mine.length} currently booked). Once a visit finishes, you can book again.
+          Note:{" "}
+          {settings.max_upcoming_bookings ? (
+            <>
+              you can hold up to <b>{settings.max_upcoming_bookings}</b> upcoming{" "}
+              {settings.max_upcoming_bookings === 1 ? "booking" : "bookings"} at once ({mine.length} currently booked)
+              {settings.max_bookings_per_hardware ? ", and " : ". "}
+            </>
+          ) : null}
+          {settings.max_bookings_per_hardware ? (
+            <>
+              {settings.max_upcoming_bookings ? "at most " : "you can hold at most "}
+              <b>{settings.max_bookings_per_hardware}</b> upcoming{" "}
+              {settings.max_bookings_per_hardware === 1 ? "booking" : "bookings"} per hardware type.{" "}
+            </>
+          ) : null}
+          Once a visit finishes, you can book again.
         </p>
       )}
 
@@ -118,7 +134,7 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
 
       {clash && !t.ended && (
         <p className="rounded-md border border-warn bg-warn-bg px-3 py-2 text-sm text-warn">
-          You already have a booking at {formatRange(clash.starts_at, clash.ends_at)} that day.{" "}
+          You already have a booking at {formatRange(clash.starts_at, clash.ends_at, tz)} that day.{" "}
           <Link className="link" href={manageHref(base, clash)}>Open it</Link> and choose <b>Change time or group</b> to switch.
         </p>
       )}
@@ -148,7 +164,7 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
         <section className="card flex flex-col gap-3" aria-labelledby="wait">
           <h2 id="wait" className="text-xl font-semibold">This time is full</h2>
           <form action={joinWaitlist} className="flex flex-col gap-3">
-            <p>Get notified by email with a direct booking link if spots open up at <b>{formatRange(t.at, t.end)}</b>. First to book gets it.</p>
+            <p>Get notified by email with a direct booking link if spots open up at <b>{formatRange(t.at, t.end, tz)}</b>. First to book gets it.</p>
             <input type="hidden" name="sessionId" value={sessionId} />
             <input type="hidden" name="slotAt" value={new Date(t.at).toISOString()} />
             <input type="hidden" name="return" value={ret} />

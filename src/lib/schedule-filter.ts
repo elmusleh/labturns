@@ -111,14 +111,14 @@ export function isoWeekday(day: string): number {
   return u === 0 ? 7 : u;
 }
 
-/** Hour (0..23) in Europe/Berlin for a slot start ISO timestamp. */
-export function slotBerlinHour(startsAt: string): number {
-  const [h] = formatTime(startsAt).split(":").map(Number);
+/** Hour (0..23) in the lab's timezone (defaults to Europe/Berlin) for a slot start ISO timestamp. */
+export function slotBerlinHour(startsAt: string, tz?: string | null): number {
+  const [h] = formatTime(startsAt, tz).split(":").map(Number);
   return Number.isFinite(h) ? h : 0;
 }
 
 /** Extracts all available filter facets from the upcoming schedule days. */
-export function extractFilterOptions(days: ScheduleDay[]): FilterOptions {
+export function extractFilterOptions(days: ScheduleDay[], tz?: string | null): FilterOptions {
   const hwMap = new Map<string, { id: string; name: string; labs: string | null; sort: number }>();
   const weekdaySet = new Set<number>();
   const kindSet = new Set<string>();
@@ -132,7 +132,7 @@ export function extractFilterOptions(days: ScheduleDay[]): FilterOptions {
     if (d.kind) kindSet.add(d.kind);
     if (d.room) roomSet.add(d.room);
     for (const s of d.slots) {
-      const hr = slotBerlinHour(s.at);
+      const hr = slotBerlinHour(s.at, tz);
       if (hr < 12) hasAm = true;
       else hasPm = true;
       for (const h of s.hardware) {
@@ -168,6 +168,7 @@ export function filterScheduleDays(
   days: ScheduleDay[],
   f: ScheduleFilters,
   mineTurnIds?: Set<string>,
+  tz?: string | null,
 ): ScheduleDay[] {
   if (countActiveFilters(f) === 0) return days;
 
@@ -187,7 +188,7 @@ export function filterScheduleDays(
 
     for (const slot of d.slots) {
       if (f.tod) {
-        const hr = slotBerlinHour(slot.at);
+        const hr = slotBerlinHour(slot.at, tz);
         if (f.tod === "am" && hr >= 12) continue;
         if (f.tod === "pm" && hr < 12) continue;
       }

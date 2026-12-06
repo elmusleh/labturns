@@ -9,8 +9,8 @@ import { projectLabel, projectShortName } from "@/lib/brand";
 import { groupDays, type ScheduleRow } from "@/lib/schedule";
 import { filterEligibleWaitlist, maxFreeSeatsForHardware } from "@/lib/waitlist";
 
-type ProjectRef = { id: string; project_slug: string; course_name: string; course_code: string; term_label: string; waitlist_enabled: boolean; coordinator_email: string | null };
-const PROJECT_REF = "project:projects(id, project_slug, course_name, course_code, term_label, waitlist_enabled, coordinator_email)";
+type ProjectRef = { id: string; project_slug: string; course_name: string; course_code: string; term_label: string; waitlist_enabled: boolean; coordinator_email: string | null; timezone: string };
+const PROJECT_REF = "project:projects(id, project_slug, course_name, course_code, term_label, waitlist_enabled, coordinator_email, timezone)";
 
 /** "[MRO-M-1] …" subject, project in the footer, and per-lab Reply-To (works without a URL, e.g. in cron). */
 function forProject(email: Email, p: ProjectRef | null | undefined): Email {
@@ -55,11 +55,12 @@ export async function notifySeatClaimed(sourceBookingId: string, remainingSeats:
 }
 
 function turnInfo(b: BookingRow): tpl.TurnInfo {
+  const tz = b.turn?.session?.project?.timezone;
   return {
     lab: (b.turn?.letter ? `Group ${b.turn.letter} · ` : "") + (b.turn?.kit?.lab_group?.name.split(" · ")[0] ?? b.lab?.title ?? "Lab"),
     kit: b.turn?.kit?.label ?? "unit",
-    day: b.turn ? formatDay(b.turn.starts_at) : "",
-    time: b.turn ? formatRange(b.turn.starts_at, b.turn.ends_at) : "",
+    day: b.turn ? formatDay(b.turn.starts_at, tz) : "",
+    time: b.turn ? formatRange(b.turn.starts_at, b.turn.ends_at, tz) : "",
     room: b.turn?.session?.room ?? null,
     note: b.turn?.kit?.lab_group?.note ?? null,
   };
@@ -111,6 +112,7 @@ async function computeAvailableSeats(
   sessionId: string,
   hardwareId: string,
   slotStartsAt: string | null,
+  tz?: string | null,
 ): Promise<{ maxFree: number; slotStartsAt: string | null; slotEndsAt: string | null }> {
   const admin = createAdminClient();
   const { data: sess } = await admin.from("sessions").select("starts_at, ends_at, cancelled").eq("id", sessionId).maybeSingle();
@@ -123,7 +125,7 @@ async function computeAvailableSeats(
     p_to: sess.ends_at,
   });
   const sessionRows = ((rows ?? []) as unknown as ScheduleRow[]).filter((r) => r.session_id === sessionId);
-  const days = groupDays(sessionRows, Date.now());
+  const days = groupDays(sessionRows, Date.now(), tz);
   const slots = days[0]?.slots ?? [];
 
   if (slotStartsAt) {
@@ -176,7 +178,7 @@ export async function notifyWaitlist(
   const lab = hw ? { title: hw.name.split(" · ")[0] } : null;
   if (!waiting?.length || !lab || !session || new Date(session.ends_at) <= new Date()) return 0;
 
-  const avail = await computeAvailableSeats(project.id, sessionId, hardwareId, opts?.slotStartsAt ?? null);
+  const avail = await computeAvailableSeats(project.id, sessionId, hardwareId, opts?.slotStartsAt ?? null, project.timezone);
   if (avail.maxFree <= 0) return 0;
 
   const eligible = filterEligibleWaitlist(waiting, {
@@ -197,14 +199,15 @@ export async function notifyWaitlist(
   const uniqueUserIds = [...rowsByUser.keys()];
   const emails = await emailsFor(uniqueUserIds);
 
+  const tz = project.timezone;
   const slotStart = avail.slotStartsAt;
   const slotEnd = opts?.slotEndsAt ?? avail.slotEndsAt;
   const url =
     slotStart && opts?.reason !== "new_session"
       ? `${projectHome(project)}/book/time?s=${encodeURIComponent(sessionId)}&at=${encodeURIComponent(slotStart)}`
-      : `${projectHome(project)}#day-${berlinDay(session.starts_at)}`;
-  const day = formatShortDay(slotStart ?? session.starts_at);
-  const time = slotStart && slotEnd && opts?.reason !== "new_session" ? formatRange(slotStart, slotEnd) : undefined;
+      : `${projectHome(project)}#day-${berlinDay(session.starts_at, tz)}`;
+  const day = formatShortDay(slotStart ?? session.starts_at, tz);
+  const time = slotStart && slotEnd && opts?.reason !== "new_session" ? formatRange(slotStart, slotEnd, tz) : undefined;
 
   const notifiedRowIds: string[] = [];
   let sent = 0;

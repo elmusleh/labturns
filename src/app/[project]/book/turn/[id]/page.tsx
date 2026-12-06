@@ -45,10 +45,11 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
     );
   }
 
+  const tz = settings?.timezone;
   const now = requestTime();
-  const dayStr = berlinDay(b.starts_at);
-  const rows = await getPublicSchedule(berlinMidnight(dayStr), berlinMidnight(addDays(dayStr, 1)));
-  const slot = groupDays(rows.filter((r) => r.session_id === b.sessionId), now)[0]?.slots.find(
+  const dayStr = berlinDay(b.starts_at, tz);
+  const rows = await getPublicSchedule(berlinMidnight(dayStr, tz), berlinMidnight(addDays(dayStr, 1), tz));
+  const slot = groupDays(rows.filter((r) => r.session_id === b.sessionId), now, tz)[0]?.slots.find(
     (s) => Date.parse(s.at) === Date.parse(b.starts_at),
   );
   const group = slot?.groups.find((g) => g.turnId === b.turnId);
@@ -58,7 +59,7 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
   const live = started && !ended;
   const maxSeats = group ? group.free + b.seats : b.seats;
   const others = group ? group.taken - b.seats : 0;
-  const when = `${formatDay(b.starts_at)}, ${formatRange(b.starts_at, b.ends_at)}`;
+  const when = `${formatDay(b.starts_at, tz)}, ${formatRange(b.starts_at, b.ends_at, tz)}`;
   const section = "card flex flex-col gap-4";
 
   const joinUrl = b.letter

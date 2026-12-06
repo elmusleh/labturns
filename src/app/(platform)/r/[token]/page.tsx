@@ -30,6 +30,7 @@ export default async function ReminderPage({ params, searchParams }: PageProps<"
     );
   }
   const active = status?.status === "active";
+  const tz = booking.turn.session?.project?.timezone;
   return (
     <div className="mx-auto flex max-w-md flex-col gap-6">
       <h1 className="text-3xl font-extrabold">Your lab turn</h1>
@@ -39,7 +40,7 @@ export default async function ReminderPage({ params, searchParams }: PageProps<"
           {booking.turn.letter ? `Group ${booking.turn.letter} · ` : ""}
           {booking.turn.kit?.lab_group?.name.split(" · ")[0] ?? booking.lab?.title} · {booking.turn.kit?.label}
         </p>
-        <p>{formatDay(booking.turn.starts_at)}, {formatRange(booking.turn.starts_at, booking.turn.ends_at)}</p>
+        <p>{formatDay(booking.turn.starts_at, tz)}, {formatRange(booking.turn.starts_at, booking.turn.ends_at, tz)}</p>
         {booking.turn.session?.room && <p className="muted">{booking.turn.session.room}</p>}
       </div>
       {active ? (

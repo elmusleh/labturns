@@ -5,12 +5,10 @@ import { BackLink } from "@/components/BackLink";
 import { getPublicSettings } from "@/lib/public";
 import { sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatRange } from "@/lib/time";
+import { formatRange, formatWeekday } from "@/lib/time";
 import { projectPath, requireProject } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Guide" };
-
-const WEEKDAY_FMT = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "Europe/Berlin" });
 
 type SessionPattern = {
   key: string;
@@ -23,12 +21,13 @@ type SessionPattern = {
 /** Summarizes distinct recurring session patterns from actual scheduled sessions. */
 function summarizeSessions(
   sessions: { starts_at: string; ends_at: string; kind: string; room: string | null }[],
+  tz?: string | null,
 ): SessionPattern[] {
   const seen = new Map<string, SessionPattern>();
   for (const se of sessions) {
-    const weekday = WEEKDAY_FMT.format(new Date(se.starts_at));
+    const weekday = formatWeekday(se.starts_at, tz);
     const kindLabel = sessionKindLabel(se.kind);
-    const time = formatRange(se.starts_at, se.ends_at);
+    const time = formatRange(se.starts_at, se.ends_at, tz);
     const room = se.room?.trim() || null;
     const key = `${weekday}|${kindLabel.toLowerCase()}|${time}|${room ?? ""}`;
     if (!seen.has(key)) seen.set(key, { key, weekday, kindLabel, time, room });
@@ -86,7 +85,7 @@ export default async function GuidePage() {
     })
     .filter((h) => h.units > 0);
 
-  const sessionPatterns = summarizeSessions(sessionRows ?? []);
+  const sessionPatterns = summarizeSessions(sessionRows ?? [], project.timezone);
   const keyPoints = parseKeyPoints(s?.guide_key_points);
 
   return (
@@ -120,6 +119,14 @@ export default async function GuidePage() {
                 <b>Booking limit:</b>{" "}
                 <span className="muted">
                   Up to {s.max_upcoming_bookings} upcoming {s.max_upcoming_bookings === 1 ? "booking" : "bookings"} at once.
+                </span>
+              </li>
+            )}
+            {s?.max_bookings_per_hardware && (
+              <li>
+                <b>Per-hardware limit:</b>{" "}
+                <span className="muted">
+                  Up to {s.max_bookings_per_hardware} upcoming {s.max_bookings_per_hardware === 1 ? "booking" : "bookings"} per hardware type at once.
                 </span>
               </li>
             )}

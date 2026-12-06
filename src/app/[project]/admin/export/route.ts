@@ -80,16 +80,17 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
     note: r.admin_note ?? "",
   }));
 
-  const dateStamp = new Date().toISOString().slice(0, 10);
+  const tz = p.timezone;
+  const dateStamp = berlinDay(new Date(), tz);
   const suffix = scope === "all" ? "all" : "upcoming";
 
   if (format === "xlsx") {
     const now = Date.now();
-    const today = berlinDay(new Date(now));
-    const schedRows = await getPublicSchedule(berlinMidnight(addDays(today, -60)), berlinMidnight(addDays(today, 139)), p.id, { fresh: true });
-    const allDays = groupDays(schedRows, now);
+    const today = berlinDay(new Date(now), tz);
+    const schedRows = await getPublicSchedule(berlinMidnight(addDays(today, -60), tz), berlinMidnight(addDays(today, 139), tz), p.id, { fresh: true });
+    const allDays = groupDays(schedRows, now, tz);
     const days = scope === "all" ? allDays : allDays.filter((d) => !d.past);
-    const buf = await buildAdminExportWorkbook(projectLabel(p), rows, days);
+    const buf = await buildAdminExportWorkbook(projectLabel(p), rows, days, tz);
     return new NextResponse(new Uint8Array(buf), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -103,8 +104,8 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
     ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Student email", "Note"].map(csv).join(","),
     ...rows.map((r) =>
       [
-        formatShortDay(r.startsAt),
-        formatRange(r.startsAt, r.endsAt),
+        formatShortDay(r.startsAt, tz),
+        formatRange(r.startsAt, r.endsAt, tz),
         r.groupLetter ? `Group ${r.groupLetter}` : "",
         r.hardware,
         r.kit,

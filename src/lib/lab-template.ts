@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { berlinDay, formatTime } from "@/lib/time";
+import { berlinDay, formatTime, safeTimeZone } from "@/lib/time";
 
 export const LAB_TEMPLATE_SCHEMA = "labturns-template-v1" as const;
 export const MAX_TEMPLATE_BYTES = 100_000; // 100 KB cap against oversized uploads
@@ -30,8 +30,17 @@ const seriesSchema = z.object({
   gap_minutes: z.number().int().min(0).max(120).optional().default(0),
   max_people: z.number().int().min(1).max(500).nullable().optional().default(null),
   freq: z.enum(["daily", "weekly", "monthly", "yearly"]).default("weekly"),
-  interval_n: z.number().int().min(1).max(12).optional().default(1),
-  weekdays: z.array(z.number().int().min(0).max(6)).max(7).nullable().optional().default(null),
+  interval_n: z.number().int().min(1).max(52).optional().default(1),
+  weekdays: z
+    .array(z.number().int().min(0).max(7))
+    .max(7)
+    .nullable()
+    .optional()
+    .default(null)
+    .transform((arr) => {
+      if (!arr || arr.length === 0) return null;
+      return [...new Set(arr.map((n) => (n === 0 ? 7 : n)))].sort((a, b) => a - b);
+    }),
   monthly_mode: z.enum(["day_of_month", "nth_weekday"]).optional().default("day_of_month"),
   start_offset_days: z.number().int().min(0).max(60).optional().default(1),
   ends_type: z.enum(["never", "count"]).optional().default("never"),
@@ -71,12 +80,13 @@ export const labTemplateSchema = z.object({
     description: z.string().trim().max(500).optional().default(""),
     seats_per_turn: z.number().int().min(1).max(20).optional().default(5),
     turn_minutes: z.number().int().min(15).max(240).optional().default(60),
-    timezone: z.string().trim().max(60).optional().default("Europe/Berlin"),
+    timezone: z.string().trim().max(60).optional().default("Europe/Berlin").transform((v) => safeTimeZone(v)),
     max_upcoming_bookings: z.number().int().min(1).max(50).nullable().optional().default(null),
+    max_bookings_per_hardware: z.number().int().min(1).max(20).nullable().optional().default(null),
     booking_window_days: z.number().int().min(1).max(180).nullable().optional().default(null),
     schedule_open_sessions_limit: z.number().int().min(1).max(50).nullable().optional().default(10),
     waitlist_enabled: z.boolean().optional().default(true),
-    session_types: z.array(z.string().trim().min(1).max(40)).max(12).optional().default(["official", "optional"]),
+    session_types: z.array(z.string().trim().min(1).max(40)).max(20).optional().default(["Official session", "Optional slot"]),
     schedule_intro: z.string().trim().max(500).optional().default(""),
     schedule_end_enabled: z.boolean().optional().default(false),
     schedule_end_eyebrow: z.string().trim().max(120).optional().default(""),
@@ -124,6 +134,7 @@ type ExportProjectInput = {
   turn_minutes: number;
   timezone: string;
   max_upcoming_bookings: number | null;
+  max_bookings_per_hardware?: number | null;
   booking_window_days: number | null;
   schedule_open_sessions_limit: number | null;
   waitlist_enabled: boolean;
@@ -199,7 +210,8 @@ export function buildExportTemplate(
   sessions: ExportSessionInput[],
   now = new Date(),
 ): LabTemplate {
-  const today = berlinDay(now);
+  const tz = safeTimeZone(project.timezone);
+  const today = berlinDay(now, tz);
   const rawFaqs = Array.isArray(project.guide_faqs)
     ? project.guide_faqs
         .map((f) => faqSchema.safeParse(f))
@@ -252,9 +264,9 @@ export function buildExportTemplate(
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
     .slice(0, 20)
     .map((s) => ({
-      offset_days: dayDiff(today, berlinDay(s.starts_at)),
-      start_time: formatTime(s.starts_at),
-      end_time: formatTime(s.ends_at),
+      offset_days: dayDiff(today, berlinDay(s.starts_at, tz)),
+      start_time: formatTime(s.starts_at, tz),
+      end_time: formatTime(s.ends_at, tz),
       kind: s.kind,
       room: s.room,
       title: s.title,
@@ -277,10 +289,11 @@ export function buildExportTemplate(
       turn_minutes: project.turn_minutes,
       timezone: project.timezone,
       max_upcoming_bookings: project.max_upcoming_bookings,
+      max_bookings_per_hardware: project.max_bookings_per_hardware ?? null,
       booking_window_days: project.booking_window_days,
       schedule_open_sessions_limit: project.schedule_open_sessions_limit,
       waitlist_enabled: project.waitlist_enabled,
-      session_types: project.session_types?.length ? project.session_types : ["official", "optional"],
+      session_types: project.session_types?.length ? project.session_types : ["Official session", "Optional slot"],
       schedule_intro: project.schedule_intro ?? "",
       schedule_end_enabled: Boolean(project.schedule_end_enabled),
       schedule_end_eyebrow: project.schedule_end_eyebrow ?? "",

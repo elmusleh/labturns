@@ -39,6 +39,7 @@ describe("lab template export & import", () => {
         turn_minutes: 60,
         timezone: "Europe/Berlin",
         max_upcoming_bookings: 2,
+        max_bookings_per_hardware: 1,
         booking_window_days: 14,
         schedule_open_sessions_limit: 8,
         waitlist_enabled: true,
@@ -123,6 +124,7 @@ describe("lab template export & import", () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
 
+    expect(parsed.template.lab.max_bookings_per_hardware).toBe(1);
     expect(parsed.template.hardware[0].units).toEqual(["Robot 1"]);
     expect(parsed.template.recurring_series[0].start_time).toBe("09:45");
     expect(parsed.template.sessions).toHaveLength(1);
@@ -130,6 +132,32 @@ describe("lab template export & import", () => {
     // Privacy check: no domain restriction or coordinator email in exported template
     expect(json).not.toContain("allowed_domains");
     expect(json).not.toContain("coordinator_email");
+  });
+
+  it("accepts ISO Sunday (7) in recurring weekdays and normalises legacy 0 to 7", () => {
+    const withSunday = {
+      schema: LAB_TEMPLATE_SCHEMA,
+      lab: { course_name: "Weekend Lab" },
+      recurring_series: [
+        {
+          start_time: "10:00",
+          end_time: "12:00",
+          freq: "weekly",
+          weekdays: [6, 7],
+        },
+        {
+          start_time: "13:00",
+          end_time: "15:00",
+          freq: "weekly",
+          weekdays: [0, 2],
+        },
+      ],
+    };
+    const res = parseLabTemplate(JSON.stringify(withSunday));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.template.recurring_series[0].weekdays).toEqual([6, 7]);
+    expect(res.template.recurring_series[1].weekdays).toEqual([2, 7]);
   });
 
   it("rejects malformed, oversized, or wrong-schema template JSON", () => {

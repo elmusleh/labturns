@@ -23,6 +23,7 @@ import { sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { formatDay, formatRange, formatShortDay } from "@/lib/time";
+import { summarizeUtilizationFromTurns } from "@/lib/utilization";
 import { adminCancelBooking, adminMoveBooking, adminReserve } from "../actions";
 
 export const metadata: Metadata = { title: "Bookings" };
@@ -55,12 +56,13 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const [{ data: sessionsData }, { data: groups }] = await Promise.all([
     supabase
       .from("sessions")
-      .select("id, starts_at, ends_at, kind, cancelled")
+      .select("id, starts_at, ends_at, kind, cancelled, max_people")
       .eq("project_id", settings.id)
       .order("starts_at"),
     supabase.from("lab_groups").select("id, name, kits(id, available)").eq("project_id", settings.id).order("sort"),
   ]);
 
+  const tz = settings.timezone;
   const sessions = sessionsData ?? [];
   const now = new Date();
   const nowIso = now.toISOString();
@@ -125,6 +127,20 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const cap = settings.seats_per_turn;
   const exportScope = isAll || (singleSession && new Date(singleSession.ends_at) <= now) ? "all" : "upcoming";
 
+  const utilization = summarizeUtilizationFromTurns(
+    turns.map((t) => ({
+      sessionId: t.session_id,
+      startsAt: t.starts_at,
+      endsAt: t.ends_at,
+      hardware: splitGroupName(t.kit?.lab_group?.name ?? "Hardware").name,
+      kitAvailable: Boolean(t.kit?.available),
+      seatsTaken: t.bookings.filter((b) => b.status === "active").reduce((n, b) => n + b.seats, 0),
+      sessionMaxPeople: sessionById.get(t.session_id)?.max_people ?? null,
+    })),
+    cap,
+    tz,
+  );
+
   // Group turns by (session_id, starts_at) so multi-session view shows every day & time cleanly.
   const bySlot = new Map<string, { sessionId: string; at: string; end: string; turns: TurnWithBookings[] }>();
   for (const t of turns) {
@@ -152,12 +168,12 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     .map((s) => ({
       id: s.id,
       label: [
-        `${formatShortDay(s.starts_at)} ${formatRange(s.starts_at, s.ends_at)}`,
+        `${formatShortDay(s.starts_at, tz)} ${formatRange(s.starts_at, s.ends_at, tz)}`,
         sessionKindLabel(s.kind),
       ].filter(Boolean).join(" · "),
       slots: [...(slotsBySession.get(s.id)?.values() ?? [])]
         .sort((a, b) => a.at.localeCompare(b.at))
-        .map((sl) => ({ at: sl.at, label: formatRange(sl.at, sl.end) })),
+        .map((sl) => ({ at: sl.at, label: formatRange(sl.at, sl.end, tz) })),
     }));
   const reserveHardware = activeHardware.map((g) => ({ id: g.id, name: splitGroupName(g.name).name }));
 
@@ -173,7 +189,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
           if (!query) return true;
           const letter = (x.t.letter ?? "").toLowerCase();
           const hw = splitGroupName(x.t.kit?.lab_group?.name ?? "").name.toLowerCase();
-          const dayStr = formatShortDay(slot.at).toLowerCase();
+          const dayStr = formatShortDay(slot.at, tz).toLowerCase();
           const emailsMatch = x.active.some((b) => (b.user_id ? (emailOf.get(b.user_id) ?? "").toLowerCase().includes(query) : false));
           const notesMatch = x.active.some((b) => (b.admin_note ?? "").toLowerCase().includes(query));
           return letter === query || `group ${letter}` === query || hw.includes(query) || dayStr.includes(query) || emailsMatch || notesMatch;
@@ -258,7 +274,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
               <optgroup label="Upcoming sessions">
                 {upcomingSessions.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {formatShortDay(s.starts_at)} {formatRange(s.starts_at, s.ends_at)}
+                    {formatShortDay(s.starts_at, tz)} {formatRange(s.starts_at, s.ends_at, tz)}
                     {sessionKindLabel(s.kind) ? ` · ${sessionKindLabel(s.kind)}` : ""}
                     {s.cancelled ? " (cancelled)" : ""}
                   </option>
@@ -269,7 +285,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
               <optgroup label="Past sessions">
                 {pastSessions.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {formatShortDay(s.starts_at)} {formatRange(s.starts_at, s.ends_at)}
+                    {formatShortDay(s.starts_at, tz)} {formatRange(s.starts_at, s.ends_at, tz)}
                     {sessionKindLabel(s.kind) ? ` · ${sessionKindLabel(s.kind)}` : ""}
                     {s.cancelled ? " (cancelled)" : ""}
                   </option>
@@ -290,6 +306,91 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
         </div>
       </form>
 
+      {utilization.totalSlots > 0 && (
+        <details className="card no-print">
+          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-semibold select-none">
+            <span className="flex flex-wrap items-center gap-2">
+              <span>Utilization summary</span>
+              <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
+                {utilization.fillRatePct}% filled · {utilization.seatsBooked}/{utilization.seatsCapacity} seats
+              </span>
+            </span>
+            <span className="muted text-xs font-normal">Anonymous aggregates · 0% personal data</span>
+          </summary>
+          <div className="mt-4 flex flex-col gap-5 border-t border-line pt-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-lg border border-line bg-surface-muted/40 px-3 py-2.5">
+                <p className="muted text-xs">Overall fill rate</p>
+                <p className="mt-0.5 text-2xl font-extrabold tabular-nums">{utilization.fillRatePct}%</p>
+              </div>
+              <div className="rounded-lg border border-line bg-surface-muted/40 px-3 py-2.5">
+                <p className="muted text-xs">Seats booked</p>
+                <p className="mt-0.5 text-2xl font-extrabold tabular-nums">
+                  {utilization.seatsBooked} <span className="muted text-sm font-normal">/ {utilization.seatsCapacity}</span>
+                </p>
+              </div>
+              <div className="rounded-lg border border-line bg-surface-muted/40 px-3 py-2.5">
+                <p className="muted text-xs">Sessions</p>
+                <p className="mt-0.5 text-2xl font-extrabold tabular-nums">{utilization.totalSessions}</p>
+              </div>
+              <div className="rounded-lg border border-line bg-surface-muted/40 px-3 py-2.5">
+                <p className="muted text-xs">Full time slots</p>
+                <p className="mt-0.5 text-2xl font-extrabold tabular-nums">
+                  {utilization.fullSlots} <span className="muted text-sm font-normal">/ {utilization.totalSlots}</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              {utilization.byHardware.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">By hardware</h3>
+                  <ul className="flex flex-col gap-2 text-sm">
+                    {utilization.byHardware.map((h) => (
+                      <li key={h.hardware} className="flex flex-col gap-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="font-medium">{h.hardware}</span>
+                          <span className="muted text-xs tabular-nums">
+                            {h.seatsBooked}/{h.seatsCapacity} seats ({h.fillRatePct}%) · {h.turnsBooked}/{h.turnsOffered} turns
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
+                          <div className="h-full rounded-full bg-accent" style={{ width: `${h.fillRatePct}%` }} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {utilization.byTimeWindow.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Peak time windows</h3>
+                  <ul className="flex flex-col gap-2 text-sm">
+                    {utilization.byTimeWindow.slice(0, 6).map((tw) => (
+                      <li key={tw.timeWindow} className="flex flex-col gap-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="font-medium tabular-nums">{tw.timeWindow}</span>
+                          <span className="muted text-xs tabular-nums">
+                            {tw.seatsBooked}/{tw.seatsCapacity} seats ({tw.fillRatePct}%) · {tw.slotCount} {tw.slotCount === 1 ? "slot" : "slots"}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
+                          <div className="h-full rounded-full bg-accent" style={{ width: `${tw.fillRatePct}%` }} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+            <p className="muted text-xs">
+              Included as a separate <b>Utilization (anonymous)</b> tab when you download Excel (.xlsx) — safe to share for capacity planning or funding reports.
+            </p>
+          </div>
+        </details>
+      )}
+
       <section className="flex flex-col gap-4" aria-labelledby="all-bookings">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -304,7 +405,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
               {isMultiSession && visibleSessionIds.size > 0
                 ? ` across ${visibleSessionIds.size} ${visibleSessionIds.size === 1 ? "session" : "sessions"}`
                 : singleSession
-                  ? ` · ${formatDay(singleSession.starts_at)}${
+                  ? ` · ${formatDay(singleSession.starts_at, tz)}${
                       sessionKindLabel(singleSession.kind) || singleSession.cancelled
                         ? ` (${[sessionKindLabel(singleSession.kind), singleSession.cancelled ? "cancelled" : ""].filter(Boolean).join(", ")})`
                         : ""
@@ -324,8 +425,8 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                 <section key={`${slot.sessionId}|${slot.at}`} className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 className="text-lg font-semibold tabular-nums">
-                      {isMultiSession ? `${formatShortDay(slot.at)} · ` : ""}
-                      {formatRange(slot.at, slot.end)}
+                      {isMultiSession ? `${formatShortDay(slot.at, tz)} · ` : ""}
+                      {formatRange(slot.at, slot.end, tz)}
                     </h3>
                     <span className="muted text-sm tabular-nums">
                       {totalTaken} of {totalCap} places booked · {Math.max(totalCap - totalTaken, 0)} free
@@ -382,7 +483,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                               const studentEmail = b.user_id ? emailOf.get(b.user_id) ?? "" : "";
                               const summary = `${b.seats} ${b.seats === 1 ? "student" : "students"}${studentEmail ? ` · ${studentEmail}` : b.kind === "reserved" ? " · reserved by admin" : ""}`;
                               const mailHref = studentEmail
-                                ? `mailto:${studentEmail}?subject=${encodeURIComponent(`${projectShortName(settings)} lab · Group ${t.letter ?? "?"} (${formatShortDay(slot.at)}, ${formatRange(slot.at, slot.end)})`)}`
+                                ? `mailto:${studentEmail}?subject=${encodeURIComponent(`${projectShortName(settings)} lab · Group ${t.letter ?? "?"} (${formatShortDay(slot.at, tz)}, ${formatRange(slot.at, slot.end, tz)})`)}`
                                 : null;
 
                               return (

@@ -44,10 +44,11 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   if (user && project.status !== "draft") {
     after(() => rememberProject(project.id, user.id));
   }
+  const tz = project.timezone;
   const now = requestTime();
-  const today = berlinDay(new Date(now));
+  const today = berlinDay(new Date(now), tz);
   const [rows, mineList] = await Promise.all([
-    getPublicSchedule(berlinMidnight(today), berlinMidnight(addDays(today, 199)), project.id),
+    getPublicSchedule(berlinMidnight(today, tz), berlinMidnight(addDays(today, 199), tz), project.id),
     user ? getMyUpcoming() : Promise.resolve([]),
   ]);
   const settings = project;
@@ -61,9 +62,9 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   const mine = new Map(mineList.filter((b) => b.id !== moving?.id).map((b) => [b.turnId, manageHref(base, b)]));
   const mineTurnIds = [...mine.keys()];
   const mineTurnSet = new Set(mineTurnIds);
-  const mineDays = new Set(mineList.map((b) => berlinDay(b.starts_at)));
+  const mineDays = new Set(mineList.map((b) => berlinDay(b.starts_at, tz)));
 
-  const days = groupDays(rows, now);
+  const days = groupDays(rows, now, tz);
   // Past sessions and times that already ended today are gone: the list starts with what's next.
   const upcoming = days
     .filter((d) => !d.past)
@@ -78,8 +79,8 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   const openLimit = settings?.schedule_open_sessions_limit ?? null;
   const { visible: windowedUpcoming, hiddenCount } = applyRollingScheduleWindow(upcoming, openLimit, mineDays, showAll);
   const canCollapse = showAll && openLimit !== null && applyRollingScheduleWindow(upcoming, openLimit, mineDays, false).hiddenCount > 0;
-  const filterOptions = extractFilterOptions(windowedUpcoming);
-  const visibleDays = filterScheduleDays(windowedUpcoming, filters, mineTurnSet);
+  const filterOptions = extractFilterOptions(windowedUpcoming, tz);
+  const visibleDays = filterScheduleDays(windowedUpcoming, filters, mineTurnSet, tz);
   const bookPreselect = {
     hw: filters.hw.length === 1 ? filters.hw[0] : undefined,
     seats: filters.seats,
@@ -104,6 +105,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   const { sessions: notifySessions, hasAnyFullSlot } = buildNotifyCatalog(
     upcoming,
     notifyHardware.map((h) => h.id),
+    tz,
   );
   const seatsPerTurn = settings?.seats_per_turn ?? 5;
 
@@ -133,6 +135,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
               mineTurnIds={mineTurnIds}
               moveId={moving?.id}
               showAll={showAll}
+              tz={tz}
             />
           )}
           {user && domainAllowed && waitlistOn && hasAnyFullSlot && notifyHardware.length > 0 && (
@@ -189,9 +192,9 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
       {nextBooking && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm">
           <span>
-            <b>Your next turn:</b> {formatShortDay(nextBooking.starts_at)}, {formatRange(nextBooking.starts_at, nextBooking.ends_at)} ·{" "}
+            <b>Your next turn:</b> {formatShortDay(nextBooking.starts_at, tz)}, {formatRange(nextBooking.starts_at, nextBooking.ends_at, tz)} ·{" "}
             <b>Group {nextBooking.letter ?? "?"}</b> ({nextBooking.hardware.toLowerCase()}){" "}
-            <span className="muted">· {relativeTurn(nextBooking.starts_at, nextBooking.ends_at, now)}</span>
+            <span className="muted">· {relativeTurn(nextBooking.starts_at, nextBooking.ends_at, now, tz)}</span>
           </span>
           <Link className="btn-secondary btn-sm" href={manageHref(base, nextBooking)}>Manage</Link>
         </div>
@@ -200,7 +203,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
       {moving && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-accent bg-accent-soft px-4 py-3">
           <span>
-            <b>Moving your booking</b> (group {moving.letter}, {formatDay(moving.starts_at)} {formatRange(moving.starts_at, moving.ends_at)}).
+            <b>Moving your booking</b> (group {moving.letter}, {formatDay(moving.starts_at, tz)} {formatRange(moving.starts_at, moving.ends_at, tz)}).
             Pick a new time or group below; your place is kept until the new one is booked.
           </span>
           <Link className="btn-secondary !min-h-9 !py-1 text-sm" href={manageHref(base, moving)}>Cancel</Link>
@@ -261,6 +264,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
           <DayNav
             days={visibleDays.map((d) => ({ day: d.day, at: d.first, kind: d.kind, free: d.free, mine: mineDays.has(d.day) }))}
             today={today}
+            tz={tz}
           />
           <div className="mt-4 flex min-w-0 flex-col gap-10 lg:mt-0">
             {visibleDays.map((d) => (
@@ -273,6 +277,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 bookingWindowUntilMs={settings?.booking_window_days ? now + settings.booking_window_days * 86_400_000 : undefined}
                 bookingWindowDays={settings?.booking_window_days ?? null}
                 sessionTypes={settings?.session_types}
+                tz={tz}
                 notifyAction={
                   user && domainAllowed && waitlistOn && notifyHardware.length > 0 ? (
                     <NotifyMeButton
@@ -338,7 +343,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                       <>
                         <b>
                           {settings?.submission_label ? `${settings.submission_label}: ` : ""}
-                          {formatDay(submission)} {submission.getUTCFullYear()}.
+                          {formatDay(submission, tz)} {submission.getUTCFullYear()}.
                         </b>
                         {settings?.schedule_end_note ? " " : ""}
                       </>

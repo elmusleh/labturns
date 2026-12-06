@@ -27,7 +27,7 @@ import { normaliseSessionTypes, sessionKindLabel, splitGroupName } from "@/lib/s
 import { validateRetentionDates, validateSessionAgainstRetention } from "@/lib/retention";
 import { berlinInstant, materializeSeries, topUpProjectSeries, topUpSeriesForSession } from "@/lib/series";
 import { isoWeekday } from "@/lib/recurrence";
-import { berlinDay, formatDay, formatRange } from "@/lib/time";
+import { berlinDay, formatDay, formatRange, isValidTimeZone } from "@/lib/time";
 
 const uuid = z.uuid();
 const go = (path: string, key: "ok" | "error", code: string): never => redirect(`${path}${path.includes("?") ? "&" : "?"}${key}=${code}`);
@@ -74,6 +74,7 @@ export async function saveSettings(f: FormData) {
       allowed_domains: z.string().max(1000).default(""),
       seats_per_turn: z.coerce.number().int().min(1).max(20),
       turn_minutes: z.coerce.number().int().min(15).max(240),
+      timezone: z.string().trim().min(1).max(60).refine(isValidTimeZone).default("Europe/Berlin"),
       retention_mode: z.enum(["semester", "rolling"]).default("semester"),
       rolling_retention_days: z.coerce.number().int().min(1).max(365).default(30),
       last_regular_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")),
@@ -82,6 +83,7 @@ export async function saveSettings(f: FormData) {
       submission_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
       submission_label: z.string().max(120).default("Final report submission"),
       max_upcoming_bookings: z.string().default(""),
+      max_bookings_per_hardware: z.string().default(""),
       booking_window_days: z.string().default(""),
       schedule_open_sessions_limit: z.string().default(""),
       coordinator_email: z.string().max(254),
@@ -132,7 +134,7 @@ export async function saveSettings(f: FormData) {
       .limit(1)
       .maybeSingle();
     if (latestRow?.starts_at) {
-      latestUpcomingSessionDay = berlinDay(new Date(latestRow.starts_at));
+      latestUpcomingSessionDay = berlinDay(new Date(latestRow.starts_at), d.timezone);
     }
   }
   const retentionErr = validateRetentionDates({
@@ -157,6 +159,7 @@ export async function saveSettings(f: FormData) {
       allowed_domains: domains,
       seats_per_turn: d.seats_per_turn,
       turn_minutes: d.turn_minutes,
+      timezone: d.timezone,
       retention_mode: d.retention_mode,
       rolling_retention_days: d.rolling_retention_days,
       last_regular_day: d.last_regular_day || null,
@@ -165,6 +168,7 @@ export async function saveSettings(f: FormData) {
       submission_date: d.submission_date || null,
       submission_label: d.submission_label.trim(),
       max_upcoming_bookings: /^\d+$/.test(d.max_upcoming_bookings) && Number(d.max_upcoming_bookings) >= 1 ? Math.min(Number(d.max_upcoming_bookings), 50) : null,
+      max_bookings_per_hardware: /^\d+$/.test(d.max_bookings_per_hardware) && Number(d.max_bookings_per_hardware) >= 1 ? Math.min(Number(d.max_bookings_per_hardware), 20) : null,
       booking_window_days: /^\d+$/.test(d.booking_window_days) && Number(d.booking_window_days) >= 1 ? Math.min(Number(d.booking_window_days), 180) : null,
       schedule_open_sessions_limit: /^\d+$/.test(d.schedule_open_sessions_limit) && Number(d.schedule_open_sessions_limit) >= 1
         ? Math.min(Number(d.schedule_open_sessions_limit), 50)
@@ -471,8 +475,8 @@ export async function addSession(f: FormData) {
     .safeParse(Object.fromEntries(f));
   if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
   const d = parsed.data!;
-  const starts = berlinInstant(d.day, d.start);
-  const ends = berlinInstant(d.day, d.end);
+  const starts = berlinInstant(d.day, d.start, project.timezone);
+  const ends = berlinInstant(d.day, d.end, project.timezone);
   if (ends <= starts) go(`${base}/admin/sessions`, "error", "session_times");
 
   const sessionRetentionErr = validateSessionAgainstRetention({
@@ -621,6 +625,88 @@ export async function updateSessionRoom(f: FormData) {
     }
   }
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+/** Update a recurring series's metadata and optionally propagate changes to all upcoming non-cancelled sessions. */
+export async function updateSeriesFuture(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z
+    .object({
+      seriesId: uuid,
+      title: z.string().max(80).default(""),
+      kind: z.string().max(40).default(""),
+      room: z.string().max(80).default(""),
+      max_people: z.string().default(""),
+      contact: z.string().max(160).default(""),
+      note: z.string().max(500).default(""),
+      apply_future: z.enum(["yes", "no"]).default("yes"),
+    })
+    .safeParse(Object.fromEntries(f));
+  if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const d = parsed.data!;
+
+  const title = d.title.trim() || null;
+  const kind = sessionKindLabel(d.kind).slice(0, 40);
+  const newRoom = d.room.trim() || null;
+  const maxPeople = peopleLimit(d.max_people);
+  const contact = d.contact.trim() || null;
+  const note = d.note.trim() || null;
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("session_series")
+    .update({
+      title,
+      kind,
+      room: newRoom,
+      max_people: maxPeople,
+      contact,
+      note,
+    })
+    .eq("id", d.seriesId)
+    .eq("project_id", project.id);
+  if (error) go(`${base}/admin/sessions`, "error", "unknown");
+
+  await rememberSessionType(project, kind);
+
+  if (d.apply_future === "yes") {
+    const nowIso = new Date().toISOString();
+    const { data: futureSessions } = await supabase
+      .from("sessions")
+      .select("id, room")
+      .eq("series_id", d.seriesId)
+      .eq("project_id", project.id)
+      .eq("cancelled", false)
+      .gt("ends_at", nowIso);
+
+    const targets = futureSessions ?? [];
+    if (targets.length > 0) {
+      const targetIds = targets.map((s) => s.id);
+      const { error: sessErr } = await supabase
+        .from("sessions")
+        .update({
+          title,
+          kind,
+          room: newRoom,
+          max_people: maxPeople,
+          contact,
+          note,
+        })
+        .in("id", targetIds)
+        .eq("project_id", project.id);
+      if (sessErr) go(`${base}/admin/sessions`, "error", "unknown");
+
+      invalidateScheduleCache(project.id);
+      for (const s of targets) {
+        const oldRoom = s.room?.trim() || null;
+        if (oldRoom !== newRoom) {
+          await notifySessionRoomChanged(s.id, oldRoom);
+        }
+      }
+    }
+  }
+
+  go(`${base}/admin/sessions`, "ok", "series_updated");
 }
 
 /** Pause or resume automatic rolling generation for a recurring series. */
@@ -834,8 +920,8 @@ export async function adminReserve(f: FormData) {
         {
           lab: (updated?.letter ? `Group ${updated.letter} · ` : "") + hwName,
           kit: picked!.kit.label,
-          day: formatDay(picked!.starts_at),
-          time: formatRange(picked!.starts_at, picked!.ends_at),
+          day: formatDay(picked!.starts_at, project.timezone),
+          time: formatRange(picked!.starts_at, picked!.ends_at, project.timezone),
           room: session?.room ?? null,
           note: picked!.kit.lab_group?.note ?? null,
         },

@@ -27,6 +27,7 @@ type FilterButtonProps = {
   mineTurnIds: string[];
   moveId?: string;
   showAll?: boolean;
+  tz?: string | null;
 };
 
 /**
@@ -41,6 +42,7 @@ export function ScheduleFilterButton({
   mineTurnIds,
   moveId,
   showAll,
+  tz,
 }: FilterButtonProps) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -50,7 +52,7 @@ export function ScheduleFilterButton({
   const activeCount = countActiveFilters(active);
   const draftCount = countActiveFilters(draft);
   const mineSet = useMemo(() => new Set(mineTurnIds), [mineTurnIds]);
-  const previewDays = useMemo(() => filterScheduleDays(days, draft, mineSet), [days, draft, mineSet]);
+  const previewDays = useMemo(() => filterScheduleDays(days, draft, mineSet, tz), [days, draft, mineSet, tz]);
 
   const open = () => {
     setDraft(active);

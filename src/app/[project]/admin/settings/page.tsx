@@ -7,7 +7,7 @@ import { env } from "@/lib/env";
 import { suggestProjectSlug } from "@/lib/paths";
 import { parseGuideFaqs } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
-import { berlinDay } from "@/lib/time";
+import { berlinDay, COMMON_TIMEZONES, safeTimeZone } from "@/lib/time";
 import { requireAdmin } from "@/lib/auth";
 import { requireProject } from "@/lib/project";
 import { saveSettings } from "../actions";
@@ -38,7 +38,11 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
       .eq("active", true),
   ]);
   if (!s) return <p>Settings row missing. Run the seed.</p>;
-  const latestUpcomingSessionDay = latestSession?.starts_at ? berlinDay(new Date(latestSession.starts_at)) : null;
+  const currentTz = safeTimeZone(s.timezone);
+  const timezoneOptions = COMMON_TIMEZONES.some((z) => z.id === currentTz)
+    ? COMMON_TIMEZONES
+    : [{ id: currentTz, label: currentTz }, ...COMMON_TIMEZONES];
+  const latestUpcomingSessionDay = latestSession?.starts_at ? berlinDay(new Date(latestSession.starts_at), currentTz) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -80,9 +84,21 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             <Field id="seats_per_turn" label="Default seats per group" type="number" min={1} max={20} defaultValue={String(s.seats_per_turn)} />
             <Field id="turn_minutes" label="Default turn length (minutes)" type="number" min={15} max={240} step={5} defaultValue={String(s.turn_minutes)}
               hint="Used when a session leaves turn length empty." />
+            <div>
+              <label className="label" htmlFor="timezone">Lab timezone</label>
+              <select id="timezone" name="timezone" className="field" defaultValue={currentTz}>
+                {timezoneOptions.map((tz) => (
+                  <option key={tz.id} value={tz.id}>{tz.label}</option>
+                ))}
+              </select>
+              <p className="muted mt-1 text-sm">Used for session times, recurring schedules, emails, and exports.</p>
+            </div>
             <Field id="max_upcoming_bookings" label="Most upcoming bookings per student" type="number" min={1} max={50}
               defaultValue={s.max_upcoming_bookings ? String(s.max_upcoming_bookings) : ""} required={false}
               hint="Leave empty for no limit. Overlapping bookings are never allowed." />
+            <Field id="max_bookings_per_hardware" label="Most upcoming bookings per hardware type" type="number" min={1} max={20}
+              defaultValue={s.max_bookings_per_hardware ? String(s.max_bookings_per_hardware) : ""} required={false}
+              hint="Leave empty for no per-hardware cap. E.g. 1 prevents one student from holding multiple upcoming turns on the same scarce kit." />
             <Field id="booking_window_days" label="Booking window (days in advance)" type="number" min={1} max={180}
               defaultValue={s.booking_window_days ? String(s.booking_window_days) : ""} required={false}
               hint="Leave empty to allow booking any future session. E.g. 14 lets students book up to 2 weeks ahead." />

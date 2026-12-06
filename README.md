@@ -2,6 +2,8 @@
 
 A lightweight, open-source web app for scheduling shared university lab hardware and equipment turns. Students can see which hardware units are free and reserve a seat alone or for a team — while walk-in access remains possible.
 
+> **Try it live:** Visit [labturns.mawqiei.net/demo](https://labturns.mawqiei.net/demo) (or enter `demo` on the home page) to launch a private sandbox lab with pre-seeded hardware, recurring schedules, and full Student + Admin access.
+>
 > Curious why this exists alongside Moodle, LibreBooking, Cal.com, or NEMO? Read [**Why LabTurns?**](docs/WHY_LABTURNS.md) and [**How LabTurns Works**](docs/HOW_IT_WORKS.md).
 
 ## Screenshots
@@ -17,13 +19,14 @@ A lightweight, open-source web app for scheduling shared university lab hardware
 
 ## Key features
 
-- **Passwordless email sign-in:** 6-digit one-time code (plus magic link) scoped to allowed email domains per lab, with optional Cloudflare Turnstile bot protection.
-- **Multi-lab support:** Host multiple courses or shared hardware labs under clean URL codes (e.g. `/mro-m-1-f26`), with self-service lab creation and per-lab staff permissions.
-- **Fair booking rules enforced in Postgres:** Configurable upcoming booking cap, optional booking window, no time overlap, and race-safe capacity checks via database RPCs and Row Level Security (RLS).
-- **Team seats & join links:** Book for yourself or a small team and share a signed join-group link or QR code so teammates can claim their own seat independently.
-- **Automated email notifications:** Day-before reminders with 1-click cancellation, waitlist free-spot alerts (on cancel, move, or seat reduction), staff cancellation/move/room-change notices, staff welcome emails, and capacity warnings.
-- **Plan-B offline exports:** One-click printable landscape schedule sheet and formatted Excel (`.xlsx`) / UTF-8 CSV exports for lab days.
-- **Privacy by design:** Stores only email addresses and booking slots (no names, matriculation numbers, or grades), supports instant self-service account deletion, and runs automatic post-semester data cleanup.
+- **Passwordless email sign-in:** 6-digit one-time code (plus magic link) with optional per-lab allowed email domains (or open access) and Cloudflare Turnstile bot protection.
+- **Multi-lab support & reusable templates:** Host multiple courses or shared hardware labs under clean URL codes (e.g. `/rob-101-f26`), with self-service lab creation, per-lab staff permissions, per-lab IANA **timezones**, and privacy-safe **`.json` template export/import**.
+- **Fair booking rules enforced in Postgres:** Configurable overall upcoming booking cap, optional **per-hardware upcoming booking cap**, booking window, room headcount limit, no time overlap, and race-safe capacity checks via Postgres RPCs and Row Level Security (RLS).
+- **Recurring schedules & rolling queue:** Create one-off or recurring sessions (`Daily`, `Weekly` with weekday picker, `Monthly`, `Yearly`) with customizable per-lab session types, bulk-editing across future occurrences, 1-click **Copy day link** sharing, and an admin-adjustable rolling open-session window.
+- **Fast schedule filtering & precision waitlists:** Shareable URL-persisted **Filter** modal (hardware, free seats, team size, weekday, session type, time of day, room, own bookings) and exact slot + minimum-seat **Notify me** alerts with direct booking links and anti-spam cooldowns.
+- **Team seats, claim links & calendar exports:** Book alone or for a team, share a signed join-group or claim-a-seat QR code/link so teammates take ownership independently, and export turns to `.ics` calendars.
+- **Plan-B offline exports & anonymous utilization:** One-click printable landscape schedule sheets, UTF-8 CSV, and formatted Excel (`.xlsx`) workbooks including a zero-PII **Utilization (anonymous)** summary (also viewable on Admin → Bookings).
+- **Privacy by design:** Stores only email addresses and booking slots (no names, matriculation numbers, attendance, or grades), supports instant self-service account deletion, and runs automatic semester or rolling data retention.
 
 ## Tech stack
 

@@ -24,7 +24,7 @@ LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scope
 | `/[project]/book`, `/book/time`, `/book/turn/[id]` | Booking flow, seat count updates, self-move, and teammate join-group QR/link modal. |
 | `/[project]/me`, `/me/ics`, `/me/booking/[id]/ics` | Student's upcoming bookings, waitlist subscriptions, `.ics` calendar downloads, auto-delete countdown, and self-service account deletion. |
 | `/[project]/guide`, `/contact`, `/privacy`, `/terms` | Lab guide, coordinator contact (WhatsApp/phone/email), GDPR privacy notice, and terms of use. |
-| `/[project]/admin/*` | Lab administration: Overview, **Bookings** (all upcoming/all sessions, search, manual reserve, move/cancel, CSV & `.xlsx` export), **Sessions** (add, edit room/limits, cancel/delete), **Hardware** (groups, units, out-of-service toggle), **Settings** (rules, status `Draft`/`Live`/`Paused`, retention dates, allowed domains), and **Staff** (add/remove admins + Danger zone delete lab). |
+| `/[project]/admin/*` | Lab administration: **Bookings** (all upcoming/all sessions, search, collapsible zero-PII utilization summary, manual reserve, move/cancel, CSV & `.xlsx` export), **Sessions** (add/duplicate, recurring schedules with bulk-edit across upcoming sessions, 1-click copy day link, custom session types, edit room/limits, cancel/delete), **Hardware** (groups, units, out-of-service toggle), **Settings** (rules, timezone, per-hardware booking cap, status `Draft`/`Live`/`Paused`, retention dates, allowed domains, `.json` template export), and **Staff** (add/remove admins + Danger zone delete lab). |
 
 ### Background jobs (`src/app/api/cron/daily/route.ts`)
 - Triggered daily by Vercel Cron (`0 15 * * *` in `vercel.json`), authenticated with `Authorization: Bearer $CRON_SECRET`.
@@ -36,7 +36,7 @@ LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scope
 
 Migrations live in `supabase/migrations/`. Key tables:
 
-- **`projects`** — one row per lab (`project_slug`, `status` in `draft|open|closed`, `allowed_domains`, `max_upcoming_bookings`, `booking_window_days`, `schedule_open_sessions_limit`, `session_types`, `delete_after`, `delete_project_after`, `coordinator_email`, `waitlist_enabled`, etc.).
+- **`projects`** — one row per lab (`project_slug`, `status` in `draft|open|closed`, `timezone`, `allowed_domains`, `max_upcoming_bookings`, `max_bookings_per_hardware`, `booking_window_days`, `schedule_open_sessions_limit`, `session_types`, `delete_after`, `delete_project_after`, `coordinator_email`, `waitlist_enabled`, etc.).
 - **`lab_groups` & `kits`** — hardware categories and individual physical units (`available` flag).
 - **`session_series` & `sessions` & `turns`** — optional recurring schedule rules (`daily|weekly|monthly|yearly`, weekdays, `never|until|count` ends, rolling watermarks), materialized session blocks (optional `title`, `room`, `note`), and generated time slots per kit (`letter` A, B, C…). Active series automatically keep up to `schedule_open_sessions_limit` (default `10`, adjustable in Admin → Settings) upcoming non-full sessions materialized via `src/lib/series.ts` (triggered on creation, when a session fills up, when the admin raises the limit, and daily via cron).
 - **`bookings`** — active/cancelled seat reservations (`seats`, `user_id`, `status`, `reminded_at`).
@@ -81,4 +81,4 @@ All app emails go through `src/lib/email/send.ts` (SMTP via Nodemailer or Resend
 - **Pagination:** Reusable `<Pagination>` (`src/components/Pagination.tsx`) with truncated page numbers (`1 … 4 5 6 … 20`) and Prev/Next arrows.
 - **Destructive actions:** Always confirm with `<TypedConfirmDialog>` (GitHub-style typed confirmation for deleting a lab or deleting an account).
 - **Clipboard convenience:** `<PasteButton>` uses `navigator.clipboard.readText()` with graceful focus fallback on lab code and 6-digit OTP inputs.
-- **Plan-B exports:** `/[project]/admin/export` generates UTF-8 BOM CSV and formatted `.xlsx` workbooks (`src/lib/excel.ts`) with Bookings and per-day schedule grid sheets for offline lab days.
+- **Plan-B exports:** `/[project]/admin/export` generates UTF-8 BOM CSV and formatted `.xlsx` workbooks (`src/lib/excel.ts`) with Bookings, an anonymous `Utilization (anonymous)` summary sheet (`src/lib/utilization.ts`), and per-day schedule grid sheets for offline lab days.

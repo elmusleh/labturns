@@ -35,7 +35,7 @@ export async function applyLabTemplateToProject(
 ): Promise<void> {
   const admin = createAdminClient();
   const now = opts.now ?? new Date();
-  const today = berlinDay(now);
+  const today = berlinDay(now, template.lab.timezone);
   const lab = template.lab;
 
   const retentionPatch = opts.expiryDays
@@ -55,6 +55,7 @@ export async function applyLabTemplateToProject(
       turn_minutes: lab.turn_minutes,
       timezone: lab.timezone,
       max_upcoming_bookings: lab.max_upcoming_bookings,
+      max_bookings_per_hardware: lab.max_bookings_per_hardware,
       booking_window_days: lab.booking_window_days,
       schedule_open_sessions_limit: lab.schedule_open_sessions_limit,
       waitlist_enabled: lab.waitlist_enabled,
@@ -111,8 +112,8 @@ export async function applyLabTemplateToProject(
   const createdSessionIds: string[] = [];
   for (const s of template.sessions) {
     const day = addDays(today, s.offset_days);
-    const startsAt = berlinInstant(day, s.start_time);
-    const endsAt = berlinInstant(day, s.end_time);
+    const startsAt = berlinInstant(day, s.start_time, lab.timezone);
+    const endsAt = berlinInstant(day, s.end_time, lab.timezone);
     if (Date.parse(endsAt) <= Date.parse(startsAt)) continue;
     const { data: sess } = await admin
       .from("sessions")

@@ -10,7 +10,7 @@ import {
 } from "@/lib/recurrence";
 import { effectiveSeriesMaxDate, type RetentionMode } from "@/lib/retention";
 import { groupDays } from "@/lib/schedule";
-import { addDays, berlinDay, berlinMidnight } from "@/lib/time";
+import { addDays, localDay, localInstant, localMidnight } from "@/lib/time";
 
 export const DEFAULT_OPEN_SESSIONS_LIMIT = 10;
 export const SERIES_LOOKAHEAD_DAYS = 180;
@@ -41,10 +41,9 @@ export type SeriesRow = {
   last_generated_date: string | null;
 };
 
-/** "2026-12-16" + "09:45" (or "09:45:00" from Postgres time) in Berlin time → ISO instant. */
-export function berlinInstant(day: string, time: string): string {
-  const [h, m] = time.split(":").map(Number);
-  return new Date(berlinMidnight(day).getTime() + (h * 60 + m) * 60_000).toISOString();
+/** "2026-12-16" + "09:45" (or "09:45:00" from Postgres time) in the lab's timezone → ISO instant. */
+export function berlinInstant(day: string, time: string, tz?: string | null): string {
+  return localInstant(day, time, tz);
 }
 
 export function seriesToRule(s: SeriesRow): RecurrenceRule {
@@ -61,7 +60,7 @@ export function seriesToRule(s: SeriesRow): RecurrenceRule {
 }
 
 /** True when a finite series has already emitted its last occurrence (or passed its end date). */
-export function isSeriesExhausted(s: SeriesRow, today = berlinDay(new Date())): boolean {
+export function isSeriesExhausted(s: SeriesRow, today = localDay(new Date())): boolean {
   if (s.ends_type === "count" && s.ends_count !== null) {
     return s.generated_count >= s.ends_count;
   }
@@ -97,15 +96,16 @@ export async function materializeSeries(seriesId: string): Promise<number> {
 
   const { data: project } = await admin
     .from("projects")
-    .select("id, status, schedule_open_sessions_limit, retention_mode, delete_after")
+    .select("id, status, timezone, schedule_open_sessions_limit, retention_mode, delete_after")
     .eq("id", series.project_id)
     .maybeSingle();
 
   if (!project || project.status === "archived") return 0;
 
+  const tz = project.timezone;
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const today = berlinDay(new Date(nowMs));
+  const today = localDay(new Date(nowMs), tz);
   const retentionMode: RetentionMode = project.retention_mode === "rolling" ? "rolling" : "semester";
   const maxDate = effectiveSeriesMaxDate(today, SERIES_LOOKAHEAD_DAYS, retentionMode, project.delete_after);
   if (maxDate < today) return 0;
@@ -133,12 +133,12 @@ export async function materializeSeries(seriesId: string): Promise<number> {
   // When hardware units are configured, count only upcoming sessions that still have free seats.
   if (upcoming.length > 0 && (availableKitsCount ?? 0) > 0) {
     const schedRows = await getPublicSchedule(
-      berlinMidnight(today),
-      berlinMidnight(addDays(today, 195)),
+      localMidnight(today, tz),
+      localMidnight(addDays(today, 195), tz),
       series.project_id,
       { fresh: true },
     );
-    const freeBySession = new Map(groupDays(schedRows, nowMs).map((d) => [d.sessionId, d.free]));
+    const freeBySession = new Map(groupDays(schedRows, nowMs, tz).map((d) => [d.sessionId, d.free]));
     openUpcomingCount = upcoming.filter((u) => (freeBySession.get(u.id) ?? 0) > 0).length;
   }
 
@@ -161,8 +161,8 @@ export async function materializeSeries(seriesId: string): Promise<number> {
     series_occurrence_date: day,
     title: series.title,
     kind: series.kind,
-    starts_at: berlinInstant(day, series.start_time),
-    ends_at: berlinInstant(day, series.end_time),
+    starts_at: berlinInstant(day, series.start_time, tz),
+    ends_at: berlinInstant(day, series.end_time, tz),
     room: series.room,
     contact: series.contact,
     note: series.note,

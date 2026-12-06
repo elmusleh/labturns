@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { sessionKindLabel, type ScheduleDay } from "@/lib/schedule";
 import { formatDay, formatRange, formatShortDay } from "@/lib/time";
+import { summarizeUtilizationFromSchedule } from "@/lib/utilization";
 
 /** Neutralise spreadsheet formula prefixes (Excel/CSV injection). */
 export function safeCell(value: unknown): string {
@@ -69,6 +70,7 @@ function addScheduleDaySheet(
   title: string,
   day: ScheduleDay,
   walkinRows: number,
+  tz?: string | null,
 ) {
   const ws = wb.addWorksheet(sheetName, {
     views: [{ state: "frozen", ySplit: 3 }],
@@ -82,7 +84,7 @@ function addScheduleDaySheet(
   // Row 1: Title banner
   ws.mergeCells(1, 1, 1, totalCols);
   const titleCell = ws.getCell(1, 1);
-  titleCell.value = safeCell(`${title} — ${formatDay(day.first)}`);
+  titleCell.value = safeCell(`${title} — ${formatDay(day.first, tz)}`);
   titleCell.font = { bold: true, size: 13, color: { argb: "FF0F172A" } };
   titleCell.alignment = { vertical: "middle", horizontal: "left" };
   ws.getRow(1).height = 24;
@@ -93,7 +95,7 @@ function addScheduleDaySheet(
   const metaParts = [
     day.title || "",
     sessionKindLabel(day.kind),
-    formatRange(day.sessionStart, day.sessionEnd),
+    formatRange(day.sessionStart, day.sessionEnd, tz),
     day.room || "",
   ].filter(Boolean);
   subCell.value = safeCell(metaParts.join(" · "));
@@ -117,7 +119,7 @@ function addScheduleDaySheet(
       return `${g.short ?? g.hardware ?? "Unit"} · ${g.taken}/${g.total} (${state})`;
     });
     const row = ws.addRow([
-      formatRange(slot.at, slot.end),
+      formatRange(slot.at, slot.end, tz),
       ...cells.map(safeCell),
       `${slot.free} / ${slot.capacity}`,
       "",
@@ -139,16 +141,80 @@ function addScheduleDaySheet(
   ws.getColumn(letters.length + 3).width = 28;
 }
 
-/** Admin Excel workbook: Sheet 1 = all bookings with student emails; remaining sheets = Plan-B schedule grids per day. */
+function addUtilizationSheet(wb: ExcelJS.Workbook, title: string, days: ScheduleDay[], tz?: string | null) {
+  const summary = summarizeUtilizationFromSchedule(days, tz);
+  const ws = wb.addWorksheet("Utilization (anonymous)", {
+    views: [{ state: "frozen", ySplit: 2 }],
+    pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+
+  ws.mergeCells(1, 1, 1, 6);
+  const titleCell = ws.getCell(1, 1);
+  titleCell.value = safeCell(`${title} — Utilization summary (anonymous)`);
+  titleCell.font = { bold: true, size: 13, color: { argb: "FF0F172A" } };
+  titleCell.alignment = { vertical: "middle", horizontal: "left" };
+  ws.getRow(1).height = 24;
+
+  ws.mergeCells(2, 1, 2, 6);
+  const subCell = ws.getCell(2, 1);
+  subCell.value = "Aggregate capacity & seat counts only — contains no personal data, student emails, or individual attendance.";
+  subCell.font = { size: 10, color: { argb: "FF475569" } };
+  subCell.fill = SUBHEADER_FILL;
+  ws.getRow(2).height = 19;
+
+  ws.addRow([]);
+  styleHeaderRow(ws.addRow(["Metric", "Value"]));
+  const overviewRows: [string, string | number][] = [
+    ["Sessions included", summary.totalSessions],
+    ["Time slots", summary.totalSlots],
+    ["Full time slots", summary.fullSlots],
+    ["Seats booked", summary.seatsBooked],
+    ["Total seat capacity", summary.seatsCapacity],
+    ["Overall fill rate", `${summary.fillRatePct}%`],
+  ];
+  overviewRows.forEach(([label, val], idx) => {
+    styleDataRow(ws.addRow([label, val]), idx % 2 === 1);
+  });
+
+  if (summary.byHardware.length > 0) {
+    ws.addRow([]);
+    styleHeaderRow(ws.addRow(["Hardware", "Turns used", "Turns offered", "Seats booked", "Seat capacity", "Fill rate"]));
+    summary.byHardware.forEach((h, idx) => {
+      styleDataRow(
+        ws.addRow([safeCell(h.hardware), h.turnsBooked, h.turnsOffered, h.seatsBooked, h.seatsCapacity, `${h.fillRatePct}%`]),
+        idx % 2 === 1,
+      );
+    });
+  }
+
+  if (summary.byTimeWindow.length > 0) {
+    ws.addRow([]);
+    styleHeaderRow(ws.addRow(["Time window", "Slots", "Seats booked", "Seat capacity", "Fill rate"]));
+    summary.byTimeWindow.forEach((t, idx) => {
+      styleDataRow(
+        ws.addRow([safeCell(t.timeWindow), t.slotCount, t.seatsBooked, t.seatsCapacity, `${t.fillRatePct}%`]),
+        idx % 2 === 1,
+      );
+    });
+  }
+
+  const widths = [26, 14, 15, 14, 15, 12];
+  widths.forEach((w, i) => {
+    ws.getColumn(i + 1).width = w;
+  });
+}
+
+/** Admin Excel workbook: Sheet 1 = bookings with emails; Sheet 2 = anonymous utilization summary; remaining sheets = Plan-B grids per day. */
 export async function buildAdminExportWorkbook(
   title: string,
   rows: AdminBookingExportRow[],
   days: ScheduleDay[],
+  tz?: string | null,
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "LabTurns";
   wb.created = new Date();
-  const used = new Set<string>(["Bookings"]);
+  const used = new Set<string>(["Bookings", "Utilization (anonymous)"]);
 
   const ws = wb.addWorksheet("Bookings", {
     views: [{ state: "frozen", ySplit: 1 }],
@@ -162,8 +228,8 @@ export async function buildAdminExportWorkbook(
 
   rows.forEach((r, idx) => {
     const row = ws.addRow([
-      safeCell(formatShortDay(r.startsAt)),
-      safeCell(formatRange(r.startsAt, r.endsAt)),
+      safeCell(formatShortDay(r.startsAt, tz)),
+      safeCell(formatRange(r.startsAt, r.endsAt, tz)),
       safeCell(r.groupLetter ? `Group ${r.groupLetter}` : ""),
       safeCell(r.hardware),
       safeCell(r.kit),
@@ -181,9 +247,11 @@ export async function buildAdminExportWorkbook(
     ws.getColumn(i + 1).width = w;
   });
 
+  addUtilizationSheet(wb, title, days, tz);
+
   for (const d of days) {
-    const name = sanitizeSheetName(formatShortDay(d.first), used);
-    addScheduleDaySheet(wb, name, title, d, 2);
+    const name = sanitizeSheetName(formatShortDay(d.first, tz), used);
+    addScheduleDaySheet(wb, name, title, d, 2, tz);
   }
 
   const buf = await wb.xlsx.writeBuffer();

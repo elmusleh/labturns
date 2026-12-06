@@ -10,7 +10,7 @@ export type DayLink = { day: string; at: string; kind: string; free: number; pas
  * Jump list of session days. A sticky, horizontally scrolling bar on phones (with
  * left/right scroll arrows when more dates sit off-screen) and a sticky sidebar on desktop.
  */
-export function DayNav({ days, today, label = "Sessions" }: { days: DayLink[]; today?: string; label?: string }) {
+export function DayNav({ days, today, label = "Sessions", tz }: { days: DayLink[]; today?: string; label?: string; tz?: string | null }) {
   const listRef = useRef<HTMLUListElement>(null);
   const [canLeft, setCanLeft] = useState(false);
   const [canRight, setCanRight] = useState(false);
@@ -84,7 +84,7 @@ export function DayNav({ days, today, label = "Sessions" }: { days: DayLink[]; t
                 }`}
               >
                 <span className="flex items-center gap-2 font-semibold whitespace-nowrap">
-                  {formatShortDay(d.at)}
+                  {formatShortDay(d.at, tz)}
                   {d.day === today && <span className="rounded bg-accent px-1.5 text-[11px] font-bold text-accent-fg">Today</span>}
                 </span>
                 <span className="muted text-xs whitespace-nowrap">

@@ -24,19 +24,21 @@ type Props = {
   bookingWindowDays?: number | null;
   /** Lab's configured session type labels (for consistent badge colors). */
   sessionTypes?: string[];
+  /** IANA timezone for displaying session & slot times (defaults to Europe/Berlin). */
+  tz?: string | null;
 };
 
 /**
  * One session day as a list of times. Each time shows its groups A, B, C… (one per unit
  * in service). A group shows its hardware once someone has booked it.
  */
-export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyAction, slotNotifyAction, bookingWindowUntilMs, bookingWindowDays, sessionTypes }: Props) {
+export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyAction, slotNotifyAction, bookingWindowUntilMs, bookingWindowDays, sessionTypes, tz }: Props) {
   const kindLabel = sessionKindLabel(d.kind);
   return (
     <section id={`day-${d.day}`} className={`flex scroll-mt-36 flex-col gap-3 lg:scroll-mt-20 ${d.past ? "opacity-60" : ""}`} aria-labelledby={`h-${d.day}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 id={`h-${d.day}`} className="text-xl font-semibold">{formatDay(d.first)}</h2>
+          <h2 id={`h-${d.day}`} className="text-xl font-semibold">{formatDay(d.first, tz)}</h2>
           {d.title && <span className="text-base font-semibold text-fg">{d.title}</span>}
           {kindLabel && (
             <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${sessionKindBadgeClass(d.kind, sessionTypes)}`}>
@@ -44,7 +46,7 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
             </span>
           )}
           <span className="muted text-sm">
-            {formatRange(d.sessionStart, d.sessionEnd)}
+            {formatRange(d.sessionStart, d.sessionEnd, tz)}
             {d.room ? ` · ${d.room}` : ""}
             {d.contact ? ` · Contact: ${d.contact}` : ""}
             {d.note ? ` · ${d.note}` : ""}
@@ -64,7 +66,7 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
             <Link className="btn-secondary btn-sm shrink-0" href={mine!.get(myGroup.turnId!)!}>Manage</Link>
           ) : tooEarly && opensAt ? (
             <span className="muted inline-flex min-h-9 items-center rounded-md border border-line bg-bg px-2.5 text-xs font-medium whitespace-nowrap">
-              Opens {formatShortDay(opensAt)}
+              Opens {formatShortDay(opensAt, tz)}
             </span>
           ) : canBook ? (
             <Link className="btn btn-sm shrink-0" href={bookHref!(t)}>{bookLabel}</Link>
@@ -88,7 +90,7 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
               <div className="flex items-start justify-between gap-3 sm:block">
                 <span className="flex flex-col gap-0.5">
                   <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-lg font-bold tabular-nums whitespace-nowrap">{formatRange(t.at, t.end)}</span>
+                    <span className="text-lg font-bold tabular-nums whitespace-nowrap">{formatRange(t.at, t.end, tz)}</span>
                     {live && <span className="inline-flex w-fit rounded bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent">In progress</span>}
                     {t.ended && <span className="muted text-xs">ended</span>}
                   </span>

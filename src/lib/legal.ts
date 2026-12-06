@@ -1,3 +1,5 @@
+import { localDay } from "@/lib/time";
+
 /**
  * Platform operator and legal-notice details for the independent,
  * non-commercial student volunteer model. Values are read from environment
@@ -40,10 +42,14 @@ export function formatRetentionDate(ymd: string | null | undefined): string {
   });
 }
 
-/** Human-readable countdown until a YYYY-MM-DD cleanup date (Berlin calendar days). */
-export function deletionCountdown(ymd: string | null | undefined, nowMs: number): { days: number; label: string } | null {
+/** Human-readable countdown until a YYYY-MM-DD cleanup date in the lab's timezone. */
+export function deletionCountdown(
+  ymd: string | null | undefined,
+  nowMs: number,
+  tz?: string | null,
+): { days: number; label: string } | null {
   if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
-  const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date(nowMs));
+  const todayStr = localDay(new Date(nowMs), tz);
   const todayUtc = Date.parse(`${todayStr}T00:00:00Z`);
   const targetUtc = Date.parse(`${ymd}T00:00:00Z`);
   const days = Math.round((targetUtc - todayUtc) / 86_400_000);
