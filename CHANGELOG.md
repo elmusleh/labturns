@@ -12,6 +12,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
   - Added `included_group_ids` to `sessions` and `session_series` (`NULL` = all hardware, the default), filtered in `_generate_turns`, and rebuilt unbooked turns when the selection changes.
   - Added a searchable **Hardware** picker dialog to Add/Duplicate session, Edit recurring schedule, and session cards, showing a compact summary (`All hardware`, names, or `N of M hardware`). Hardware with active bookings in a session stays included.
   - Added a tip on **Admin → Hardware** for scheduling no-hardware lab visits (for example **Lab visit** used for **No hardware**).
+  - Regenerated `supabase/schema.sql` after verifying the migration on the local stack.
 - **Per-lab IANA timezone support** (`src/lib/time.ts`, `src/lib/series.ts`, `src/lib/schedule.ts`, `src/lib/schedule-filter.ts`, `src/lib/notify.ts`, `src/lib/excel.ts`, `src/app/[project]/admin/settings/page.tsx`, `tests/unit/time.test.ts`):
   - Honored `projects.timezone` across session creation, recurring series materialization (with DST-safe two-pass conversion), schedule/booking/guide/account views, waitlist & reminder emails, CSV/Excel exports, and JSON templates, with a **Lab timezone** selector in **Admin → Settings**.
 - **Optional per-hardware upcoming booking cap** (`20261206000900_per_hardware_booking_cap.sql`, `src/app/[project]/admin/settings/page.tsx`, `src/app/[project]/guide/page.tsx`, `src/app/[project]/book/time/page.tsx`, `src/lib/errors.ts`, `src/lib/lab-template.ts`):

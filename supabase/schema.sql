@@ -81,8 +81,12 @@ begin
   where t.session_id = p_session_id
     and not exists (select 1 from public.bookings b where b.turn_id = t.id and b.status = 'active');
 
-  -- Only this project's hardware.
-  for v_kit in select k.id from public.kits k where k.project_id = v_session.project_id loop
+  -- Only this project's hardware, optionally filtered by included_group_ids.
+  for v_kit in
+    select k.id from public.kits k
+    where k.project_id = v_session.project_id
+      and (v_session.included_group_ids is null or k.lab_group_id = any(v_session.included_group_ids))
+  loop
     v_start := v_session.starts_at;
     while v_start + v_turn <= v_session.ends_at loop
       v_end := v_start + v_turn;
@@ -1438,7 +1442,8 @@ begin
      or new.starts_at is distinct from old.starts_at
      or new.ends_at is distinct from old.ends_at
      or new.turn_minutes is distinct from old.turn_minutes
-     or new.gap_minutes is distinct from old.gap_minutes then
+     or new.gap_minutes is distinct from old.gap_minutes
+     or new.included_group_ids is distinct from old.included_group_ids then
     perform public._generate_turns(new.id);
   end if;
   return null;
@@ -1800,6 +1805,7 @@ CREATE TABLE IF NOT EXISTS "public"."session_series" (
     "generated_count" integer DEFAULT 0 NOT NULL,
     "last_generated_date" "date",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "included_group_ids" "uuid"[],
     CONSTRAINT "session_series_check" CHECK (("end_time" > "start_time")),
     CONSTRAINT "session_series_check1" CHECK ((("ends_type" <> 'until'::"text") OR ("ends_on" IS NOT NULL))),
     CONSTRAINT "session_series_check2" CHECK ((("ends_type" <> 'count'::"text") OR ("ends_count" IS NOT NULL))),
@@ -1809,6 +1815,7 @@ CREATE TABLE IF NOT EXISTS "public"."session_series" (
     CONSTRAINT "session_series_freq_check" CHECK (("freq" = ANY (ARRAY['daily'::"text", 'weekly'::"text", 'monthly'::"text", 'yearly'::"text"]))),
     CONSTRAINT "session_series_gap_minutes_check" CHECK ((("gap_minutes" >= 0) AND ("gap_minutes" <= 120))),
     CONSTRAINT "session_series_generated_count_check" CHECK (("generated_count" >= 0)),
+    CONSTRAINT "session_series_included_group_ids_check" CHECK ((("included_group_ids" IS NULL) OR ("cardinality"("included_group_ids") >= 1))),
     CONSTRAINT "session_series_interval_n_check" CHECK ((("interval_n" >= 1) AND ("interval_n" <= 52))),
     CONSTRAINT "session_series_kind_check" CHECK (("char_length"("kind") <= 40)),
     CONSTRAINT "session_series_max_people_check" CHECK ((("max_people" >= 1) AND ("max_people" <= 500))),
@@ -1821,6 +1828,8 @@ CREATE TABLE IF NOT EXISTS "public"."session_series" (
 );
 
 ALTER TABLE "public"."session_series" OWNER TO "postgres";
+
+COMMENT ON COLUMN "public"."session_series"."included_group_ids" IS 'NULL = include all hardware groups in the lab; copied to materialized sessions.';
 
 CREATE TABLE IF NOT EXISTS "public"."sessions" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
@@ -1838,8 +1847,10 @@ CREATE TABLE IF NOT EXISTS "public"."sessions" (
     "title" "text",
     "series_id" "uuid",
     "series_occurrence_date" "date",
+    "included_group_ids" "uuid"[],
     CONSTRAINT "sessions_check" CHECK (("ends_at" > "starts_at")),
     CONSTRAINT "sessions_gap_minutes_check" CHECK ((("gap_minutes" >= 0) AND ("gap_minutes" <= 120))),
+    CONSTRAINT "sessions_included_group_ids_check" CHECK ((("included_group_ids" IS NULL) OR ("cardinality"("included_group_ids") >= 1))),
     CONSTRAINT "sessions_kind_check" CHECK (("char_length"("kind") <= 40)),
     CONSTRAINT "sessions_max_people_check" CHECK ((("max_people" >= 1) AND ("max_people" <= 500))),
     CONSTRAINT "sessions_note_check" CHECK (("char_length"("note") <= 500)),
@@ -1855,6 +1866,8 @@ COMMENT ON COLUMN "public"."sessions"."max_people" IS 'Most people booked at the
 COMMENT ON COLUMN "public"."sessions"."gap_minutes" IS 'Break between consecutive turns, in minutes (e.g. 15 on Wednesdays).';
 
 COMMENT ON COLUMN "public"."sessions"."contact" IS 'Optional room contact person or assistant info shown on the schedule.';
+
+COMMENT ON COLUMN "public"."sessions"."included_group_ids" IS 'NULL = include all hardware groups in the lab; otherwise only generate turns for these lab_group IDs.';
 
 CREATE TABLE IF NOT EXISTS "public"."turns" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
