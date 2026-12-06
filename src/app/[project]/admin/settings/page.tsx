@@ -181,6 +181,23 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
           <button className="btn w-full sm:w-auto" type="submit">Save all settings</button>
         </div>
       </form>
+
+      <section className="card flex flex-wrap items-center justify-between gap-4" aria-labelledby="s-template">
+        <div className="flex flex-col gap-1">
+          <h2 id="s-template" className="text-lg font-semibold">Export lab template</h2>
+          <p className="muted text-sm">
+            Download this lab&apos;s structure (settings, hardware, sessions, recurring schedules, and guide) as a reusable{" "}
+            <code className="font-mono text-fg">.json</code> file. Student emails, bookings, waitlists, and staff lists are never included.
+          </p>
+        </div>
+        <a
+          href={`/${s.project_slug}/admin/template`}
+          download={`${s.project_slug}-template.json`}
+          className="btn-secondary btn-sm shrink-0"
+        >
+          Export template (.json)
+        </a>
+      </section>
     </div>
   );
 }

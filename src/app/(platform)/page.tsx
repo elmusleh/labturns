@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Flash } from "@/components/Flash";
+import { HumanCheckButton } from "@/components/HumanCheckButton";
 import { Icon } from "@/components/Icon";
-import { LocalDemoCard } from "@/components/LocalDemoCard";
 import { Pagination } from "@/components/Pagination";
 import { PasteButton } from "@/components/PasteButton";
 import { RecentProjects } from "@/components/RecentProjects";
@@ -15,6 +15,7 @@ import { projectHref } from "@/lib/paths";
 import { listProjects, type ProjectListItem } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatShortDay } from "@/lib/time";
+import { getClientIp, getOpenLabMissCount, hasServerTurnstile, OPEN_LAB_CHALLENGE_THRESHOLD } from "@/lib/turnstile";
 import { openProjectByCode, removeMyProject } from "./actions";
 
 export const metadata: Metadata = {
@@ -81,6 +82,9 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   const pagedLabs = yourLabs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const typedCode = typeof sp.code === "string" ? sp.code.slice(0, 60) : "";
+  const { hits: openMisses } = await getOpenLabMissCount(await getClientIp());
+  const openTurnstileSiteKey =
+    openMisses >= OPEN_LAB_CHALLENGE_THRESHOLD && hasServerTurnstile() ? env.turnstileSiteKey() : undefined;
 
   const siteUrl = env.siteUrl().replace(/\/+$/, "");
   const structuredData = [
@@ -141,7 +145,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         <h1 id="open-title" className="text-4xl font-extrabold tracking-tight sm:text-5xl">Open or create a lab</h1>
         <p className="muted max-w-2xl text-base sm:text-lg">
           Enter a lab code like <code className="font-mono text-fg">rob-101-f26</code> to see the schedule and book a turn,
-          or type <code className="font-mono text-fg">demo</code> below to try an interactive sandbox in your browser.
+          or type <code className="font-mono text-fg">demo</code> below to open your own full sandbox lab.
         </p>
 
         <div className="card flex flex-col gap-4">
@@ -164,7 +168,13 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
                 <PasteButton targetId="code" />
               </div>
             </div>
-            <SubmitButton pendingLabel="Opening…">Open lab</SubmitButton>
+            {openTurnstileSiteKey ? (
+              <div className="flex flex-col gap-2">
+                <HumanCheckButton siteKey={openTurnstileSiteKey} pendingLabel="Opening…">Open lab</HumanCheckButton>
+              </div>
+            ) : (
+              <SubmitButton pendingLabel="Opening…">Open lab</SubmitButton>
+            )}
           </form>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
@@ -199,22 +209,19 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         {!user ? (
           <RecentProjects />
         ) : yourLabs.length === 0 ? (
-          <div className="flex flex-col gap-3">
-            <LocalDemoCard />
-            <div className="card flex flex-col items-start gap-2 border-dashed bg-surface-muted/40">
-              <div className="flex items-center gap-2 text-sm font-semibold text-fg">
-                <Icon name="calendar" className="h-4 w-4 text-muted" />
-                No labs yet
-              </div>
-              <p className="muted text-sm">
-                Labs you open, book in, or administer will appear here. Enter a lab code or link above, or click{" "}
-                <Link href="/new" className="link">Create a lab</Link> to start your own schedule.
-              </p>
+          <div className="card flex flex-col items-start gap-2 border-dashed bg-surface-muted/40">
+            <div className="flex items-center gap-2 text-sm font-semibold text-fg">
+              <Icon name="calendar" className="h-4 w-4 text-muted" />
+              No labs yet
             </div>
+            <p className="muted text-sm">
+              Labs you open, book in, or administer will appear here. Enter a lab code or link above, type{" "}
+              <code className="font-mono text-fg">demo</code> to launch a sandbox, or click{" "}
+              <Link href="/new" className="link">Create a lab</Link> to start your own schedule.
+            </p>
           </div>
         ) : (
           <>
-            <LocalDemoCard />
             <ul className="grid gap-3 sm:grid-cols-2">
               {pagedLabs.map((p) => {
               const manages = canManage(p.id);

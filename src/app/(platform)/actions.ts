@@ -8,29 +8,64 @@ import { rememberProject } from "@/lib/project";
 import { getProjectByFormerSlug, getProjectBySlug } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import {
+  getClientIp,
+  getOpenLabMissCount,
+  hasServerTurnstile,
+  OPEN_LAB_CHALLENGE_THRESHOLD,
+  OPEN_LAB_HARD_LIMIT,
+  OPEN_LAB_WINDOW_SECONDS,
+  turnstileTokenFrom,
+  verifyTurnstileToken,
+} from "@/lib/turnstile";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * "Open a lab": the code (or a pasted link) → that lab's page. Signed-in
  * users also keep it under Your labs. Drafts only open for their admins.
+ * Server-side IP miss tracking enables Cloudflare Turnstile (or a cooldown)
+ * after 10 failed lookups in 15 minutes to prevent lab-code brute forcing.
  */
 export async function openProjectByCode(f: FormData) {
   const raw = String(f.get("code") ?? "").slice(0, 300);
+  const trimmed = raw.trim().slice(0, 60);
+  const back = (err: string) => redirect(`/?error=${err}&code=${encodeURIComponent(trimmed)}#open-project`);
+
   if (isDemoCode(raw)) redirect("/demo");
-  const code = parseProjectCode(raw);
-  const notFound = () => redirect(`/?error=project_not_found&code=${encodeURIComponent(raw.trim().slice(0, 60))}#open-project`);
-  if (!code) notFound();
-  const project = (await getProjectBySlug(code!)) ?? (await getProjectByFormerSlug(code!));
-  if (!project) notFound();
-  const user = await getUser();
-  if (project!.status === "draft") {
-    const supabase = await createClient();
-    const { data: isAdmin } = user ? await supabase.rpc("is_project_admin", { p_project_id: project!.id }) : { data: false };
-    if (!isAdmin) notFound();
+
+  const ip = await getClientIp();
+  const { key: missKey, hits: activeMisses } = await getOpenLabMissCount(ip);
+  const admin = createAdminClient();
+
+  if (activeMisses >= OPEN_LAB_HARD_LIMIT) back("open_rate_limited");
+  if (activeMisses >= OPEN_LAB_CHALLENGE_THRESHOLD) {
+    if (!hasServerTurnstile()) back("open_rate_limited");
+    const ok = await verifyTurnstileToken(turnstileTokenFrom(f), ip);
+    if (!ok) back("captcha_required");
   }
-  if (user) await rememberProject(project!.id, user.id);
-  redirect(projectHref(project!.project_slug));
+
+  const recordMiss = async () => {
+    await admin.rpc("rate_limit_hit", {
+      p_key: missKey,
+      p_limit: OPEN_LAB_HARD_LIMIT,
+      p_window_seconds: OPEN_LAB_WINDOW_SECONDS,
+    });
+    back("project_not_found");
+  };
+
+  const code = parseProjectCode(raw);
+  if (!code) return recordMiss();
+  const project = (await getProjectBySlug(code)) ?? (await getProjectByFormerSlug(code));
+  if (!project) return recordMiss();
+  const user = await getUser();
+  if (project.status === "draft") {
+    const supabase = await createClient();
+    const { data: isAdmin } = user ? await supabase.rpc("is_project_admin", { p_project_id: project.id }) : { data: false };
+    if (!isAdmin) return recordMiss();
+  }
+  if (user) await rememberProject(project.id, user.id);
+  redirect(projectHref(project.project_slug));
 }
 
 /** Takes a lab off the user's home page list (bookings are untouched). */

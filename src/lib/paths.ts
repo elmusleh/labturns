@@ -8,7 +8,7 @@
 /** Top-level names the platform uses or may use; a project code can never be one of them. Keep in sync with the DB check. */
 export const RESERVED_SLUGS = [
   "account", "admin", "api", "app", "auth", "book", "claim", "contact", "demo", "guide", "help", "impressum", "login", "logout",
-  "me", "new", "now", "privacy", "project", "projects", "schedule", "settings", "signout",
+  "me", "new", "now", "privacy", "project", "projects", "sandbox", "schedule", "settings", "signout",
   "static", "terms", "www", "favicon.ico", "robots.txt", "sitemap.xml",
 ] as const;
 
@@ -123,9 +123,10 @@ function normalizeCodeSegment(input: string): string {
   return s.toLowerCase().replace(/[\s_.]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
 }
 
-/** True when the user typed or pasted the built-in browser sandbox code ("demo", "/demo", "https://…/demo"). */
+/** True when the user typed or pasted the built-in sandbox code ("demo", "sandbox", "/demo", "https://…/demo"). */
 export function isDemoCode(input: string): boolean {
-  return normalizeCodeSegment(input) === "demo";
+  const seg = normalizeCodeSegment(input);
+  return seg === "demo" || seg === "sandbox";
 }
 
 /**

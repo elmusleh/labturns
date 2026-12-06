@@ -3,8 +3,10 @@ import { BackLink } from "@/components/BackLink";
 import { Flash } from "@/components/Flash";
 import { NewProjectForm } from "@/components/NewProjectForm";
 import { requireUser } from "@/lib/auth";
+import { env } from "@/lib/env";
 import { listProjects } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { hasServerTurnstile } from "@/lib/turnstile";
 
 export const metadata: Metadata = { title: "Create a lab" };
 
@@ -39,6 +41,7 @@ export default async function NewProjectPage({ searchParams }: PageProps<"/new">
           id: p.id,
           label: `${p.course_code || p.project_slug}${p.term_label ? ` · ${p.term_label}` : ""} — ${p.course_name}`,
         }))}
+        turnstileSiteKey={hasServerTurnstile() ? env.turnstileSiteKey() : undefined}
         initial={{
           course_name: str("course_name"),
           course_code: str("course_code"),

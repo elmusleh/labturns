@@ -48,6 +48,12 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       {step === "email" ? (
         <form action={requestCode} className="card flex flex-col gap-4">
           <input type="hidden" name="next" value={next} />
+          {next === "/demo" && (
+            <p className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
+              <b>Launch your private Sandbox lab:</b> sign in with any email to open a full LabTurns lab with User &amp; Admin access
+              (auto-deletes after 7 days, adjustable in Settings).
+            </p>
+          )}
           {targetLab && labDomains.length > 0 && (
             <p className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
               Signing in for <b>{targetLab.course_name}</b>: use a{" "}

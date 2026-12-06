@@ -19,6 +19,12 @@ export const env = {
   /** Cloudflare Turnstile site key. When set, sign-in requires the "I'm human" check. */
   turnstileSiteKey: () => process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || undefined,
   /**
+   * Cloudflare Turnstile secret key for server-side Siteverify on Next.js actions
+   * (lab creation/import and repeated failed lab-code lookups). Optional; when unset,
+   * Supabase Auth still verifies sign-in Turnstile tokens using its own secret.
+   */
+  turnstileSecretKey: () => process.env.TURNSTILE_SECRET_KEY?.trim() || undefined,
+  /**
    * True once Supabase sends our own sign-in email (custom SMTP + template with a
    * 6-digit code). Until then Supabase's default email has a link only.
    */

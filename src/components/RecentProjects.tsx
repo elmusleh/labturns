@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Icon } from "@/components/Icon";
-import { deleteDemoState } from "@/lib/demo-sandbox";
 
 export type RecentProject = { slug: string; name: string; label: string };
 const KEY = "labturns:recent-projects";
@@ -76,13 +75,7 @@ export function RecentProjects() {
       </div>
     );
   }
-  const forget = (slug: string) => {
-    if (slug === "demo") {
-      deleteDemoState();
-      return;
-    }
-    write(items.filter((p) => p.slug !== slug));
-  };
+  const forget = (slug: string) => write(items.filter((p) => p.slug !== slug));
   return (
     <ul className="grid gap-3 sm:grid-cols-2">
       {items.map((p) => (
@@ -95,9 +88,9 @@ export function RecentProjects() {
             type="button"
             onClick={() => forget(p.slug)}
             className="btn-secondary btn-sm shrink-0"
-            aria-label={p.slug === "demo" ? "Delete local demo from this browser" : `Remove ${p.name} from this device`}
+            aria-label={`Remove ${p.name} from this device`}
           >
-            {p.slug === "demo" ? "Delete" : "Remove"}
+            Remove
           </button>
         </li>
       ))}

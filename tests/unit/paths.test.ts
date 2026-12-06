@@ -107,13 +107,13 @@ describe("open a project by code", () => {
     }
   });
   it("rejects empty, reserved or impossible codes", () => {
-    for (const v of ["", "  ", "ab", "admin", "demo", "https://labturns.com/", "https://labturns.com/login", "https://labturns.com/demo", "a".repeat(41)]) expect(parseProjectCode(v)).toBeNull();
+    for (const v of ["", "  ", "ab", "admin", "demo", "sandbox", "https://labturns.com/", "https://labturns.com/login", "https://labturns.com/demo", "a".repeat(41)]) expect(parseProjectCode(v)).toBeNull();
   });
-  it("recognizes the built-in browser demo code in any form", () => {
-    for (const v of ["demo", " DEMO ", "/demo", "https://labturns.com/demo", "labturns.com/demo?role=admin"]) {
+  it("recognizes the built-in sandbox code in any form", () => {
+    for (const v of ["demo", " DEMO ", "sandbox", "/demo", "/sandbox", "https://labturns.com/demo", "labturns.com/sandbox"]) {
       expect(isDemoCode(v)).toBe(true);
     }
-    for (const v of ["demo-1", "rob-101-f26", "", "admin"]) {
+    for (const v of ["demo-1", "sandbox-a1b2", "rob-101-f26", "", "admin"]) {
       expect(isDemoCode(v)).toBe(false);
     }
   });

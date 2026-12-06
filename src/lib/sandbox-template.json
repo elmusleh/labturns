@@ -1,0 +1,124 @@
+{
+  "schema": "labturns-template-v1",
+  "lab": {
+    "course_name": "Robotics & Control Lab (Sandbox)",
+    "course_code": "SANDBOX",
+    "term_label": "Sandbox",
+    "description": "Full-featured LabTurns sandbox lab — try booking hardware or a no-hardware lab visit, sharing team QR codes, joining waitlists, managing sessions/hardware in Admin, and exporting Excel or JSON templates. Auto-deletes after 7 days (adjustable in Admin → Settings).",
+    "seats_per_turn": 5,
+    "turn_minutes": 60,
+    "timezone": "Europe/Berlin",
+    "max_upcoming_bookings": 3,
+    "booking_window_days": 21,
+    "schedule_open_sessions_limit": 8,
+    "waitlist_enabled": true,
+    "session_types": ["official", "optional", "guided visit"],
+    "schedule_intro": "Sandbox lab — every feature works just like a live course. Pick any time slot to book solo or for a team, or open Admin in the top menu to customize hardware, sessions, exports, and settings.",
+    "schedule_end_enabled": true,
+    "schedule_end_eyebrow": "Sandbox tip",
+    "schedule_end_title": "Want to start fresh?",
+    "schedule_end_note": "Delete this sandbox in Admin → Settings → Danger zone, then type demo on the home page anytime.",
+    "guide_intro": "How to book shared hardware or a supervised lab visit, and the few fairness rules that keep lab days running smoothly.",
+    "guide_key_points": "Voluntary priority: Walk-in access stays possible on open benches — booking simply guarantees your hardware unit.\nTeam or solo seats: Reserve 1–5 seats on one bench; solo bookings auto-join open benches so empty ones stay free for full teams.\nShare with teammates: After booking multiple seats, share the Claim-a-Seat QR code so teammates can manage their own spot.\nNo-hardware visits: Choose Lab visit if you only want to observe, tour the lab, or ask the supervisor questions.",
+    "guide_extra_note": "This is a real, private sandbox lab created just for your account. Feel free to edit settings, cancel sessions, take a robot out of service, export the Excel Plan-B sheet, or export this lab as a reusable JSON template.",
+    "guide_faqs": [
+      {
+        "q": "Can I book for my whole team at once?",
+        "a": "Yes. Choose the number of people (up to 5) on the booking screen. Afterwards, open Manage booking to share a Claim-a-Seat QR code or link so teammates can claim their own seat independently."
+      },
+      {
+        "q": "What if I only want to visit or ask the supervisor questions without hardware?",
+        "a": "Select Lab visit (No hardware) when booking. That keeps physical robots and carts free for teams running experiments."
+      },
+      {
+        "q": "What happens if a session is full?",
+        "a": "Click Notify me to join the waitlist. As soon as someone cancels, moves, or reduces their seat count, waitlisted students are alerted automatically."
+      },
+      {
+        "q": "How do I reset this sandbox lab?",
+        "a": "Open Admin → Settings → Danger zone and delete this sandbox lab. Typing demo on the home page afterwards imports a fresh copy."
+      }
+    ],
+    "contact_note": "Sandbox example contact — replace with your coordinator email, office room, or course chat link in Admin → Settings."
+  },
+  "hardware": [
+    {
+      "name": "Self-balancing robot · Labs 1–3",
+      "sort": 1,
+      "note": "Check battery voltage (> 7.4 V) before starting the balance controller.",
+      "units": ["Robot 1", "Robot 2", "Robot 3"]
+    },
+    {
+      "name": "Pendulum cart · Labs 4–5",
+      "sort": 2,
+      "note": "Ensure the linear track is clear before enabling motor power.",
+      "units": ["Cart 1", "Cart 2"]
+    },
+    {
+      "name": "Lab visit · No hardware",
+      "sort": 3,
+      "note": "Observation & Q&A with the lab supervisor — no hardware kit assigned.",
+      "units": ["Visit 1"]
+    }
+  ],
+  "recurring_series": [
+    {
+      "title": "Weekly Open Lab",
+      "kind": "official",
+      "start_time": "09:45",
+      "end_time": "12:45",
+      "room": "Lab B2.14",
+      "contact": "Lab tutor · tutor@example.edu",
+      "note": "Recurring weekly session — pause or edit in Admin → Sessions",
+      "turn_minutes": 60,
+      "gap_minutes": 0,
+      "max_people": null,
+      "freq": "weekly",
+      "interval_n": 1,
+      "weekdays": [1, 3, 5],
+      "monthly_mode": "day_of_month",
+      "start_offset_days": 4,
+      "ends_type": "never",
+      "ends_count": null
+    }
+  ],
+  "sessions": [
+    {
+      "offset_days": 1,
+      "start_time": "09:45",
+      "end_time": "12:45",
+      "kind": "official",
+      "room": "Lab B2.14",
+      "title": "Hardware Lab Session",
+      "contact": "Lab tutor · tutor@example.edu",
+      "note": "Includes full, partially filled, and empty benches to test smart packing",
+      "max_people": null,
+      "turn_minutes": 60,
+      "gap_minutes": 0
+    },
+    {
+      "offset_days": 3,
+      "start_time": "14:00",
+      "end_time": "16:00",
+      "kind": "guided visit",
+      "room": "Lab B2.14",
+      "title": "Open Lab & Guided Visit",
+      "contact": "Supervisor · supervisor@example.edu",
+      "note": "Room limit of 20 people — second hour is full so you can test Waitlist",
+      "max_people": 20,
+      "turn_minutes": 60,
+      "gap_minutes": 0
+    }
+  ],
+  "sample_reservations": [
+    { "session_index": 0, "slot_index": 0, "hardware_index": 0, "kit_index": 0, "seats": 5, "note": "Sample full team (sandbox)" },
+    { "session_index": 0, "slot_index": 0, "hardware_index": 0, "kit_index": 1, "seats": 3, "note": "Sample partial team (sandbox)" },
+    { "session_index": 0, "slot_index": 0, "hardware_index": 1, "kit_index": 0, "seats": 2, "note": "Sample pair (sandbox)" },
+    { "session_index": 0, "slot_index": 1, "hardware_index": 0, "kit_index": 0, "seats": 4, "note": "Sample team of 4 (sandbox)" },
+    { "session_index": 1, "slot_index": 0, "hardware_index": 2, "kit_index": 0, "seats": 2, "note": "Sample lab visitors (sandbox)" },
+    { "session_index": 1, "slot_index": 1, "hardware_index": 0, "kit_index": 0, "seats": 5, "note": "Sample team A (sandbox)" },
+    { "session_index": 1, "slot_index": 1, "hardware_index": 0, "kit_index": 1, "seats": 5, "note": "Sample team B (sandbox)" },
+    { "session_index": 1, "slot_index": 1, "hardware_index": 1, "kit_index": 0, "seats": 5, "note": "Sample team C (sandbox)" },
+    { "session_index": 1, "slot_index": 1, "hardware_index": 2, "kit_index": 0, "seats": 5, "note": "Sample visitors (sandbox)" }
+  ]
+}
