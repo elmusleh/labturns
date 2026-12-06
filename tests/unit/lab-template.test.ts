@@ -17,10 +17,14 @@ describe("lab template export & import", () => {
     expect(parsed.recurring_series.length).toBeGreaterThanOrEqual(1);
     expect(parsed.sample_reservations.length).toBeGreaterThan(0);
     // Every sample reservation index points to a valid session, hardware group, and unit
+    const distinctSlots = new Set<string>();
     for (const r of parsed.sample_reservations) {
       expect(parsed.sessions[r.session_index]).toBeDefined();
       expect(parsed.hardware[r.hardware_index]?.units[r.kit_index]).toBeDefined();
+      distinctSlots.add(`${r.session_index}:${r.slot_index}`);
     }
+    // Enough distinct booked slots to demonstrate Admin → Bookings pagination (> DEFAULT_ADMIN_PAGE_SIZE = 10)
+    expect(distinctSlots.size).toBeGreaterThan(10);
   });
 
   it("round-trips an exported lab through JSON without leaking personal data", () => {

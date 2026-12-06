@@ -195,7 +195,8 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
             )}
           </div>
           <p id="code-hint" className="muted text-xs">
-            No code? Type <code className="font-mono text-fg">demo</code> to explore a sandbox.
+            No code? Type <code className="font-mono text-fg">demo</code> or{" "}
+            <Link href="/demo" className="link">open a sandbox</Link>.
           </p>
         </form>
 
@@ -249,8 +250,8 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
             No labs yet
           </div>
           <p className="muted text-sm">
-            Labs you open, book in, or administer will appear here. Enter a lab code or link above, type{" "}
-            <code className="font-mono text-fg">demo</code> to launch a sandbox, or click{" "}
+            Labs you open, book in, or administer will appear here. Enter a lab code or link above,{" "}
+            <Link href="/demo" className="link">launch a demo sandbox</Link>, or click{" "}
             <Link href="/new" className="link">Create a lab</Link> to start your own schedule.
           </p>
         </div>

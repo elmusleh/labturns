@@ -47,6 +47,4 @@ export const env = {
   alertWebhookUrl: () => process.env.ALERT_WEBHOOK_URL?.trim() || undefined,
   /** Optional Bearer token for protected webhooks such as reserved ntfy.sh topics (`tk_...`). */
   alertWebhookToken: () => process.env.ALERT_WEBHOOK_TOKEN?.trim() || undefined,
-  /** Slug of an optional public sandbox lab highlighted on the home page (empty = hidden). */
-  demoLabSlug: () => (process.env.DEMO_LAB_SLUG ?? "demo").trim().toLowerCase(),
 };

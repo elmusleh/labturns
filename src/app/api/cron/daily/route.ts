@@ -6,7 +6,6 @@ import { sendMany } from "@/lib/email/send";
 import { getTodayEmailQuota, sendWebhookAlert } from "@/lib/email/quota-server";
 import { capacityWarning, prePurgeWarning, setupAlert, withProject } from "@/lib/email/templates";
 import { invalidateScheduleCache } from "@/lib/cache";
-import { refreshDemoLab } from "@/lib/demo";
 import { checkHumanCheck } from "@/lib/health";
 import { summariseCapacity, type CapacityRow } from "@/lib/capacity";
 import { formatRetentionDate } from "@/lib/legal";
@@ -66,16 +65,13 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // Optional public sandbox (/demo): clear bookings older than 24h and keep rolling sessions fresh.
-  const demo = await refreshDemoLab();
-  if (demo.projectId && (demo.clearedBookings > 0 || demo.sessionsAdded > 0)) {
-    invalidateScheduleCache(demo.projectId, { includeDirectory: demo.sessionsAdded > 0, mode: "route" });
-  }
+  const isSandbox = (slug: string) => slug.startsWith("sandbox-");
 
-  // Capacity warning per open project, to its coordinator and staff (at most every 3 days).
+  // Capacity warning per open non-sandbox project, to its coordinator and staff (at most every 3 days).
   let capacityEmails = 0;
   const shortGroups: string[] = [];
   for (const p of projects ?? []) {
+    if (isSandbox(p.project_slug)) continue;
     const { data: report } = await admin.rpc("capacity_report", { p_project_id: p.id });
     const short = summariseCapacity((report ?? []) as CapacityRow[]).filter((g) => g.status === "short");
     const lastSent = p.capacity_alert_sent_at ? new Date(p.capacity_alert_sent_at).getTime() : 0;
@@ -89,9 +85,10 @@ export async function GET(request: NextRequest) {
     await admin.from("projects").update({ capacity_alert_sent_at: new Date().toISOString() }).eq("id", p.id);
   }
 
-  // Pre-purge warning: notify staff 14 days before a semester-mode lab's delete_after fires.
+  // Pre-purge warning: notify staff 14 days before a semester-mode lab's delete_after fires (skip 7-day sandboxes).
   let purgeWarningEmails = 0;
   for (const p of allNonArchived ?? []) {
+    if (isSandbox(p.project_slug)) continue;
     const check = shouldSendPrePurgeWarning({
       retentionMode: p.retention_mode === "rolling" ? "rolling" : "semester",
       status: p.status,
@@ -129,7 +126,7 @@ export async function GET(request: NextRequest) {
       ? "Supabase has a wrong Cloudflare Turnstile secret, so every sign-in is refused."
       : "Supabase no longer asks for the Cloudflare Turnstile check, so bots could request sign-in emails.";
     // Sign-in is platform-wide: tell the platform admins (via both webhook and email).
-    await sendWebhookAlert("LabTurns: sign-in bot check needs attention", [problem, `Site: ${env.siteUrl()}/account`]);
+    await sendWebhookAlert("LabTurns: sign-in bot check needs attention", [problem, `Site: ${env.siteUrl()}`]);
     const to = [...new Set((platformAdmins ?? []).map((a) => a.email))];
     setupEmails = await sendMany(to.map((addr) => setupAlert(addr, problem, `${env.siteUrl()}/`)));
   }
@@ -139,7 +136,6 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     reminders,
     seriesSessionsAdded,
-    demo,
     capacityEmails,
     purgeWarningEmails,
     shortGroups,

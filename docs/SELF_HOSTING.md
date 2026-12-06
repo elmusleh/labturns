@@ -48,7 +48,6 @@ LabTurns uses passwordless 6-digit email codes (plus magic links).
 | `EMAIL_DAILY_LIMIT` | Optional | Daily email cap (e.g. `100` for Resend free tier). Triggers platform alerts at 80%, 95%, and 100%. |
 | `ALERT_WEBHOOK_URL` | Optional | Discord, Slack, `ntfy.sh`, or JSON webhook for out-of-band quota & Turnstile alerts (works even if SMTP is exhausted). |
 | `ALERT_WEBHOOK_TOKEN` | Optional | Bearer token for private/reserved webhooks (e.g. `ntfy.sh` access token `tk_...`). |
-| `DEMO_LAB_SLUG` | Optional | Slug of a public sandbox lab shown as **Try live demo** on `/` (default `demo`; set empty to hide). |
 | `SEND_BOOKING_CONFIRMATIONS` | Optional | Set `true` to email every self-booking (keep `false` on low SMTP hourly limits) |
 | `OPERATOR_NAME`, `OPERATOR_STREET`, `OPERATOR_POSTAL_CITY`, `OPERATOR_COUNTRY`, `OPERATOR_PHONE`, `OPERATOR_EMAIL` | Recommended | Legal notice (`/impressum`) & contact page details |
 | `GITHUB_REPO_URL` | Optional | Footer source-code link (set empty to hide) |
@@ -56,17 +55,9 @@ LabTurns uses passwordless 6-digit email codes (plus magic links).
 
 3. Deploy! Vercel automatically schedules `/api/cron/daily` at `15:00 UTC` via `vercel.json`.
 
-## 4. Optional public sandbox (`/demo`)
+## 4. Built-in sandbox (`/demo`)
 
-If you run a public multi-lab instance and want visitors to test LabTurns with any email address:
-
-```bash
-NEXT_PUBLIC_SUPABASE_URL=https://<YOUR_PROJECT_REF>.supabase.co \
-SUPABASE_SECRET_KEY=<YOUR_SERVICE_ROLE_KEY> \
-npm run demo:seed
-```
-
-This creates an open-access `/demo` lab (`allowed_domains = []`) with sample hardware, a no-hardware lab visit option, and a rolling recurring schedule. `/api/cron/daily` automatically clears demo bookings older than 24 hours and tops up upcoming sessions.
+No seeding is required: `/demo` is built into the platform. Any visitor who types `demo` on `/` (or opens `/demo`) signs in via Turnstile + email OTP and receives their own private `sandbox-*` lab provisioned from `src/lib/sandbox-template.json` (with sample hardware, a no-hardware lab visit, pre-filled sessions, recurring schedule, and 7-day auto-expiry). Sandbox creation is rate-limited to 3 per user per 24 hours and skips automated capacity/pre-purge emails in `/api/cron/daily`.
 
 ## 5. Email quota monitoring, emergency levers & scaling
 
@@ -78,7 +69,7 @@ Platform admins can inspect today's email count, breakdown (app notifications vs
   2. **Keep booking emails off:** Verify `SEND_BOOKING_CONFIRMATIONS=false` (default).
   3. **Verify bot protection:** Ensure `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set in Vercel and run `./scripts/check-turnstile.sh` (or `./scripts/enable-turnstile.sh`) for Supabase Auth.
   4. **Hot-swap outbound email provider:** Update `RESEND_API_KEY` (preferred if set) or `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_SECURE` in Vercel and redeploy; for Supabase Auth OTP mail, update Supabase Auth SMTP via `./scripts/enable-smtp.sh` (or Supabase Dashboard → Authentication → SMTP Settings).
-  5. **Pause the `/demo` sandbox if spammed:** Open `/demo/admin/settings` and set status to **Paused** (or set `DEMO_LAB_SLUG=` in Vercel to hide the homepage button).
+  5. **Stop new `/demo` sandboxes if spammed:** Set `OPEN_SIGNUP=false` in Vercel and redeploy (all `/demo` provisioning requires Turnstile-protected sign-in and is rate-limited to 3/24h per user).
 - **Scaling up:** Switch outbound mail (both in Vercel and Supabase Auth SMTP) to a dedicated EU transactional provider (**Scaleway Transactional Email**, **Amazon SES `eu-central-1`**, **Brevo**, or **Resend Pro**), then upgrade Supabase and Vercel plans as concurrent traffic grows.
 
 ## 6. Custom domain & DNS checklist

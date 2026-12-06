@@ -28,7 +28,7 @@ LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scope
 
 ### Background jobs (`src/app/api/cron/daily/route.ts`)
 - Triggered daily by Vercel Cron (`0 15 * * *` in `vercel.json`), authenticated with `Authorization: Bearer $CRON_SECRET`.
-- Tops up active recurring session series (`topUpProjectSeries`), refreshes the optional `/demo` sandbox (`refreshDemoLab`), sends day-before reminders (`reminded_at` idempotency), per-lab capacity warnings (at most once every 3 days), and Turnstile health alerts (via webhook + email) to platform admins.
+- Tops up active recurring session series (`topUpProjectSeries`), sends day-before reminders (`reminded_at` idempotency), per-lab capacity warnings (at most once every 3 days, skipping `sandbox-*` labs), pre-purge warnings (14 days before `delete_after`, skipping `sandbox-*` labs), and Turnstile health alerts (via webhook + email) to platform admins.
 
 ---
 
