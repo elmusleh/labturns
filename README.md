@@ -36,10 +36,8 @@ A lightweight, open-source web app for scheduling shared university lab hardware
 
 ```bash
 npm install
-npm run db:start
-npm run db:reset
-cp .env.example .env.local   # fill Supabase keys from `npx supabase status`
-npm run dev
+npm run setup        # starts local Supabase, applies migrations + seed, writes .env.local
+npm run dev          # http://localhost:3000
 ```
 
 ## Documentation
@@ -61,6 +59,7 @@ src/app/                  Next.js routes, Server Actions, daily cron endpoint
 src/components/           Shared UI components (schedule grid, modals, pagination)
 src/lib/                  Supabase clients, auth, email templates, notifications, Excel/ICS export
 supabase/migrations/      Postgres schema, RLS policies, booking RPCs, retention jobs
+supabase/schema.sql       Auto-generated consolidated public schema snapshot (`npm run db:schema`)
 tests/                    Unit and database tests (Vitest)
 ```
 

@@ -66,7 +66,9 @@ isOneToOne: false
                   Update: {
                     "alerted_level"?: number,"auth_count"?: number,"day"?: string,"failed_count"?: number,"sent_count"?: number,"updated_at"?: string
                   }
-                  Relationships: []
+                  Relationships: [
+                    
+                  ]
                 },"kits": {
                   Row: {
                     "available": boolean,"id": string,"lab_group_id": string,"label": string,"note": string | null,"project_id": string
@@ -426,6 +428,9 @@ isOneToOne: false
 "book_turn":
 { Args: { "p_kind": string,"p_lab_id": string,"p_open"?: boolean,"p_seats"?: number,"p_turn_id": string }; Returns: string
                            },
+"can_participate_in_project":
+{ Args: { "p_project_id": string }; Returns: boolean
+                           },
 "cancel_booking":
 { Args: { "p_booking_id": string }; Returns: {
               "lab_id": string,"session_id": string,"turn_starts_at": string
@@ -472,9 +477,6 @@ isOneToOne: false
                            },
 "rate_limit_hit":
 { Args: { "p_key": string,"p_limit": number,"p_window_seconds": number }; Returns: boolean
-                           },
-"can_participate_in_project":
-{ Args: { "p_project_id": string }; Returns: boolean
                            },
 "record_email_usage":
 { Args: { "p_day": string,"p_kind": string,"p_limit"?: number }; Returns: {

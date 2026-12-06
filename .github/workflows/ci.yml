@@ -63,6 +63,8 @@ jobs:
         run: |
           npx supabase gen types typescript --local > /tmp/database.types.ts
           diff -u src/lib/database.types.ts /tmp/database.types.ts
+      - name: Consolidated schema snapshot matches the migrations
+        run: npm run db:schema:check
       - name: Database tests (fail, not skip, if the stack is down)
         run: |
           npx supabase status -o json > /dev/null
