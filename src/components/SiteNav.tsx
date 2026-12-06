@@ -8,10 +8,14 @@ import { pathInProject } from "@/lib/paths";
 
 type Item = { href: string; label: string; icon: IconName; match: (p: string) => boolean };
 
-const pill =
-  "inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold no-underline transition whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
-const idle = "text-fg hover:bg-accent-soft hover:text-accent";
+const navBtn =
+  "inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold no-underline transition whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+const idle = "text-fg hover:bg-accent-soft/60 hover:text-accent";
 const active = "bg-accent-soft text-accent";
+const triggerIdle =
+  "border border-line bg-surface-muted text-fg shadow-[var(--shadow-xs)] hover:border-line-strong hover:bg-accent-soft/60 hover:text-accent group-open:border-line-strong group-open:bg-surface";
+const triggerActive =
+  "border border-accent/40 bg-accent-soft text-accent shadow-[var(--shadow-xs)] hover:border-accent";
 const menuItem = "flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold no-underline hover:bg-accent-soft hover:text-accent";
 
 /** Closes a <details> menu after navigation and on outside click or Escape. */
@@ -105,7 +109,7 @@ export function SiteNav({
     </button>
   );
   const signIn = (
-    <Link href="/login" className={`${pill} bg-btn-bg text-btn-fg shadow-[var(--shadow-xs)] hover:opacity-90`}>
+    <Link href="/login" className="btn btn-sm !gap-1.5">
       <Icon name="login" />
       Sign in
     </Link>
@@ -116,14 +120,27 @@ export function SiteNav({
   return (
     <>
       <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
-        {MAIN.map((i) => link(i, pill))}
+        {MAIN.map((i) => link(i, navBtn))}
         {MAIN.length > 0 && <span className="mx-1 h-6 w-px bg-line" aria-hidden="true" />}
         {signedIn ? (
-          <details ref={account} className="relative">
-            <summary className={`${pill} ${accountActive ? active : idle} cursor-pointer list-none border border-line [&::-webkit-details-marker]:hidden`}>
+          <details ref={account} className="group relative">
+            <summary className={`${navBtn} ${accountActive ? triggerActive : triggerIdle} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
               <Icon name="user" />
               Account
-              <span aria-hidden="true" className="text-xs">▾</span>
+              <svg
+                width={14}
+                height={14}
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5 text-muted transition-transform duration-200 ease-out group-open:rotate-180 group-open:text-accent"
+              >
+                <path d="M4 6l4 4 4-4" />
+              </svg>
             </summary>
             <div className="absolute right-0 mt-2 flex w-64 flex-col gap-1 rounded-xl border border-line bg-surface p-2 shadow-lg">
               {email && (
@@ -146,8 +163,8 @@ export function SiteNav({
       <div className="flex items-center gap-2 md:hidden">
         {!signedIn && signIn}
         {hasMobileMenu && (
-          <details ref={phone} className="relative">
-            <summary className={`${pill} ${idle} cursor-pointer list-none border border-line [&::-webkit-details-marker]:hidden`} aria-label="Menu">
+          <details ref={phone} className="group relative">
+            <summary className={`${navBtn} ${triggerIdle} cursor-pointer list-none [&::-webkit-details-marker]:hidden`} aria-label="Menu">
               <Icon name="menu" />
               Menu
             </summary>
