@@ -145,45 +145,57 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         <h1 id="open-title" className="text-4xl font-extrabold tracking-tight sm:text-5xl">Open or create a lab</h1>
         <p className="muted max-w-2xl text-base sm:text-lg">
           Enter a lab code like <code className="font-mono text-fg">rob-101-f26</code> to see the schedule and book a turn,
-          or type <code className="font-mono text-fg">demo</code> below to open your own full sandbox lab.
+          type <code className="font-mono text-fg">demo</code> for a sandbox, or create a new schedule for your course, workshop, or makerspace.
         </p>
 
-        <div className="card flex flex-col gap-4">
-          <form id="open-project" action={openProjectByCode} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="grow">
-              <label className="label" htmlFor="code">Lab code or link</label>
-              <div className="flex items-stretch gap-2">
-                <input
-                  id="code"
-                  name="code"
-                  required
-                  maxLength={300}
-                  defaultValue={typedCode}
-                  className="field font-mono"
-                  placeholder="rob-101-f26"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                />
-                <PasteButton targetId="code" />
-              </div>
+        <div className="card flex flex-col gap-5">
+          <form id="open-project" action={openProjectByCode} className="flex flex-col gap-2">
+            <label className="label" htmlFor="code">Lab code or link</label>
+            <div className="flex items-stretch gap-2">
+              <input
+                id="code"
+                name="code"
+                required
+                maxLength={300}
+                defaultValue={typedCode}
+                className="field min-w-0 grow font-mono"
+                placeholder="rob-101-f26"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+              <PasteButton targetId="code" />
+              {openTurnstileSiteKey ? (
+                <HumanCheckButton
+                  siteKey={openTurnstileSiteKey}
+                  pendingLabel="…"
+                  className="btn shrink-0 !w-11 !px-0"
+                  ariaLabel="Open lab"
+                  title="Open lab"
+                >
+                  <Icon name="arrowRight" className="h-5 w-5" />
+                </HumanCheckButton>
+              ) : (
+                <SubmitButton
+                  pendingLabel="…"
+                  className="btn shrink-0 !w-11 !px-0"
+                  ariaLabel="Open lab"
+                  title="Open lab"
+                >
+                  <Icon name="arrowRight" className="h-5 w-5" />
+                </SubmitButton>
+              )}
             </div>
-            {openTurnstileSiteKey ? (
-              <div className="flex flex-col gap-2">
-                <HumanCheckButton siteKey={openTurnstileSiteKey} pendingLabel="Opening…">Open lab</HumanCheckButton>
-              </div>
-            ) : (
-              <SubmitButton pendingLabel="Opening…">Open lab</SubmitButton>
-            )}
           </form>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-            <p className="muted text-xs">
-              {user
-                ? "Running a course, workshop, or shared hardware lab? Start your own schedule."
-                : "Want to run a lab schedule or try it out? Sign in with any email — no separate signup needed."}
-            </p>
-            <Link href={user ? "/new" : "/login?next=%2Fnew"} className="btn-secondary btn-sm shrink-0">
+          <div className="flex items-center gap-3" aria-hidden="true">
+            <span className="h-px flex-1 bg-line" />
+            <span className="muted text-xs font-semibold uppercase tracking-wider">or</span>
+            <span className="h-px flex-1 bg-line" />
+          </div>
+
+          <div className="flex justify-center">
+            <Link href={user ? "/new" : "/login?next=%2Fnew"} className="btn w-full sm:w-auto sm:min-w-52">
               <Icon name="plus" />
               Create a lab
             </Link>

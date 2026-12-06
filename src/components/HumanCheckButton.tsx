@@ -30,6 +30,8 @@ type Props = {
   pendingLabel: string;
   className?: string;
   disabled?: boolean;
+  ariaLabel?: string;
+  title?: string;
 };
 
 /**
@@ -38,7 +40,7 @@ type Props = {
  * check passes, the form sends itself with the token in our own hidden field, so
  * nobody has to press twice and password-manager autofill can't get in the way.
  */
-export function HumanCheckButton({ siteKey, children, pendingLabel, className = "btn", disabled = false }: Props) {
+export function HumanCheckButton({ siteKey, children, pendingLabel, className = "btn", disabled = false, ariaLabel, title }: Props) {
   const { pending } = useFormStatus();
   const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -116,8 +118,8 @@ export function HumanCheckButton({ siteKey, children, pendingLabel, className = 
       <div ref={box} aria-live="polite" className="min-h-0" />
       {phase === "checking" && !pending && <p className="muted text-xs">Completing Cloudflare security check…</p>}
       {phase === "failed" && <p role="alert" className="text-sm text-bad">{problem}</p>}
-      <button ref={button} type="submit" className={className} onClick={onClick} disabled={disabled || busy} aria-disabled={disabled || busy}>
-        {pending ? pendingLabel : phase === "checking" ? "Checking…" : children}
+      <button ref={button} type="submit" className={className} onClick={onClick} disabled={disabled || busy} aria-disabled={disabled || busy} aria-label={ariaLabel} title={title}>
+        {pending ? pendingLabel : phase === "checking" ? "…" : children}
       </button>
     </>
   );
