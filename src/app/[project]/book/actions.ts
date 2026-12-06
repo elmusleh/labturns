@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { invalidateScheduleCache } from "@/lib/cache";
 import { isAllowedForProject } from "@/lib/domain";
 import { ruleCode } from "@/lib/errors";
-import { clearMatchingWaitlist, notifyWaitlistForBooking, sendBookingConfirmation } from "@/lib/notify";
+import { clearMatchingWaitlist, computeAvailableSeats, notifyWaitlistForBooking, sendBookingConfirmation } from "@/lib/notify";
 import { topUpSeriesForSession } from "@/lib/series";
 import { projectPath, rememberProject, requireProject } from "@/lib/project";
 
@@ -181,6 +181,13 @@ export async function joinWaitlist(formData: FormData) {
     if (!Number.isNaN(ms)) slotStartsAt = new Date(ms).toISOString();
   }
   const minSeats = Math.max(1, Math.min(project.seats_per_turn || 5, parsed.data.minSeats));
+
+  // Alerts only make sense for something that is actually full: refuse when seats are free or the hardware isn't offered.
+  if (sessionId) {
+    const avail = await computeAvailableSeats(project.id, sessionId, parsed.data.hardwareId, slotStartsAt, project.timezone);
+    if (!avail.offered) redirect(back(ret, { error: "waitlist_not_offered" }));
+    if (avail.maxFree >= minSeats) redirect(back(ret, { error: "waitlist_seats_free" }));
+  }
 
   let existingQuery = supabase
     .from("waitlist")

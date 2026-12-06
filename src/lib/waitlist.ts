@@ -92,7 +92,7 @@ export type NotifySlotOption = {
   slotAt: string;
   slotEnd: string;
   timeLabel: string;
-  /** Max bookable seats on one bench per hardwareId. */
+  /** Max bookable seats on one bench per hardwareId. Hardware this slot doesn't offer has no key. */
   freeByHardware: Record<string, number>;
   /** Total free places in the slot across all hardware. */
   totalFree: number;
@@ -102,7 +102,7 @@ export type NotifySessionOption = {
   id: string;
   day: string;
   label: string;
-  /** Max bookable seats on one bench across any slot of this session, per hardwareId. */
+  /** Max bookable seats on one bench across any slot of this session, per hardwareId. Hardware the session doesn't offer has no key. */
   maxFreeByHardware: Record<string, number>;
   slots: NotifySlotOption[];
 };
@@ -124,14 +124,15 @@ export function buildNotifyCatalog(
     if (activeSlots.length === 0) continue;
 
     const maxFreeByHardware: Record<string, number> = {};
-    for (const hid of hardwareIds) maxFreeByHardware[hid] = 0;
 
     const slots: NotifySlotOption[] = activeSlots.map((s) => {
       const freeByHardware: Record<string, number> = {};
       for (const hid of hardwareIds) {
+        // Skip hardware this session doesn't include (per-session hardware selection), so it never looks "full".
+        if (!isOfferedInSlot(s, hid)) continue;
         const free = maxFreeSeatsForHardware(s, hid);
         freeByHardware[hid] = free;
-        if (free > (maxFreeByHardware[hid] ?? 0)) maxFreeByHardware[hid] = free;
+        if (!(hid in maxFreeByHardware) || free > maxFreeByHardware[hid]) maxFreeByHardware[hid] = free;
         if (free === 0) hasAnyFullSlot = true;
       }
       if (s.free === 0) hasAnyFullSlot = true;
@@ -157,4 +158,44 @@ export function buildNotifyCatalog(
   }
 
   return { sessions, hasAnyFullSlot };
+}
+
+/** True when `slot` has at least one unit of `hardwareId` (false for hardware a session excludes). */
+export function isOfferedInSlot(slot: TimeSlot, hardwareId: string): boolean {
+  return slot.hardware.some((h) => h.groupId === hardwareId && h.units > 0);
+}
+
+/** Hardware IDs offered in at least one remaining slot of this session. */
+export function offeredHardwareIds(session: NotifySessionOption): string[] {
+  return Object.keys(session.maxFreeByHardware);
+}
+
+export type NotifyScopeStatus =
+  /** "New sessions or extra hardware added": always allowed. */
+  | { kind: "future" }
+  /** The session (or slot) doesn't offer this hardware. */
+  | { kind: "not_offered" }
+  /** Enough seats are already free: book instead of creating an alert. `slot` is the first open slot. */
+  | { kind: "open"; free: number; slot: NotifySlotOption }
+  /** Nothing in scope has enough free seats: an alert is useful. */
+  | { kind: "full" };
+
+/**
+ * Decides whether a Notify me request makes sense for a session (or one slot of it):
+ * alerts are only useful when no slot in scope has `minSeats` free on one bench for the hardware.
+ */
+export function notifyScopeStatus(
+  session: NotifySessionOption | null,
+  slotAt: string,
+  hardwareId: string,
+  minSeats: number,
+): NotifyScopeStatus {
+  if (!session) return { kind: "future" };
+  const need = Math.max(1, minSeats);
+  const inScope = slotAt ? session.slots.filter((sl) => sl.slotAt === slotAt) : session.slots;
+  const offered = inScope.filter((sl) => hardwareId in sl.freeByHardware);
+  if (offered.length === 0) return { kind: "not_offered" };
+  const open = offered.find((sl) => (sl.freeByHardware[hardwareId] ?? 0) >= need);
+  if (open) return { kind: "open", free: open.freeByHardware[hardwareId] ?? 0, slot: open };
+  return { kind: "full" };
 }

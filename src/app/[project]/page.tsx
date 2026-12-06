@@ -102,7 +102,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
     }
     return [...map.entries()].map(([id, name]) => ({ id, name }));
   })();
-  const { sessions: notifySessions, hasAnyFullSlot } = buildNotifyCatalog(
+  const { sessions: notifySessions } = buildNotifyCatalog(
     upcoming,
     notifyHardware.map((h) => h.id),
     tz,
@@ -138,7 +138,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
               tz={tz}
             />
           )}
-          {user && domainAllowed && waitlistOn && hasAnyFullSlot && notifyHardware.length > 0 && (
+          {user && domainAllowed && waitlistOn && notifyHardware.length > 0 && (
             <NotifyMeButton
               hardware={notifyHardware}
               sessions={notifySessions}

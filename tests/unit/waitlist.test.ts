@@ -4,6 +4,7 @@ import {
   buildNotifyCatalog,
   filterEligibleWaitlist,
   maxFreeSeatsForHardware,
+  notifyScopeStatus,
   WAITLIST_COOLDOWN_MS,
   type WaitlistRowLike,
 } from "@/lib/waitlist";
@@ -117,3 +118,53 @@ describe("waitlist availability and matching", () => {
     expect(newSessMatched.map((m) => m.id)).toEqual(["w-any", "w-self"]);
   });
 });
+
+describe("notify scope (per-session hardware and already-free seats)", () => {
+  const nowMs = Date.parse("2026-12-08T10:00:00Z");
+  const slot2 = { starts_at: "2026-12-09T09:45:00Z", ends_at: "2026-12-09T10:45:00Z" };
+
+  it("ignores hardware a session doesn't offer instead of treating it as full", () => {
+    // Session offers only robots; carts exist in the lab but not in this session.
+    const days = groupDays([makeRow({ turn_id: "t1", seats_taken: 1, letter: "A" })], nowMs);
+    const cat = buildNotifyCatalog(days, [HW_ROBOT, HW_CART]);
+    expect(cat.hasAnyFullSlot).toBe(false);
+    expect(HW_CART in cat.sessions[0].slots[0].freeByHardware).toBe(false);
+    expect(HW_CART in cat.sessions[0].maxFreeByHardware).toBe(false);
+    expect(notifyScopeStatus(cat.sessions[0], "", HW_CART, 1)).toEqual({ kind: "not_offered" });
+  });
+
+  it("keeps a full hardware entry at 0 so it can be subscribed to", () => {
+    const days = groupDays([makeRow({ turn_id: "t1", seats_taken: 5, letter: "A" })], nowMs);
+    const cat = buildNotifyCatalog(days, [HW_ROBOT]);
+    expect(cat.sessions[0].maxFreeByHardware[HW_ROBOT]).toBe(0);
+    expect(notifyScopeStatus(cat.sessions[0], "", HW_ROBOT, 1).kind).toBe("full");
+  });
+
+  it("refuses an alert when the chosen slot or any slot of the day already has enough seats", () => {
+    const days = groupDays(
+      [
+        makeRow({ turn_id: "t1", seats_taken: 5, letter: "A" }),
+        makeRow({ turn_id: "t2", seats_taken: 2, letter: "A", ...slot2 }),
+      ],
+      nowMs,
+    );
+    const [session] = buildNotifyCatalog(days, [HW_ROBOT]).sessions;
+    const [full, open] = session.slots;
+
+    expect(notifyScopeStatus(session, full.slotAt, HW_ROBOT, 1).kind).toBe("full");
+    const exact = notifyScopeStatus(session, open.slotAt, HW_ROBOT, 1);
+    expect(exact).toMatchObject({ kind: "open", free: 3 });
+
+    // Whole day: the second slot still has 3 free, so no alert for 1–3 seats...
+    const day = notifyScopeStatus(session, "", HW_ROBOT, 3);
+    expect(day.kind).toBe("open");
+    if (day.kind === "open") expect(day.slot.slotAt).toBe(open.slotAt);
+    // ...but 4 seats together are full everywhere, so an alert is useful.
+    expect(notifyScopeStatus(session, "", HW_ROBOT, 4).kind).toBe("full");
+  });
+
+  it("always allows 'new sessions or extra hardware' alerts", () => {
+    expect(notifyScopeStatus(null, "", HW_ROBOT, 1)).toEqual({ kind: "future" });
+  });
+});
+

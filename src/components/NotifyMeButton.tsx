@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { joinWaitlist } from "@/app/[project]/book/actions";
-import type { NotifySessionOption } from "@/lib/waitlist";
+import { notifyScopeStatus, type NotifySessionOption } from "@/lib/waitlist";
 
 export type NotifyHardware = { id: string; name: string };
 
@@ -45,7 +45,7 @@ export function NotifyMeButton({
   // Default to the first full session if opening from the top bar without a preselected session.
   const initialSession = (() => {
     if (defaultSessionId !== "any") return defaultSessionId;
-    const firstFull = sessions.find((s) => s.slots.some((sl) => sl.totalFree === 0 || hardware.some((h) => (sl.freeByHardware[h.id] ?? 0) === 0)));
+    const firstFull = sessions.find((s) => s.slots.some((sl) => sl.totalFree === 0 || Object.values(sl.freeByHardware).some((free) => free === 0)));
     return firstFull?.id ?? "any";
   })();
 
@@ -57,18 +57,14 @@ export function NotifyMeButton({
   if (hardware.length === 0) return null;
 
   const currentSession = selectedSession !== "any" ? sessions.find((s) => s.id === selectedSession) ?? null : null;
-  const currentSlot = currentSession && selectedSlot ? currentSession.slots.find((sl) => sl.slotAt === selectedSlot) ?? null : null;
+  const status = notifyScopeStatus(currentSession, currentSession ? selectedSlot : "", selectedHw, minSeats);
+  const canSave = status.kind === "full" || status.kind === "future";
+  const hwName = hardware.find((h) => h.id === selectedHw)?.name ?? "This hardware";
+  const dayName = currentSession?.label.split(" · ")[0] ?? "";
 
-  const slotFree = currentSlot ? (currentSlot.freeByHardware[selectedHw] ?? 0) : null;
-  const dayMaxFree = currentSession ? (currentSession.maxFreeByHardware[selectedHw] ?? 0) : null;
-
-  const exactSlotAlreadyOpen = Boolean(currentSlot && slotFree !== null && slotFree >= minSeats);
-  const dayHasOpenSeats = Boolean(currentSession && !currentSlot && dayMaxFree !== null && dayMaxFree >= minSeats);
-
-  const bookDirectHref = currentSlot
-    ? `${basePath}/book/time?s=${encodeURIComponent(currentSlot.sessionId)}&at=${encodeURIComponent(currentSlot.slotAt)}`
-    : currentSession
-      ? `${basePath}#day-${currentSession.day}`
+  const bookDirectHref =
+    status.kind === "open"
+      ? `${basePath}/book/time?s=${encodeURIComponent(status.slot.sessionId)}&at=${encodeURIComponent(status.slot.slotAt)}`
       : basePath;
 
   const openModal = () => {
@@ -114,7 +110,10 @@ export function NotifyMeButton({
                 name="hardwareId"
                 className="field"
                 value={selectedHw}
-                onChange={(e) => setSelectedHw(e.target.value)}
+                onChange={(e) => {
+                  setSelectedHw(e.target.value);
+                  setSelectedSlot("");
+                }}
                 required
               >
                 {hardware.map((h) => (
@@ -155,13 +154,16 @@ export function NotifyMeButton({
               required
             >
               {sessions.map((s) => {
-                const fullSlots = s.slots.filter((sl) => (sl.freeByHardware[selectedHw] ?? 0) < minSeats).length;
+                const offered = s.slots.filter((sl) => selectedHw in sl.freeByHardware);
+                const fullSlots = offered.filter((sl) => (sl.freeByHardware[selectedHw] ?? 0) < minSeats).length;
                 const tag =
-                  fullSlots === s.slots.length
-                    ? " · Full"
-                    : fullSlots > 0
-                      ? ` · ${fullSlots} full ${fullSlots === 1 ? "slot" : "slots"}`
-                      : " · Open";
+                  offered.length === 0
+                    ? " · Not offered"
+                    : fullSlots === offered.length
+                      ? " · Full"
+                      : fullSlots > 0
+                        ? ` · ${fullSlots} full ${fullSlots === 1 ? "slot" : "slots"}`
+                        : " · Open";
                 return (
                   <option key={s.id} value={s.id}>
                     {s.label}{tag}
@@ -183,7 +185,7 @@ export function NotifyMeButton({
                 className="field"
               >
                 <option value="">Any time on this day</option>
-                {currentSession.slots.map((sl) => {
+                {currentSession.slots.filter((sl) => selectedHw in sl.freeByHardware).map((sl) => {
                   const free = sl.freeByHardware[selectedHw] ?? 0;
                   const status =
                     free === 0
@@ -201,10 +203,14 @@ export function NotifyMeButton({
             </div>
           )}
 
-          {exactSlotAlreadyOpen && currentSlot && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-good/40 bg-good-bg px-3.5 py-2.5 text-sm text-good">
+          {status.kind === "open" && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-good/40 bg-good-bg px-3.5 py-2.5 text-sm text-good">
               <span>
-                <b>{slotFree} {slotFree === 1 ? "seat is" : "seats are"} already free</b> at {currentSlot.timeLabel}.
+                {selectedSlot ? (
+                  <><b>{status.free} {status.free === 1 ? "seat is" : "seats are"} already free</b> at {status.slot.timeLabel}. No alert needed.</>
+                ) : (
+                  <><b>There are already free spots</b> on {dayName} (for example {status.slot.timeLabel}, {status.free} free). No alert needed.</>
+                )}
               </span>
               <Link href={bookDirectHref} onClick={() => dialog.current?.close()} className="btn btn-sm">
                 Book now →
@@ -212,15 +218,16 @@ export function NotifyMeButton({
             </div>
           )}
 
-          {dayHasOpenSeats && currentSession && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/35 bg-accent-soft/60 px-3.5 py-2.5 text-xs text-fg">
-              <span>
-                Some times on <b>{currentSession.label.split(" · ")[0]}</b> already have {dayMaxFree}+ free seats. Pick a specific <b>Full</b> time slot above, or book now.
-              </span>
-              <Link href={bookDirectHref} onClick={() => dialog.current?.close()} className="link font-semibold">
-                See free times →
-              </Link>
-            </div>
+          {status.kind === "not_offered" && (
+            <p role="status" className="rounded-lg border border-line bg-surface-muted/50 px-3.5 py-2.5 text-sm text-muted">
+              <b className="text-fg">{hwName}</b> isn&apos;t offered {selectedSlot ? "at this time" : `on ${dayName}`}. Pick another hardware or day.
+            </p>
+          )}
+
+          {status.kind === "full" && (
+            <p className="text-xs text-muted">
+              Everything here is full for {minSeats === 1 ? "1 seat" : `${minSeats} seats together`}. We&apos;ll email you once, as soon as a spot opens.
+            </p>
           )}
 
           {selectedSession === "any" && (
@@ -232,7 +239,7 @@ export function NotifyMeButton({
 
           <div className="flex flex-wrap justify-end gap-2 pt-1">
             <button type="button" className="btn-secondary" onClick={() => dialog.current?.close()}>Cancel</button>
-            {!exactSlotAlreadyOpen && (
+            {canSave && (
               <SubmitButton pendingLabel="Saving…">Notify me</SubmitButton>
             )}
           </div>

@@ -7,7 +7,7 @@ import { signToken } from "@/lib/tokens";
 import { berlinDay, formatDay, formatRange, formatShortDay } from "@/lib/time";
 import { projectLabel, projectShortName } from "@/lib/brand";
 import { groupDays, type ScheduleRow } from "@/lib/schedule";
-import { filterEligibleWaitlist, maxFreeSeatsForHardware } from "@/lib/waitlist";
+import { filterEligibleWaitlist, isOfferedInSlot, maxFreeSeatsForHardware } from "@/lib/waitlist";
 
 type ProjectRef = { id: string; project_slug: string; course_name: string; course_code: string; term_label: string; waitlist_enabled: boolean; coordinator_email: string | null; timezone: string };
 const PROJECT_REF = "project:projects(id, project_slug, course_name, course_code, term_label, waitlist_enabled, coordinator_email, timezone)";
@@ -106,18 +106,21 @@ export async function notifyWaitlistForBooking(bookingId: string, actorUserId?: 
   });
 }
 
-/** Computes real free seats on one bench for (projectId, sessionId, hardwareId, optional slotStartsAt). */
-async function computeAvailableSeats(
+/**
+ * Computes real free seats on one bench for (projectId, sessionId, hardwareId, optional slotStartsAt).
+ * `offered` is false when the session (or slot) has no units of that hardware.
+ */
+export async function computeAvailableSeats(
   projectId: string,
   sessionId: string,
   hardwareId: string,
   slotStartsAt: string | null,
   tz?: string | null,
-): Promise<{ maxFree: number; slotStartsAt: string | null; slotEndsAt: string | null }> {
+): Promise<{ maxFree: number; slotStartsAt: string | null; slotEndsAt: string | null; offered: boolean }> {
   const admin = createAdminClient();
   const { data: sess } = await admin.from("sessions").select("starts_at, ends_at, cancelled").eq("id", sessionId).maybeSingle();
   if (!sess || sess.cancelled || Date.parse(sess.ends_at) <= Date.now()) {
-    return { maxFree: 0, slotStartsAt, slotEndsAt: null };
+    return { maxFree: 0, slotStartsAt, slotEndsAt: null, offered: false };
   }
   const { data: rows } = await admin.rpc("public_schedule", {
     p_project_id: projectId,
@@ -131,8 +134,8 @@ async function computeAvailableSeats(
   if (slotStartsAt) {
     const targetMs = Date.parse(slotStartsAt);
     const slot = slots.find((s) => Date.parse(s.at) === targetMs);
-    if (!slot) return { maxFree: 0, slotStartsAt, slotEndsAt: null };
-    return { maxFree: maxFreeSeatsForHardware(slot, hardwareId), slotStartsAt: slot.at, slotEndsAt: slot.end };
+    if (!slot) return { maxFree: 0, slotStartsAt, slotEndsAt: null, offered: false };
+    return { maxFree: maxFreeSeatsForHardware(slot, hardwareId), slotStartsAt: slot.at, slotEndsAt: slot.end, offered: isOfferedInSlot(slot, hardwareId) };
   }
 
   let best = 0;
@@ -144,7 +147,8 @@ async function computeAvailableSeats(
       bestSlot = { at: s.at, end: s.end };
     }
   }
-  return { maxFree: best, slotStartsAt: bestSlot?.at ?? null, slotEndsAt: bestSlot?.end ?? null };
+  const offered = slots.some((s) => !s.ended && isOfferedInSlot(s, hardwareId));
+  return { maxFree: best, slotStartsAt: bestSlot?.at ?? null, slotEndsAt: bestSlot?.end ?? null, offered };
 }
 
 /**

@@ -56,6 +56,8 @@ const MESSAGES: Record<string, string> = {
   session_has_bookings: "This session has active bookings. Cancel the session instead.",
   session_times: "The end time must be after the start time.",
   hardware_required: "Select at least one hardware option for this session, or choose All hardware.",
+  waitlist_seats_free: "Seats are already free there, so no alert is needed. Book it directly on the schedule.",
+  waitlist_not_offered: "That hardware isn't offered in this session. Pick another hardware or day.",
   recurrence_end_before_start: "The repeat end date must be on or after the first session date.",
   session_after_delete_date: "This session date is after the lab's personal data deletion date. Extend 'Delete personal data after' (or switch to Rolling retention) in Settings first.",
   recurrence_after_delete_date: "The repeat end date is after the lab's personal data deletion date. Pick an earlier end date, or extend 'Delete personal data after' in Settings first.",
