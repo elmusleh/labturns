@@ -178,6 +178,7 @@ export async function saveSettings(f: FormData) {
       guide_extra_note: d.guide_extra_note.trim() || null,
       guide_faqs: parsedFaqs,
       waitlist_enabled: f.get("waitlist_enabled") === "on",
+      borrowing_enabled: f.get("borrowing_enabled") === "on",
     })
     .eq("id", project.id);
   if (error) go(`${base}/admin/settings`, "error", error.message.includes("project_code_taken") || error.code === "23505" ? "project_code_taken" : "unknown");
@@ -261,7 +262,14 @@ export async function addLabGroup(f: FormData) {
   const supabase = await createClient();
   const { data: created, error } = await supabase
     .from("lab_groups")
-    .insert({ project_id: project.id, name: fullName, note: text(f, "note"), sort: Number(f.get("sort") ?? 0) || 0, seats_per_turn: seats! })
+    .insert({
+      project_id: project.id,
+      name: fullName,
+      note: text(f, "note"),
+      sort: Number(f.get("sort") ?? 0) || 0,
+      seats_per_turn: seats!,
+      allow_unit_choice: f.get("allow_unit_choice") === "on",
+    })
     .select("id")
     .single();
   if (error || !created) go(`${base}/admin/hardware`, "error", "unknown");
@@ -286,7 +294,12 @@ export async function updateLabGroup(f: FormData) {
   const supabase = await createClient();
   const { error } = await supabase
     .from("lab_groups")
-    .update({ name: fullName, note: text(f, "note"), ...(seats ? { seats_per_turn: seats } : {}) })
+    .update({
+      name: fullName,
+      note: text(f, "note"),
+      allow_unit_choice: f.get("allow_unit_choice") === "on",
+      ...(seats ? { seats_per_turn: seats } : {}),
+    })
     .eq("id", id.data!)
     .eq("project_id", project.id);
   if (error) go(`${base}/admin/hardware`, "error", "unknown");
@@ -456,6 +469,131 @@ export async function deleteKit(f: FormData) {
   const { error } = await supabase.from("kits").delete().eq("id", id.data!).eq("project_id", project.id);
   if (!error) invalidateScheduleCache(project.id);
   go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+/** Edit an individual unit's name, specifications/note, and staff-only serial/asset tag. */
+export async function updateKit(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("kitId"));
+  const label = text(f, "label")?.slice(0, 40);
+  if (!id.success || !label) go(`${base}/admin/hardware`, "error", "unknown");
+  const note = text(f, "note")?.slice(0, 300) ?? null;
+  const assetTag = text(f, "asset_tag")?.slice(0, 80) ?? null;
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("kits")
+    .update({ label: label!, note, asset_tag: assetTag })
+    .eq("id", id.data!)
+    .eq("project_id", project.id);
+  if (!error) invalidateScheduleCache(project.id);
+  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+/** Direct staff assignment: lend a unit (take home) or reserve it in-lab (thesis/project). */
+export async function createKitLoan(f: FormData) {
+  const { base, project } = await adminContext();
+  const kitId = uuid.safeParse(f.get("kitId"));
+  const kind = f.get("kind") === "take_home" ? "take_home" : "in_lab";
+  const email = normaliseEmail(String(f.get("borrower_email") ?? ""));
+  if (!kitId.success || !isValidEmail(email)) go(`${base}/admin/hardware`, "error", "invalid_email");
+  if (!(await inProject("kits", kitId.data!, project.id))) go(`${base}/admin/hardware`, "error", "unknown");
+  const dueRaw = String(f.get("due_at") ?? "").trim();
+  const dueAt = /^\d{4}-\d{2}-\d{2}$/.test(dueRaw) ? dueRaw : null;
+  const location = text(f, "location")?.slice(0, 80) ?? null;
+  const note = text(f, "note")?.slice(0, 300) ?? null;
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("kit_loans").insert({
+    project_id: project.id,
+    kit_id: kitId.data!,
+    borrower_email: email,
+    kind,
+    status: "active",
+    due_at: dueAt,
+    location,
+    note,
+    approved_at: new Date().toISOString(),
+  });
+  if (error) go(`${base}/admin/hardware`, "error", "unknown");
+
+  const { data: cancelled } = await supabase.rpc("set_kit_available", { p_kit_id: kitId.data!, p_available: false });
+  if (cancelled?.length) {
+    await notifyStaffCancellation(cancelled.map((r) => r.booking_id), "kit_unavailable");
+  }
+  invalidateScheduleCache(project.id);
+  go(`${base}/admin/hardware`, "ok", "loan_created");
+}
+
+/** Approve a student's pending borrow / in-lab reservation request. */
+export async function approveKitLoan(f: FormData) {
+  const { base, project } = await adminContext();
+  const loanId = uuid.safeParse(f.get("loanId"));
+  if (!loanId.success) go(`${base}/admin/hardware`, "error", "unknown");
+  const supabase = await createClient();
+  const { data: loan } = await supabase
+    .from("kit_loans")
+    .select("id, kit_id, status")
+    .eq("id", loanId.data!)
+    .eq("project_id", project.id)
+    .maybeSingle();
+  if (!loan || loan.status !== "requested") return go(`${base}/admin/hardware`, "error", "unknown");
+
+  const { error } = await supabase
+    .from("kit_loans")
+    .update({ status: "active", approved_at: new Date().toISOString() })
+    .eq("id", loan.id)
+    .eq("project_id", project.id);
+  if (error) return go(`${base}/admin/hardware`, "error", "unknown");
+
+  const { data: cancelled } = await supabase.rpc("set_kit_available", { p_kit_id: loan.kit_id, p_available: false });
+  if (cancelled?.length) {
+    await notifyStaffCancellation(cancelled.map((r) => r.booking_id), "kit_unavailable");
+  }
+  invalidateScheduleCache(project.id);
+  go(`${base}/admin/hardware`, "ok", "loan_approved");
+}
+
+/** Decline a student's pending borrow / in-lab reservation request. */
+export async function declineKitLoan(f: FormData) {
+  const { base, project } = await adminContext();
+  const loanId = uuid.safeParse(f.get("loanId"));
+  if (!loanId.success) go(`${base}/admin/hardware`, "error", "unknown");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("kit_loans")
+    .update({ status: "declined" })
+    .eq("id", loanId.data!)
+    .eq("project_id", project.id)
+    .eq("status", "requested");
+  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "loan_declined");
+}
+
+/** Mark an active loan / in-lab reservation as returned and put the unit back in service. */
+export async function returnKitLoan(f: FormData) {
+  const { base, project } = await adminContext();
+  const loanId = uuid.safeParse(f.get("loanId"));
+  if (!loanId.success) go(`${base}/admin/hardware`, "error", "unknown");
+  const supabase = await createClient();
+  const { data: loan } = await supabase
+    .from("kit_loans")
+    .select("id, kit_id, status")
+    .eq("id", loanId.data!)
+    .eq("project_id", project.id)
+    .maybeSingle();
+  if (!loan || loan.status !== "active") return go(`${base}/admin/hardware`, "error", "unknown");
+
+  const { error } = await supabase
+    .from("kit_loans")
+    .update({ status: "returned", returned_at: new Date().toISOString() })
+    .eq("id", loan.id)
+    .eq("project_id", project.id);
+  if (error) return go(`${base}/admin/hardware`, "error", "unknown");
+
+  const { data: kitRow } = await supabase.from("kits").select("lab_group_id").eq("id", loan.kit_id).maybeSingle();
+  await supabase.rpc("set_kit_available", { p_kit_id: loan.kit_id, p_available: true });
+  invalidateScheduleCache(project.id);
+  if (kitRow?.lab_group_id) await notifyWaitlistForRestoredHardware(project.id, kitRow.lab_group_id);
+  go(`${base}/admin/hardware`, "ok", "loan_returned");
 }
 
 // ---------------------------------------------------------------- sessions

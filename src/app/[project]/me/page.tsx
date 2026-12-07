@@ -4,6 +4,7 @@ import { BackLink } from "@/components/BackLink";
 import { CalendarSyncMenu } from "@/components/CalendarSyncMenu";
 import { Flash } from "@/components/Flash";
 import { PageHeader } from "@/components/PageHeader";
+import { RequestLoanModal, type RequestableUnit } from "@/components/RequestLoanModal";
 import { StaffCancelledBanner } from "@/components/StaffCancelledBanner";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
@@ -14,6 +15,7 @@ import { createClient } from "@/lib/supabase/server";
 import { berlinDay, formatDay, formatRange, formatShortDay, formatTime, relativeTurn } from "@/lib/time";
 import { signCalendarFeedToken } from "@/lib/tokens";
 import { leaveWaitlist } from "../book/actions";
+import { cancelKitLoanRequest, requestKitLoan } from "./loan-actions";
 import { getMyAllBookings, manageHref, type MyBooking } from "../book/data";
 import { requireProject } from "@/lib/project";
 
@@ -58,7 +60,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
   const tz = project.timezone;
   const nowMs = requestTime();
   const nowIso = new Date(nowMs).toISOString();
-  const [{ upcoming, past }, { data: waitlist }, { data: staffCancelled }] = await Promise.all([
+  const [{ upcoming, past }, { data: waitlist }, { data: staffCancelled }, { data: myLoans }, { data: availKits }] = await Promise.all([
     getMyAllBookings(nowMs),
     supabase
       .from("waitlist")
@@ -69,7 +71,34 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
       .from("bookings").select("id, turns!inner(ends_at)")
       .eq("user_id", user.id).eq("project_id", project.id).eq("status", "cancelled").in("cancel_reason", ["admin", "kit_unavailable", "session_cancelled"])
       .gt("turns.ends_at", nowIso),
+    project.borrowing_enabled
+      ? supabase
+          .from("kit_loans")
+          .select("id, kind, status, due_at, location, note, created_at, kit:kits(label, note, lab_group:lab_groups(name))")
+          .eq("project_id", project.id)
+          .eq("user_id", user.id)
+          .in("status", ["requested", "active", "declined"])
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] }),
+    project.borrowing_enabled
+      ? supabase
+          .from("kits")
+          .select("id, label, note, lab_group:lab_groups(name)")
+          .eq("project_id", project.id)
+          .eq("available", true)
+          .order("label")
+      : Promise.resolve({ data: [] }),
   ]);
+
+  const requestableUnits: RequestableUnit[] = (availKits ?? []).map((k) => {
+    const grp = k.lab_group as unknown as { name?: string } | null;
+    return {
+      id: k.id,
+      label: k.label,
+      groupName: grp?.name ?? "Hardware",
+      note: k.note ?? null,
+    };
+  });
 
   const siteUrl = env.siteUrl().replace(/\/+$/, "");
   const feedToken = signCalendarFeedToken(user.id, project.id, env.appSecret());
@@ -91,6 +120,9 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
                 httpsFeedUrl={httpsFeedUrl}
                 icsHref={`${base}/me/ics`}
               />
+            )}
+            {project.borrowing_enabled && requestableUnits.length > 0 && (
+              <RequestLoanModal action={requestKitLoan} units={requestableUnits} />
             )}
             <Link className="btn btn-sm" href={base}>Book another time</Link>
           </>
@@ -129,6 +161,58 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
           </ul>
         )}
       </section>
+
+      {project.borrowing_enabled && (myLoans ?? []).length > 0 && (
+        <section className="flex flex-col gap-3" aria-labelledby="my-loans">
+          <h2 id="my-loans" className="text-xl font-semibold">Hardware loans &amp; reservations</h2>
+          <ul className="flex flex-col gap-2.5">
+            {(myLoans ?? []).map((loan) => {
+              const kit = loan.kit as unknown as { label?: string; note?: string | null; lab_group?: { name?: string } | null } | null;
+              const kindLabel = loan.kind === "take_home" ? "Borrowed (take home)" : "Reserved (in lab)";
+              const badgeClass =
+                loan.status === "active"
+                  ? "bg-accent-soft text-accent"
+                  : loan.status === "requested"
+                    ? "bg-warn-bg text-warn"
+                    : "bg-bad-bg text-bad";
+              const statusLabel =
+                loan.status === "active"
+                  ? loan.kind === "take_home"
+                    ? "Borrowed"
+                    : "Reserved in lab"
+                  : loan.status === "requested"
+                    ? "Pending approval"
+                    : "Declined";
+              return (
+                <li key={loan.id} className="card flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-col gap-1 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">
+                        {kit?.lab_group?.name ?? "Hardware"} — {kit?.label ?? "Unit"}
+                      </span>
+                      <span className={`rounded px-2 py-0.5 text-xs font-semibold ${badgeClass}`}>{statusLabel}</span>
+                    </div>
+                    <p className="muted text-xs">
+                      {kindLabel}
+                      {loan.due_at ? ` · until ${loan.due_at}` : ""}
+                      {loan.location ? ` · ${loan.location}` : ""}
+                      {loan.note ? ` · ${loan.note}` : ""}
+                    </p>
+                  </div>
+                  {loan.status === "requested" && (
+                    <form action={cancelKitLoanRequest}>
+                      <input type="hidden" name="loanId" value={loan.id} />
+                      <SubmitButton className="btn-secondary btn-sm" pendingLabel="Cancelling…">
+                        Cancel request
+                      </SubmitButton>
+                    </form>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {(waitlist ?? []).length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="waiting">

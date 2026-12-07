@@ -148,6 +148,16 @@ export async function deleteMyPlatformAccount(f: FormData) {
   await admin.from("waitlist").delete().eq("user_id", user.id);
   await admin.from("walkin_done").delete().eq("user_id", user.id);
   await admin.from("project_members").delete().eq("user_id", user.id);
+  // Loans: drop requests and finished loans; keep an active loan anonymised so staff still
+  // see that the unit is out and can mark it returned.
+  for (const [col, val] of [["user_id", user.id], ["borrower_email", email]] as const) {
+    await admin.from("kit_loans").delete().eq(col, val).neq("status", "active");
+    await admin
+      .from("kit_loans")
+      .update({ borrower_email: "deleted account", user_id: null, note: null })
+      .eq(col, val)
+      .eq("status", "active");
+  }
   await admin.from("project_staff").delete().eq("email", email);
   const { error } = await admin.auth.admin.deleteUser(user.id);
   if (error) redirect("/account?error=unknown#del-account");

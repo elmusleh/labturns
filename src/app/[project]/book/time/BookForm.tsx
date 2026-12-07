@@ -32,6 +32,8 @@ type Props = {
   preselect?: string;
   preselectHw?: string;
   preselectSeats?: number;
+  /** Optional unit specs per hardware group (only for groups with allow_unit_choice enabled). */
+  unitSpecsByGroup?: Record<string, { label: string; note: string | null }[]>;
   ret: string;
   /** When moving an existing booking: its id and how many people it is for. */
   move?: { id: string; seats: number; hardwareId: string };
@@ -41,7 +43,7 @@ type Props = {
  * 1. Hardware. 2. How many people (for new bookings). 3. Group (smart best-fit default, never forced).
  * Groups stay open until full: teammates can also book the same letter themselves.
  */
-export function BookForm({ sessionId, at, hardware, groups, preselect, preselectHw, preselectSeats, ret, move }: Props) {
+export function BookForm({ sessionId, at, hardware, groups, preselect, preselectHw, preselectSeats, unitSpecsByGroup = {}, ret, move }: Props) {
   const pre = groups.find((g) => g.letter === preselect);
   const validPreHw = preselectHw && hardware.some((h) => h.groupId === preselectHw && h.units > 0) ? preselectHw : undefined;
   // Largest group at this time (before hardware is chosen); afterwards the chosen hardware's own size.
@@ -99,6 +101,19 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
             </option>
           ))}
         </select>
+        {hw && unitSpecsByGroup[hw.groupId] && unitSpecsByGroup[hw.groupId]!.length > 0 && (
+          <div className="mt-2.5 rounded-lg border border-line bg-surface-muted/40 px-3 py-2 text-xs">
+            <p className="font-semibold text-fg">Available units &amp; specifications:</p>
+            <ul className="mt-1 flex flex-col gap-0.5">
+              {unitSpecsByGroup[hw.groupId]!.map((u) => (
+                <li key={u.label} className="muted">
+                  <b className="text-fg">{u.label}</b>
+                  {u.note ? ` — ${u.note}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {!move && (

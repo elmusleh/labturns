@@ -159,6 +159,16 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
                 className="field !min-h-[4.25rem] !py-2 text-sm"
               />
             </div>
+
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line bg-surface-muted/40 px-3 py-2.5 text-sm">
+              <input type="checkbox" name="allow_unit_choice" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" />
+              <span>
+                <span className="font-semibold">Let students choose a specific unit</span>
+                <span className="muted mt-0.5 block text-xs">
+                  Useful when units have different specs (e.g. 4 GB vs 8 GB RAM). Leave off for identical units.
+                </span>
+              </span>
+            </label>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-5 py-3">

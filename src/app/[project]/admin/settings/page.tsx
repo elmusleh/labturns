@@ -112,6 +112,15 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             <input type="checkbox" name="waitlist_enabled" defaultChecked={s.waitlist_enabled} />
             Enable “Notify me” waitlist alerts when spots open
           </label>
+          <label className="flex min-h-11 items-start gap-2 text-sm">
+            <input type="checkbox" name="borrowing_enabled" defaultChecked={s.borrowing_enabled} className="mt-1" />
+            <span>
+              <span className="font-semibold">Enable hardware borrowing &amp; long-term in-lab reservations</span>
+              <span className="muted mt-0.5 block text-xs">
+                Lets staff lend units (take home) or reserve units in the lab for thesis/project students, and lets students submit requests for approval.
+              </span>
+            </span>
+          </label>
         </section>
 
         <section id="s-schedule" className="card flex flex-col gap-4" aria-labelledby="s-schedule-heading">

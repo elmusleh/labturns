@@ -1339,6 +1339,7 @@ begin
     delete from public.bookings b where b.project_id = v_project.id;
     delete from public.waitlist w where w.project_id = v_project.id;
     delete from public.walkin_done w where w.project_id = v_project.id;
+    delete from public.kit_loans l where l.project_id = v_project.id;
     delete from public.project_members m where m.project_id = v_project.id;
     update public.projects set purged_at = now(), status = 'archived' where id = v_project.id;
     v_projects := v_projects + 1;
@@ -1377,6 +1378,11 @@ begin
     delete from public.walkin_done w
     where w.project_id = v_project.id
       and w.created_at < v_cutoff;
+
+    delete from public.kit_loans l
+    where l.project_id = v_project.id
+      and l.status in ('returned', 'declined')
+      and coalesce(l.returned_at, l.created_at) < v_cutoff;
 
     delete from public.project_members m
     where m.project_id = v_project.id
@@ -1417,6 +1423,7 @@ begin
     and not exists (select 1 from public.bookings b where b.user_id = u.id)
     and not exists (select 1 from public.waitlist w where w.user_id = u.id)
     and not exists (select 1 from public.walkin_done w where w.user_id = u.id)
+    and not exists (select 1 from public.kit_loans l where l.user_id = u.id and l.status in ('requested', 'active'))
     and (p_force or coalesce(u.last_sign_in_at, u.created_at) < now() - interval '30 days');
   get diagnostics v_users = row_count;
 
@@ -1720,6 +1727,31 @@ CREATE TABLE IF NOT EXISTS "public"."email_usage" (
 
 ALTER TABLE "public"."email_usage" OWNER TO "postgres";
 
+CREATE TABLE IF NOT EXISTS "public"."kit_loans" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "project_id" "uuid" NOT NULL,
+    "kit_id" "uuid" NOT NULL,
+    "user_id" "uuid",
+    "borrower_email" "text" NOT NULL,
+    "kind" "text" NOT NULL,
+    "status" "text" NOT NULL,
+    "due_at" "date",
+    "location" "text",
+    "note" "text",
+    "staff_note" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "approved_at" timestamp with time zone,
+    "returned_at" timestamp with time zone,
+    CONSTRAINT "kit_loans_borrower_email_check" CHECK ((("char_length"("borrower_email") >= 3) AND ("char_length"("borrower_email") <= 254))),
+    CONSTRAINT "kit_loans_kind_check" CHECK (("kind" = ANY (ARRAY['take_home'::"text", 'in_lab'::"text"]))),
+    CONSTRAINT "kit_loans_location_check" CHECK ((("location" IS NULL) OR ("char_length"("location") <= 80))),
+    CONSTRAINT "kit_loans_note_check" CHECK ((("note" IS NULL) OR ("char_length"("note") <= 300))),
+    CONSTRAINT "kit_loans_staff_note_check" CHECK ((("staff_note" IS NULL) OR ("char_length"("staff_note") <= 300))),
+    CONSTRAINT "kit_loans_status_check" CHECK (("status" = ANY (ARRAY['requested'::"text", 'active'::"text", 'returned'::"text", 'declined'::"text"])))
+);
+
+ALTER TABLE "public"."kit_loans" OWNER TO "postgres";
+
 CREATE TABLE IF NOT EXISTS "public"."kits" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "lab_group_id" "uuid" NOT NULL,
@@ -1727,11 +1759,15 @@ CREATE TABLE IF NOT EXISTS "public"."kits" (
     "available" boolean DEFAULT true NOT NULL,
     "note" "text",
     "project_id" "uuid" NOT NULL,
+    "asset_tag" "text",
+    CONSTRAINT "kits_asset_tag_check" CHECK ((("asset_tag" IS NULL) OR ("char_length"("asset_tag") <= 80))),
     CONSTRAINT "kits_label_check" CHECK ((("char_length"("label") >= 1) AND ("char_length"("label") <= 40))),
     CONSTRAINT "kits_note_check" CHECK (("char_length"("note") <= 300))
 );
 
 ALTER TABLE "public"."kits" OWNER TO "postgres";
+
+COMMENT ON COLUMN "public"."kits"."asset_tag" IS 'Staff-only inventory serial or asset tag (never shown on public schedule).';
 
 CREATE TABLE IF NOT EXISTS "public"."lab_groups" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
@@ -1740,6 +1776,7 @@ CREATE TABLE IF NOT EXISTS "public"."lab_groups" (
     "note" "text",
     "project_id" "uuid" NOT NULL,
     "seats_per_turn" smallint DEFAULT 5 NOT NULL,
+    "allow_unit_choice" boolean DEFAULT false NOT NULL,
     CONSTRAINT "lab_groups_name_check" CHECK ((("char_length"("name") >= 1) AND ("char_length"("name") <= 60))),
     CONSTRAINT "lab_groups_note_check" CHECK (("char_length"("note") <= 300)),
     CONSTRAINT "lab_groups_seats_per_turn_check" CHECK ((("seats_per_turn" >= 1) AND ("seats_per_turn" <= 50)))
@@ -1750,6 +1787,8 @@ ALTER TABLE "public"."lab_groups" OWNER TO "postgres";
 COMMENT ON TABLE "public"."lab_groups" IS 'Labs that share the same hardware, e.g. "Labs 1â€“2".';
 
 COMMENT ON COLUMN "public"."lab_groups"."seats_per_turn" IS 'How many students share one unit of this hardware in a time slot (one group).';
+
+COMMENT ON COLUMN "public"."lab_groups"."allow_unit_choice" IS 'When true, students see individual unit names/specs when picking a bench.';
 
 CREATE TABLE IF NOT EXISTS "public"."labs" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
@@ -1867,6 +1906,7 @@ Done early?: Finished ahead of time? Free the remaining time under My bookings â
     "purge_warning_sent_for" "date",
     "max_bookings_per_hardware" smallint,
     "default_gap_minutes" smallint,
+    "borrowing_enabled" boolean DEFAULT false NOT NULL,
     CONSTRAINT "projects_default_gap_minutes_check" CHECK ((("default_gap_minutes" IS NULL) OR (("default_gap_minutes" >= 0) AND ("default_gap_minutes" <= 120)))),
     CONSTRAINT "projects_delete_project_after_check" CHECK ((("delete_project_after" IS NULL) OR ("delete_project_after" >= "delete_after"))),
     CONSTRAINT "projects_description_check" CHECK (("char_length"("description") <= 500)),
@@ -1916,6 +1956,8 @@ COMMENT ON COLUMN "public"."projects"."purge_warning_sent_for" IS 'The delete_af
 COMMENT ON COLUMN "public"."projects"."max_bookings_per_hardware" IS 'Optional cap on upcoming active bookings one student may hold for the same hardware type (lab_group); null = no per-hardware cap.';
 
 COMMENT ON COLUMN "public"."projects"."default_gap_minutes" IS 'Default break between turns for new sessions (null: none).';
+
+COMMENT ON COLUMN "public"."projects"."borrowing_enabled" IS 'When true, enables take-home borrowing and in-lab project reservations for hardware units.';
 
 CREATE TABLE IF NOT EXISTS "public"."rate_limits" (
     "key" "text" NOT NULL,
@@ -2069,6 +2111,9 @@ ALTER TABLE ONLY "public"."bookings"
 ALTER TABLE ONLY "public"."email_usage"
     ADD CONSTRAINT "email_usage_pkey" PRIMARY KEY ("day");
 
+ALTER TABLE ONLY "public"."kit_loans"
+    ADD CONSTRAINT "kit_loans_pkey" PRIMARY KEY ("id");
+
 ALTER TABLE ONLY "public"."kits"
     ADD CONSTRAINT "kits_id_project_key" UNIQUE ("id", "project_id");
 
@@ -2147,6 +2192,12 @@ CREATE INDEX "bookings_project_user_status_idx" ON "public"."bookings" USING "bt
 CREATE INDEX "bookings_turn_active_idx" ON "public"."bookings" USING "btree" ("turn_id") WHERE ("status" = 'active'::"text");
 
 CREATE INDEX "bookings_user_idx" ON "public"."bookings" USING "btree" ("user_id");
+
+CREATE UNIQUE INDEX "kit_loans_one_active_per_kit" ON "public"."kit_loans" USING "btree" ("kit_id") WHERE ("status" = 'active'::"text");
+
+CREATE INDEX "kit_loans_project_status_idx" ON "public"."kit_loans" USING "btree" ("project_id", "status");
+
+CREATE INDEX "kit_loans_user_idx" ON "public"."kit_loans" USING "btree" ("user_id") WHERE ("user_id" IS NOT NULL);
 
 CREATE INDEX "kits_project_idx" ON "public"."kits" USING "btree" ("project_id");
 
@@ -2248,6 +2299,15 @@ ALTER TABLE ONLY "public"."bookings"
 ALTER TABLE ONLY "public"."bookings"
     ADD CONSTRAINT "bookings_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE CASCADE;
 
+ALTER TABLE ONLY "public"."kit_loans"
+    ADD CONSTRAINT "kit_loans_kit_id_fkey" FOREIGN KEY ("kit_id") REFERENCES "public"."kits"("id") ON DELETE CASCADE;
+
+ALTER TABLE ONLY "public"."kit_loans"
+    ADD CONSTRAINT "kit_loans_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE CASCADE;
+
+ALTER TABLE ONLY "public"."kit_loans"
+    ADD CONSTRAINT "kit_loans_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
 ALTER TABLE ONLY "public"."kits"
     ADD CONSTRAINT "kits_group_project_fkey" FOREIGN KEY ("lab_group_id", "project_id") REFERENCES "public"."lab_groups"("id", "project_id");
 
@@ -2322,6 +2382,20 @@ ALTER TABLE "public"."bookings" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "bookings_own" ON "public"."bookings" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_project_admin"("project_id")));
 
 ALTER TABLE "public"."email_usage" ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE "public"."kit_loans" ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "kit_loans_admin" ON "public"."kit_loans" TO "authenticated" USING ("public"."is_project_admin"("project_id")) WITH CHECK ("public"."is_project_admin"("project_id"));
+
+CREATE POLICY "kit_loans_own_delete" ON "public"."kit_loans" FOR DELETE TO "authenticated" USING ((("user_id" = "auth"."uid"()) AND ("status" = 'requested'::"text")));
+
+CREATE POLICY "kit_loans_own_read" ON "public"."kit_loans" FOR SELECT TO "authenticated" USING (("user_id" = "auth"."uid"()));
+
+CREATE POLICY "kit_loans_own_request" ON "public"."kit_loans" FOR INSERT TO "authenticated" WITH CHECK ((("user_id" = "auth"."uid"()) AND ("status" = 'requested'::"text") AND ("approved_at" IS NULL) AND ("returned_at" IS NULL) AND ("staff_note" IS NULL) AND ("borrower_email" = "lower"(("auth"."jwt"() ->> 'email'::"text"))) AND (EXISTS ( SELECT 1
+   FROM "public"."projects" "p"
+  WHERE (("p"."id" = "kit_loans"."project_id") AND ("p"."borrowing_enabled" = true)))) AND (EXISTS ( SELECT 1
+   FROM "public"."kits" "k"
+  WHERE (("k"."id" = "kit_loans"."kit_id") AND ("k"."project_id" = "kit_loans"."project_id"))))));
 
 ALTER TABLE "public"."kits" ENABLE ROW LEVEL SECURITY;
 
@@ -2596,6 +2670,10 @@ GRANT ALL ON TABLE "public"."bookings" TO "service_role";
 GRANT ALL ON TABLE "public"."email_usage" TO "anon";
 GRANT ALL ON TABLE "public"."email_usage" TO "authenticated";
 GRANT ALL ON TABLE "public"."email_usage" TO "service_role";
+
+GRANT ALL ON TABLE "public"."kit_loans" TO "anon";
+GRANT ALL ON TABLE "public"."kit_loans" TO "authenticated";
+GRANT ALL ON TABLE "public"."kit_loans" TO "service_role";
 
 GRANT ALL ON TABLE "public"."kits" TO "authenticated";
 GRANT ALL ON TABLE "public"."kits" TO "service_role";

@@ -7,7 +7,13 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 
 ## [Unreleased]
 
+### Added
+- **Per-unit details** (`src/components/EditUnitModal.tsx`, `src/components/HardwareUnitsPanel.tsx`, `src/app/[project]/admin/hardware/page.tsx`): each unit has an **Edit** dialog for its name, specifications and a staff-only serial / asset tag. The **Individual units** list now opens across the full card width.
+- **Students choose a unit** (`src/components/{Add,Edit}HardwareModal.tsx`, `src/app/[project]/book/time/*`): an opt-in **Let students choose a specific unit** setting on a hardware type shows unit names and specs while booking.
+- **Borrowing & in-lab reservations** (`src/components/{UnitLoanModal,RequestLoanModal}.tsx`, `src/app/[project]/me/loan-actions.ts`, `src/app/[project]/admin/actions.ts`, `supabase/migrations/20261207000500_unit_specs_and_loans.sql`): opt-in per lab in **Settings**. Staff lend a unit (take home) or reserve it in the lab for a thesis/project and mark it returned; students can request one from **My bookings**, and staff approve or decline. A unit on loan is out of regular turns until returned.
+
 ### Security
+- **Loan data follows the privacy rules** (`supabase/migrations/20261207000500_unit_specs_and_loans.sql`, `src/app/(platform)/actions.ts`): loans are removed by the lab's data purge (all at `delete_after`, or returned/declined ones after the rolling window). Deleting an account removes the person's requests and past loans, and anonymises an active loan so staff can still mark the unit returned. Students can only request units of the same lab, under their own email.
 - **Block `+` email aliases at sign-in** (`src/lib/domain.ts`, `src/app/(platform)/login/actions.ts`, `src/lib/login.ts`, `src/lib/errors.ts`, `tests/unit/{domain,login}.test.ts`): rejected email subaddress aliases containing `+` before `@` (e.g. `student+1@uni.edu`) during sign-in and project eligibility checks, with an instant inline warning on `/login` so one student cannot create duplicate accounts to bypass booking caps.
 
 ### Changed

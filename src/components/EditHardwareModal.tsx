@@ -7,7 +7,7 @@ type Props = {
   action: (formData: FormData) => Promise<void>;
   labGroupId: string;
   seatsPerTurn: number;
-  initial: { name: string; labs: string; note: string; inService: number };
+  initial: { name: string; labs: string; note: string; inService: number; allowUnitChoice?: boolean };
   /** Delete-hardware confirm button, shown bottom-left away from Save. */
   dangerAction?: ReactNode;
 };
@@ -144,6 +144,21 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
               <label className="label text-xs" htmlFor={`${uid}-note`}>Note for students (optional, shown on Manage booking and in emails)</label>
               <textarea id={`${uid}-note`} name="note" rows={2} maxLength={300} defaultValue={initial.note} placeholder="e.g. Bring a USB-C cable" className="field !min-h-[4.25rem] !py-2 text-sm" />
             </div>
+
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line bg-surface-muted/40 px-3 py-2.5 text-sm">
+              <input
+                type="checkbox"
+                name="allow_unit_choice"
+                defaultChecked={Boolean(initial.allowUnitChoice)}
+                className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>
+                <span className="font-semibold">Let students choose a specific unit</span>
+                <span className="muted mt-0.5 block text-xs">
+                  Useful when units differ (e.g. 4 GB vs 8 GB Raspberry Pi). Shows each unit&apos;s name &amp; specs on the booking form.
+                </span>
+              </span>
+            </label>
           </form>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-5 py-3">

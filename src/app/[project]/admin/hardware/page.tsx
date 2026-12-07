@@ -4,12 +4,15 @@ import Link from "next/link";
 import { AddHardwareModal } from "@/components/AddHardwareModal";
 import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSection } from "@/components/AdminListControls";
 import { Confirm } from "@/components/Confirm";
+import { EditUnitModal } from "@/components/EditUnitModal";
 import { Flash } from "@/components/Flash";
+import { HardwareUnitsPanel } from "@/components/HardwareUnitsPanel";
 import { PageHeader } from "@/components/PageHeader";
 import { EditHardwareModal } from "@/components/EditHardwareModal";
 import { Icon } from "@/components/Icon";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
+import { UnitLoanModal } from "@/components/UnitLoanModal";
 import {
   ADMIN_PREFS_COOKIE,
   adminView,
@@ -23,7 +26,18 @@ import {
 import { projectPath, requireProject } from "@/lib/project";
 import { splitGroupName } from "@/lib/schedule";
 import { createClient } from "@/lib/supabase/server";
-import { addLabGroup, deleteKit, deleteLabGroup, setKitAvailable, updateLabGroup } from "../actions";
+import {
+  addLabGroup,
+  approveKitLoan,
+  createKitLoan,
+  declineKitLoan,
+  deleteKit,
+  deleteLabGroup,
+  returnKitLoan,
+  setKitAvailable,
+  updateKit,
+  updateLabGroup,
+} from "../actions";
 
 export const metadata: Metadata = { title: "Hardware" };
 
@@ -39,13 +53,24 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const perPage = parsePageSize(sp.perPage, prefs.hardwarePerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
-  const [{ data: groups }, { data: kits }] = await Promise.all([
+  const [{ data: groups }, { data: kits }, { data: loans }] = await Promise.all([
     supabase.from("lab_groups").select("*").eq("project_id", project.id).order("sort"),
     supabase.from("kits").select("*").eq("project_id", project.id).order("label"),
+    supabase
+      .from("kit_loans")
+      .select("*")
+      .eq("project_id", project.id)
+      .in("status", ["requested", "active"])
+      .order("created_at", { ascending: false }),
   ]);
 
   const allGroups = groups ?? [];
   const allKits = kits ?? [];
+  const allLoans = loans ?? [];
+  const pendingLoans = allLoans.filter((l) => l.status === "requested");
+  const activeLoanByKit = new Map(allLoans.filter((l) => l.status === "active").map((l) => [l.kit_id, l]));
+  const kitById = new Map(allKits.map((k) => [k.id, k]));
+  const groupNameById = new Map(allGroups.map((g) => [g.id, splitGroupName(g.name).name]));
   const totalInService = allKits.filter((k) => k.available).length;
   const totalOutOfService = allKits.length - totalInService;
 
@@ -115,6 +140,52 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
 
       <Flash ok={sp.ok} error={sp.error} />
 
+      {pendingLoans.length > 0 && (
+        <section className="card flex flex-col gap-3 border-accent/40 bg-accent-soft/25" aria-labelledby="pending-loans">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="pending-loans" className="text-lg font-semibold">
+              Pending borrowing &amp; reservation requests ({pendingLoans.length})
+            </h2>
+            <span className="muted text-xs">Approving assigns the unit and blocks it from regular course turns.</span>
+          </div>
+          <ul className="flex flex-col divide-y divide-line">
+            {pendingLoans.map((loan) => {
+              const kit = kitById.get(loan.kit_id);
+              const gName = kit ? groupNameById.get(kit.lab_group_id) ?? "Hardware" : "Hardware";
+              const isTakeHome = loan.kind === "take_home";
+              return (
+                <li key={loan.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 flex-col gap-0.5 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">{gName} — {kit?.label ?? "Unit"}</span>
+                      <span className="rounded bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">
+                        {isTakeHome ? "Borrow (take home)" : "Reserve (in lab)"}
+                      </span>
+                    </div>
+                    <p className="muted text-xs">
+                      <b className="text-fg">{loan.borrower_email}</b>
+                      {loan.due_at ? ` · until ${loan.due_at}` : ""}
+                      {loan.location ? ` · ${loan.location}` : ""}
+                      {loan.note ? ` · ${loan.note}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <form action={approveKitLoan}>
+                      <input type="hidden" name="loanId" value={loan.id} />
+                      <button type="submit" className="btn btn-sm">Approve &amp; assign</button>
+                    </form>
+                    <form action={declineKitLoan}>
+                      <input type="hidden" name="loanId" value={loan.id} />
+                      <button type="submit" className="btn-secondary btn-sm">Decline</button>
+                    </form>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       <section className="flex flex-col gap-3" aria-labelledby="all-hardware">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -182,11 +253,11 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                 const { name: cleanName, labs: labsLabel } = splitGroupName(g.name);
                 const edit = (
                   <EditHardwareModal
-                    key={`${g.id}-${inService}-${g.seats_per_turn}-${g.name}-${g.note ?? ""}`}
+                    key={`${g.id}-${inService}-${g.seats_per_turn}-${g.name}-${g.note ?? ""}-${g.allow_unit_choice}`}
                     action={updateLabGroup}
                     labGroupId={g.id}
                     seatsPerTurn={g.seats_per_turn}
-                    initial={{ name: cleanName, labs: labsLabel ?? "", note: g.note ?? "", inService }}
+                    initial={{ name: cleanName, labs: labsLabel ?? "", note: g.note ?? "", inService, allowUnitChoice: g.allow_unit_choice }}
                     dangerAction={
                       <Confirm label="Delete hardware" title={`Delete ${cleanName}?`}>
                         <p>
@@ -232,6 +303,11 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                         {inService === 0 && (
                           <span className="rounded bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn">paused</span>
                         )}
+                        {g.allow_unit_choice && (
+                          <span className="rounded bg-surface-muted px-2 py-0.5 text-xs font-medium text-muted">
+                            unit choice
+                          </span>
+                        )}
                       </div>
                       <p className="muted text-sm tabular-nums">
                         <b className="text-fg">{inService}</b> {inService === 1 ? "unit" : "units"} in service
@@ -246,55 +322,109 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                       </p>
                     )}
 
-                    <div className="flex flex-wrap items-start gap-2 border-t border-line pt-3 text-sm">
-                      {edit}
-                      {groupKits.length > 0 && (
-                        <details className="group min-w-0 flex-1 basis-full sm:basis-auto">
-                          <summary className="btn-secondary btn-sm inline-flex cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-                            Individual units ({groupKits.length})
-                            <span aria-hidden="true" className="transition-transform group-open:rotate-180">▾</span>
-                          </summary>
-                          <p className="muted mt-3 text-xs">
-                            Take a broken unit out of service temporarily, or delete an unused unit permanently.
-                          </p>
-                          <ul className="mt-2 flex flex-col divide-y divide-line">
-                            {groupKits.map((k) => (
-                              <li key={k.id} className="flex flex-wrap items-center gap-3 py-2">
-                                <span className="min-w-24 font-semibold">{k.label}</span>
-                                <span className={`rounded px-2 py-0.5 text-xs font-semibold ${k.available ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>
-                                  {k.available ? "In service" : "Out of service"}
-                                </span>
-                                <span className="ml-auto flex flex-wrap items-center gap-2">
-                                  {k.available ? (
-                                    <Confirm label="Take out of service" title={`Take ${k.label} out of service?`} className="btn-secondary btn-sm">
-                                      <p>Future bookings on {k.label} are cancelled and those students get an email.</p>
+                    <HardwareUnitsPanel editButton={edit} unitCount={groupKits.length}>
+                      <p className="muted text-xs">
+                        Edit a unit&apos;s specs or asset tag, take a broken unit out of service{project.borrowing_enabled ? ", or lend / reserve it for a thesis or project" : ""}.
+                      </p>
+                      <ul className="mt-2 flex flex-col divide-y divide-line">
+                        {groupKits.map((k) => {
+                          const loan = activeLoanByKit.get(k.id);
+                          const statusBadge = loan
+                            ? {
+                                cls: "bg-accent-soft text-accent",
+                                text:
+                                  loan.kind === "take_home"
+                                    ? `Borrowed${loan.due_at ? ` · due ${loan.due_at}` : ""}`
+                                    : `Reserved (in lab)${loan.due_at ? ` · until ${loan.due_at}` : ""}`,
+                              }
+                            : k.available
+                              ? { cls: "bg-good-bg text-good", text: "In service" }
+                              : { cls: "bg-bad-bg text-bad", text: "Out of service" };
+
+                          return (
+                            <li key={k.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                              <div className="flex min-w-0 flex-col gap-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold">{k.label}</span>
+                                  <span className={`rounded px-2 py-0.5 text-xs font-semibold ${statusBadge.cls}`}>
+                                    {statusBadge.text}
+                                  </span>
+                                  {k.asset_tag && (
+                                    <span className="rounded border border-line bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                                      {k.asset_tag}
+                                    </span>
+                                  )}
+                                </div>
+                                {k.note && (
+                                  <p className="muted text-xs">{k.note}</p>
+                                )}
+                                {loan && (
+                                  <p className="text-xs text-fg">
+                                    <span className="muted">{loan.kind === "take_home" ? "Borrower:" : "Assigned to:"}</span>{" "}
+                                    <b>{loan.borrower_email}</b>
+                                    {loan.location ? <span className="muted"> · {loan.location}</span> : null}
+                                    {loan.note ? <span className="muted"> · {loan.note}</span> : null}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                {loan ? (
+                                  <form action={returnKitLoan}>
+                                    <input type="hidden" name="loanId" value={loan.id} />
+                                    <button className="btn-secondary btn-sm" type="submit">
+                                      {loan.kind === "take_home" ? "Mark returned" : "Release unit"}
+                                    </button>
+                                  </form>
+                                ) : (
+                                  <>
+                                    {project.borrowing_enabled && k.available && (
+                                      <UnitLoanModal
+                                        action={createKitLoan}
+                                        kitId={k.id}
+                                        unitLabel={k.label}
+                                        unitNote={k.note}
+                                      />
+                                    )}
+                                    {k.available ? (
+                                      <Confirm label="Take out of service" title={`Take ${k.label} out of service?`} className="btn-secondary btn-sm">
+                                        <p>Future bookings on {k.label} are cancelled and those students get an email.</p>
+                                        <form action={setKitAvailable}>
+                                          <input type="hidden" name="kitId" value={k.id} />
+                                          <input type="hidden" name="available" value="no" />
+                                          <button className="btn-danger" type="submit">Take {k.label} out of service</button>
+                                        </form>
+                                      </Confirm>
+                                    ) : (
                                       <form action={setKitAvailable}>
                                         <input type="hidden" name="kitId" value={k.id} />
-                                        <input type="hidden" name="available" value="no" />
-                                        <button className="btn-danger" type="submit">Take {k.label} out of service</button>
+                                        <input type="hidden" name="available" value="yes" />
+                                        <button className="btn-secondary btn-sm" type="submit">Put back in service</button>
+                                      </form>
+                                    )}
+                                  </>
+                                )}
+                                <EditUnitModal
+                                  key={`${k.id}-${k.label}-${k.note ?? ""}-${k.asset_tag ?? ""}`}
+                                  action={updateKit}
+                                  kitId={k.id}
+                                  initial={{ label: k.label, note: k.note ?? "", assetTag: k.asset_tag ?? "" }}
+                                  dangerAction={
+                                    <Confirm label="Delete unit" title={`Delete ${k.label}?`}>
+                                      <p>This permanently deletes {k.label}. Any students with active upcoming bookings on it will be notified by email first.</p>
+                                      <form action={deleteKit}>
+                                        <input type="hidden" name="kitId" value={k.id} />
+                                        <button className="btn-danger" type="submit">Delete {k.label}</button>
                                       </form>
                                     </Confirm>
-                                  ) : (
-                                    <form action={setKitAvailable}>
-                                      <input type="hidden" name="kitId" value={k.id} />
-                                      <input type="hidden" name="available" value="yes" />
-                                      <button className="btn-secondary btn-sm" type="submit">Put back in service</button>
-                                    </form>
-                                  )}
-                                  <Confirm label="Delete" title={`Delete ${k.label}?`}>
-                                    <p>This permanently deletes {k.label}. Any students with active upcoming bookings on it will be notified by email first.</p>
-                                    <form action={deleteKit}>
-                                      <input type="hidden" name="kitId" value={k.id} />
-                                      <button className="btn-danger" type="submit">Delete {k.label}</button>
-                                    </form>
-                                  </Confirm>
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
-                      )}
-                    </div>
+                                  }
+                                />
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </HardwareUnitsPanel>
                   </li>
                 );
               })}
