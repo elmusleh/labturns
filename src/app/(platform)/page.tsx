@@ -195,8 +195,8 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         </div>
         <p className="muted text-sm">Join a lab with its code or link, or start your own.</p>
         <p className="muted text-sm">
-          New here?{" "}
-          <Link href="/demo" className="link font-semibold">Try the demo →</Link>
+          New here? Type <code className="font-mono text-fg">demo</code> below, or{" "}
+          <Link href="/demo" className="link font-semibold">open it directly →</Link>
         </p>
       </div>
       <div className="card !p-4">{openForm}</div>
