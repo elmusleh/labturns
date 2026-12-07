@@ -4,6 +4,7 @@ import { GuideFaqsEditor } from "@/components/GuideFaqsEditor";
 import { SubmitButton } from "@/components/SubmitButton";
 import { RetentionSettingsEditor } from "@/components/RetentionSettingsEditor";
 import { ScheduleEndEditor } from "@/components/ScheduleEndEditor";
+import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { env } from "@/lib/env";
 import { suggestProjectSlug } from "@/lib/paths";
 import { parseGuideFaqs } from "@/lib/public";
@@ -53,7 +54,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
       </div>
       <Flash ok={sp.ok} error={sp.error} />
 
-      <form action={saveSettings} className="flex flex-col gap-6">
+      <UnsavedChangesGuard formId="settings-form" />
+      <form id="settings-form" action={saveSettings} className="flex flex-col gap-6">
         <section className="card flex flex-col gap-4" aria-labelledby="s-course">
           <h2 id="s-course" className="text-xl font-semibold">Course &amp; booking defaults</h2>
           <div className="grid gap-4 sm:grid-cols-2">

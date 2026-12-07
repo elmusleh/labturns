@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import { Archivo, Source_Sans_3 } from "next/font/google";
 import { BackToTop } from "@/components/BackToTop";
 import { PLATFORM_NAME, PLATFORM_TAGLINE } from "@/lib/brand";
@@ -32,9 +33,11 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const saved = (await cookies()).get("labturns_theme")?.value;
+  const dataTheme = saved === "light" || saved === "dark" ? saved : undefined;
   return (
-    <html lang="en" className={`${display.variable} ${body.variable} h-full antialiased`}>
+    <html lang="en" data-theme={dataTheme} className={`${display.variable} ${body.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans text-[17px] leading-relaxed">
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-40 focus:bg-surface focus:p-2">
           Skip to content

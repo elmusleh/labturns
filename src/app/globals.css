@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not([data-theme="light"], [data-theme="light"] *)) {
+      @slot;
+    }
+  }
+}
+
 /*
  * Option 3 — Linear Slate + Deep Violet-Blue (WCAG AA/AAA calibrated in Light & Dark mode).
  * Interactive borders & small seat indicators use --line-strong (>= 3:1 non-text contrast).
@@ -33,8 +44,37 @@
   --shadow-md: 0 8px 18px rgba(17, 19, 24, 0.12), 0 2px 5px rgba(17, 19, 24, 0.06);
   color-scheme: light;
 }
+:root[data-theme="dark"] {
+  --bg: #0c0d12;
+  --surface: #151720;
+  --surface-muted: #10121a;
+  --fg: #f3f4f6;
+  --muted: #9ca3af;
+  --line: #282c3d;
+  --line-strong: #4e5570;
+  --accent: #818cf8;
+  --accent-fg: #0e0f19;
+  --accent-soft: #1e1b4b;
+  --accent-border: #4338ca;
+  --btn-bg: #4f46e5;
+  --btn-fg: #ffffff;
+  --focus-ring: rgba(129, 140, 248, 0.3);
+  --dot-open: #34d399;
+  --good: #6ee7b7;
+  --good-bg: #064e3b;
+  --warn: #fbbf24;
+  --warn-bg: #37270d;
+  --warn-border: #78350f;
+  --bad: #fca5a5;
+  --bad-bg: #450a0a;
+  --seat-empty: #0c0d12;
+  --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.32);
+  --shadow-sm: 0 3px 8px rgba(0, 0, 0, 0.42);
+  --shadow-md: 0 10px 24px rgba(0, 0, 0, 0.54);
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0c0d12;
     --surface: #151720;
     --surface-muted: #10121a;

@@ -8,6 +8,10 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Added
+- **Auto / Light / Dark theme switcher & Settings unsaved-changes guard** (`src/components/ThemeToggle.tsx`, `src/app/globals.css`, `src/app/layout.tsx`, `src/components/SiteFrame.tsx`, `src/components/UnsavedChangesGuard.tsx`, `src/app/[project]/admin/settings/page.tsx`, `src/components/AddToCalendar.tsx`):
+  - Added a 3-way **Auto / Light / Dark** theme switcher in the footer backed by a `labturns_theme` cookie and `data-theme` on `<html>` (zero flash on SSR; Tailwind `dark:` variant respects manual override and OS preference).
+  - Added `<UnsavedChangesGuard>` on `Admin → Settings` so navigating away with unsaved edits prompts before discarding.
+  - Increased `AddToCalendar` menu item height to 44px (`min-h-11`) for comfortable mobile tap targets.
 - **Local E2E helper, calendar token rotation & dark-mode README screenshots** (`scripts/run-e2e-local.sh`, `package.json`, `src/lib/tokens.ts`, `tests/unit/tokens.test.ts`, `docs/screenshots/{home-dark,schedule-dark}.png`, `README.md`):
   - Added `npm run test:e2e:local` (`scripts/run-e2e-local.sh`) for running Playwright against local Supabase.
   - Added optional `CALENDAR_TOKEN_VERSION` rotation support for `webcal://` feed tokens (zero-migration global revocation).

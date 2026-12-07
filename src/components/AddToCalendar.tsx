@@ -38,7 +38,7 @@ export function AddToCalendar({
   }, [open]);
 
   const itemClass =
-    "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm text-fg no-underline transition-colors hover:bg-surface-muted";
+    "flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-fg no-underline transition-colors hover:bg-surface-muted";
 
   return (
     <div ref={ref} className={`relative inline-block ${className}`}>
