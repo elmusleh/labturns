@@ -57,7 +57,7 @@ export default async function TermsPage() {
         <Link className="link" href={`${base}/me`}>My bookings</Link>. Once that date passes, all personal data for the lab is
         deleted automatically and the lab is archived (or removed completely if a lab-deletion date is also set). You can
         also delete your account and all your data immediately at any time from{" "}
-        <Link className="link" href={`${base}/me`}>My bookings</Link>. Full details are in the{" "}
+        <Link className="link" href="/account#del-account">My account</Link>. Full details are in the{" "}
         <Link className="link" href={`${base}/privacy`}>privacy notice</Link>.
       </p>
 

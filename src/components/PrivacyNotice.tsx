@@ -121,7 +121,7 @@ export function PrivacyNotice({ base, retention }: Props) {
       <p>
         In both modes, accounts with no remaining data across any lab are deleted automatically after 30 days of inactivity.
         You can also delete your account immediately at any time from{" "}
-        <Link className="link" href={myHref}>{myLabel}</Link>.
+        <Link className="link" href="/account#del-account">My account</Link>.
       </p>
 
       <h2 className="text-xl font-semibold">Your rights</h2>

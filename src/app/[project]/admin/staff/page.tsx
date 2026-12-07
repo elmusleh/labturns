@@ -86,7 +86,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
                     </form>
                   )}
                   <EditStaffModal action={updateStaffProfile} email={a.email} title={a.title} room={a.room} titleSuggestions={titleSuggestions} />
-                  {list.length > 1 ? (
+                  {list.length > 1 && (
                     <Confirm label="Remove" title="Remove staff access?" className="btn-secondary btn-sm">
                       <p><b>{a.email}</b> will no longer be able to open this lab&apos;s admin pages.</p>
                       <form action={removeAdmin}>
@@ -94,14 +94,17 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
                         <button className="btn-danger" type="submit">Remove access</button>
                       </form>
                     </Confirm>
-                  ) : (
-                    <span className="muted text-xs">Last staff member: add another before removing</span>
                   )}
                 </div>
               </li>
             );
           })}
         </ul>
+        {list.length <= 1 && (
+          <p className="muted text-xs">
+            Only one staff member is listed. Add another before removing access.
+          </p>
+        )}
       </section>
 
       <section className="flex flex-col gap-3" aria-labelledby="s-contact">

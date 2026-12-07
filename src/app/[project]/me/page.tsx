@@ -4,8 +4,6 @@ import { BackLink } from "@/components/BackLink";
 import { Flash } from "@/components/Flash";
 import { StaffCancelledBanner } from "@/components/StaffCancelledBanner";
 import { SubmitButton } from "@/components/SubmitButton";
-import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
-import { accountDeletionBlockers } from "@/lib/account";
 import { requireUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { deletionCountdown, formatRetentionDate } from "@/lib/legal";
@@ -14,7 +12,6 @@ import { createClient } from "@/lib/supabase/server";
 import { berlinDay, formatDay, formatRange, formatShortDay, formatTime, relativeTurn } from "@/lib/time";
 import { leaveWaitlist } from "../book/actions";
 import { getMyAllBookings, manageHref, type MyBooking } from "../book/data";
-import { deleteMyAccount } from "./actions";
 import { requireProject } from "@/lib/project";
 
 export const metadata: Metadata = { title: "My bookings" };
@@ -58,7 +55,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
   const tz = project.timezone;
   const nowMs = requestTime();
   const nowIso = new Date(nowMs).toISOString();
-  const [{ upcoming, past }, { data: waitlist }, { data: staffCancelled }, blockers] = await Promise.all([
+  const [{ upcoming, past }, { data: waitlist }, { data: staffCancelled }] = await Promise.all([
     getMyAllBookings(nowMs),
     supabase
       .from("waitlist")
@@ -69,9 +66,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
       .from("bookings").select("id, turns!inner(ends_at)")
       .eq("user_id", user.id).eq("project_id", project.id).eq("status", "cancelled").in("cancel_reason", ["admin", "kit_unavailable", "session_cancelled"])
       .gt("turns.ends_at", nowIso),
-    accountDeletionBlockers(user.email, user.isPlatformAdmin),
   ]);
-  const blockedFromDelete = blockers.soleAdminLabs.length > 0 || blockers.solePlatformAdmin;
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
@@ -182,9 +177,9 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
         </details>
       )}
 
-      <section className="card flex flex-col gap-3 border-bad/40" aria-labelledby="del-account">
+      <section className="card flex flex-col gap-3" aria-labelledby="data-retention">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="del-account" className="text-lg font-semibold">Delete my account &amp; data</h2>
+          <h2 id="data-retention" className="text-lg font-semibold">Data &amp; retention</h2>
           {project.retention_mode === "rolling" ? (
             <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent tabular-nums">
               Rolling cleanup · {project.rolling_retention_days}d
@@ -214,44 +209,10 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
             .
           </p>
         )}
-        {blockedFromDelete ? (
-          <p className="muted text-sm">
-            {blockers.soleAdminLabs.length > 0 ? (
-              <>
-                You are currently the only admin of{" "}
-                {blockers.soleAdminLabs.map((p, idx) => (
-                  <span key={p.id}>
-                    {idx > 0 ? ", " : ""}
-                    <Link className="link font-mono" href={projectHref(p.project_slug, "/admin/staff")}>{p.project_slug}</Link>
-                  </span>
-                ))}
-                . Add another admin or delete the lab in <b>Admin → Advanced → Danger zone</b> before deleting your account.
-              </>
-            ) : (
-              "You are currently the only platform admin, so your account cannot be deleted until another platform admin is added."
-            )}
-          </p>
-        ) : (
-          <>
-            <p className="muted text-sm">
-              Want to leave earlier? Deleting your account below immediately removes your account, frees any upcoming bookings,
-              and clears your waitlist alerts. You can sign up again anytime.
-            </p>
-            <div>
-              <TypedConfirmDialog
-                action={deleteMyAccount}
-                trigger="Delete my account"
-                title="Delete your account?"
-                expected={user.email}
-                inputLabel="Type your email to confirm"
-                confirm="Yes, permanently delete"
-              >
-                <p>This permanently deletes your account (<b>{user.email}</b>) and frees all your upcoming bookings.</p>
-                <p className="muted">This cannot be undone.</p>
-              </TypedConfirmDialog>
-            </div>
-          </>
-        )}
+        <p className="muted text-sm">
+          Want to delete your account and all your data earlier? Manage or delete your account in{" "}
+          <Link className="link font-semibold" href="/account#del-account">My account →</Link>
+        </p>
       </section>
     </div>
   );
