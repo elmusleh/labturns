@@ -28,6 +28,8 @@ type Props = {
   sessionTypes: string[];
   knownRooms: string[];
   hardwareGroups?: HardwareOption[];
+  /** Staff suggested for the contact field ("Lab assistant · email"); any text still works. */
+  contactSuggestions?: string[];
 };
 
 /**
@@ -41,6 +43,7 @@ export function EditSeriesModal({
   sessionTypes,
   knownRooms,
   hardwareGroups = [],
+  contactSuggestions = [],
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -232,9 +235,17 @@ export function EditSeriesModal({
                 maxLength={160}
                 value={contact}
                 onChange={(e) => setContact(e.target.value)}
-                placeholder="e.g. Tutor name / email"
+                list={contactSuggestions.length > 0 ? `${uid}-contacts` : undefined}
+                placeholder="Pick a staff member or type an email"
                 className="field text-sm"
               />
+              {contactSuggestions.length > 0 && (
+                <datalist id={`${uid}-contacts`}>
+                  {contactSuggestions.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              )}
             </div>
 
             <div>

@@ -135,6 +135,31 @@ run("multiple projects (database)", () => {
     expect((await staffB.client.rpc("cancel_booking", { p_booking_id: booked.data! })).error).toBeNull();
   });
 
+  it("lets admins set staff titles, but only each person can publish themselves on Contact", async () => {
+    const [boss, helper, outsider] = [await makeUser("boss"), await makeUser("helper"), await makeUser("outsider")];
+    await service.from("project_staff").insert([{ project_id: B, email: boss.email }, { project_id: B, email: helper.email }]);
+    const anon = createClient<Database>(keys!.url, keys!.publishable, { auth: { persistSession: false } });
+
+    // An admin sets someone else's title and room.
+    const titled = await boss.client.from("project_staff").update({ title: "Lab assistant", room: "B 1.23" }).eq("project_id", B).eq("email", helper.email).select("title");
+    expect(titled.error).toBeNull();
+    expect(titled.data).toEqual([{ title: "Lab assistant" }]);
+    // …but cannot publish them.
+    const published = await boss.client.from("project_staff").update({ show_on_contact: true }).eq("project_id", B).eq("email", helper.email);
+    expect(published.error?.message).toBe("only_self_can_publish");
+    expect((await anon.rpc("public_staff_contacts", { p_project_id: B })).data ?? []).toEqual([]);
+    // Someone outside the lab changes nothing.
+    const { data: hijack } = await outsider.client.from("project_staff").update({ title: "Boss" }).eq("project_id", B).eq("email", helper.email).select("email");
+    expect(hijack ?? []).toEqual([]);
+    // The person opts in; visitors then see email, title and room only.
+    expect((await helper.client.from("project_staff").update({ show_on_contact: true }).eq("project_id", B).eq("email", helper.email)).error).toBeNull();
+    const { data: listed } = await anon.rpc("public_staff_contacts", { p_project_id: B });
+    expect(listed).toEqual([{ email: helper.email, title: "Lab assistant", room: "B 1.23" }]);
+    // A row's identity is fixed.
+    const moved = await boss.client.from("project_staff").update({ email: outsider.email }).eq("project_id", B).eq("email", helper.email);
+    expect(moved.error?.message).toBe("staff_identity_fixed");
+  });
+
   it("stops a person from being in two projects' labs at the same time, and counts limits per project", async () => {
     const u = await makeUser("both");
     expect((await u.client.rpc("book_turn", { p_turn_id: turnAatSameTime, p_lab_id: null as unknown as string, p_kind: "solo" })).error).toBeNull();

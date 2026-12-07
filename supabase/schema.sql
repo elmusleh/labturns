@@ -1169,6 +1169,25 @@ $$;
 
 ALTER FUNCTION "public"."my_roles"("p_project_id" "uuid") OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."project_staff_guard"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if new.email <> old.email or new.project_id <> old.project_id then
+    raise exception 'staff_identity_fixed' using errcode = 'P0001';
+  end if;
+  if new.show_on_contact is distinct from old.show_on_contact
+     and coalesce(auth.role(), '') <> 'service_role'
+     and new.email <> lower(coalesce(auth.jwt() ->> 'email', '')) then
+    raise exception 'only_self_can_publish' using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+ALTER FUNCTION "public"."project_staff_guard"() OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."projects_after_update"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1237,6 +1256,18 @@ CREATE OR REPLACE FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_
 $$;
 
 ALTER FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_from" timestamp with time zone, "p_to" timestamp with time zone) OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "public"."public_staff_contacts"("p_project_id" "uuid") RETURNS TABLE("email" "text", "title" "text", "room" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select s.email, s.title, s.room
+  from public.project_staff s
+  where s.project_id = p_project_id and s.show_on_contact
+  order by s.title nulls last, s.email;
+$$;
+
+ALTER FUNCTION "public"."public_staff_contacts"("p_project_id" "uuid") OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."purge_personal_data"("p_force" boolean DEFAULT false, "p_project_id" "uuid" DEFAULT NULL::"uuid") RETURNS "text"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1694,13 +1725,24 @@ CREATE TABLE IF NOT EXISTS "public"."project_staff" (
     "role" "text" DEFAULT 'admin'::"text" NOT NULL,
     "added_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "added_by" "text",
+    "title" "text",
+    "room" "text",
+    "show_on_contact" boolean DEFAULT false NOT NULL,
     CONSTRAINT "project_staff_email_check" CHECK ((("email" = "lower"("email")) AND ("email" ~~ '%@%'::"text"))),
-    CONSTRAINT "project_staff_role_check" CHECK (("role" = 'admin'::"text"))
+    CONSTRAINT "project_staff_role_check" CHECK (("role" = 'admin'::"text")),
+    CONSTRAINT "project_staff_room_check" CHECK ((("room" IS NULL) OR (("char_length"("room") >= 1) AND ("char_length"("room") <= 80)))),
+    CONSTRAINT "project_staff_title_check" CHECK ((("title" IS NULL) OR (("char_length"("title") >= 1) AND ("char_length"("title") <= 60))))
 );
 
 ALTER TABLE "public"."project_staff" OWNER TO "postgres";
 
 COMMENT ON TABLE "public"."project_staff" IS 'Admins of one project (Admin pages, bookings, staff list of that project only).';
+
+COMMENT ON COLUMN "public"."project_staff"."title" IS 'Role shown to students, e.g. Lab assistant or Supervisor (optional).';
+
+COMMENT ON COLUMN "public"."project_staff"."room" IS 'Where to find this person, e.g. B 1.23 (optional).';
+
+COMMENT ON COLUMN "public"."project_staff"."show_on_contact" IS 'Listed on the public Contact page. Only the staff member can switch this on or off.';
 
 CREATE TABLE IF NOT EXISTS "public"."projects" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
@@ -2102,6 +2144,8 @@ CREATE OR REPLACE TRIGGER "labs_fill_project" BEFORE INSERT ON "public"."labs" F
 
 CREATE CONSTRAINT TRIGGER "platform_admins_keep_one" AFTER DELETE ON "public"."platform_admins" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "public"."keep_one_admin"();
 
+CREATE OR REPLACE TRIGGER "project_staff_guard" BEFORE UPDATE ON "public"."project_staff" FOR EACH ROW EXECUTE FUNCTION "public"."project_staff_guard"();
+
 CREATE CONSTRAINT TRIGGER "project_staff_keep_one" AFTER DELETE ON "public"."project_staff" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "public"."keep_one_staff"();
 
 CREATE OR REPLACE TRIGGER "projects_check_slugs" BEFORE INSERT OR UPDATE OF "project_slug", "previous_project_slugs" ON "public"."projects" FOR EACH ROW EXECUTE FUNCTION "public"."projects_check_slugs"();
@@ -2248,6 +2292,8 @@ CREATE POLICY "project_staff_delete" ON "public"."project_staff" FOR DELETE TO "
 CREATE POLICY "project_staff_insert" ON "public"."project_staff" FOR INSERT TO "authenticated" WITH CHECK ("public"."is_project_admin"("project_id"));
 
 CREATE POLICY "project_staff_read" ON "public"."project_staff" FOR SELECT TO "authenticated" USING (("public"."is_project_admin"("project_id") OR ("email" = "lower"(COALESCE(( SELECT ("auth"."jwt"() ->> 'email'::"text")), ''::"text")))));
+
+CREATE POLICY "project_staff_update" ON "public"."project_staff" FOR UPDATE TO "authenticated" USING ("public"."is_project_admin"("project_id")) WITH CHECK ("public"."is_project_admin"("project_id"));
 
 ALTER TABLE "public"."projects" ENABLE ROW LEVEL SECURITY;
 
@@ -2418,6 +2464,9 @@ REVOKE ALL ON FUNCTION "public"."my_roles"("p_project_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."my_roles"("p_project_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."my_roles"("p_project_id" "uuid") TO "authenticated";
 
+REVOKE ALL ON FUNCTION "public"."project_staff_guard"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."project_staff_guard"() TO "service_role";
+
 GRANT ALL ON FUNCTION "public"."projects_after_update"() TO "service_role";
 
 GRANT ALL ON FUNCTION "public"."projects_check_slugs"() TO "service_role";
@@ -2426,6 +2475,10 @@ REVOKE ALL ON FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_from
 GRANT ALL ON FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_from" timestamp with time zone, "p_to" timestamp with time zone) TO "service_role";
 GRANT ALL ON FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_from" timestamp with time zone, "p_to" timestamp with time zone) TO "anon";
 GRANT ALL ON FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_from" timestamp with time zone, "p_to" timestamp with time zone) TO "authenticated";
+
+GRANT ALL ON FUNCTION "public"."public_staff_contacts"("p_project_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."public_staff_contacts"("p_project_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."public_staff_contacts"("p_project_id" "uuid") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."purge_personal_data"("p_force" boolean, "p_project_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."purge_personal_data"("p_force" boolean, "p_project_id" "uuid") TO "service_role";

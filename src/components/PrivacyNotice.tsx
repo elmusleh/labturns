@@ -62,6 +62,10 @@ export function PrivacyNotice({ base, retention }: Props) {
         <li>Which labs you opened while signed in, so they appear under &quot;Your labs&quot; on the home page (remove them there any time). Without signing in, your browser remembers them on your device only.</li>
         <li>A sign-in cookie that keeps you logged in. No tracking or analytics cookies.</li>
         <li>For abuse protection, a one-way hash of your email and network address with a counter, deleted within a day.</li>
+        <li>
+          For lab staff only: an optional job title and room. A staff member&apos;s email, title and room appear on the lab&apos;s
+          contact page only if that person switches it on themselves, and disappear as soon as they switch it off.
+        </li>
       </ul>
       <p>We do <b>not</b> store names, matriculation numbers, phone numbers, attendance, grades, or team member lists. Organisations requiring their own institutional data processing agreement can self-host the open-source LabTurns codebase.</p>
 

@@ -70,6 +70,8 @@ type Props = {
   rollingLimit: number | null;
   sessionTypes: string[];
   knownRooms: string[];
+  /** Staff suggested for the contact field ("Lab assistant · email"); any text still works. */
+  contactSuggestions?: string[];
   settingsHref: string;
   retentionMode?: RetentionMode;
   deleteAfter?: string | null;
@@ -96,6 +98,7 @@ export function AddSessionModal({
   rollingLimit,
   sessionTypes,
   knownRooms,
+  contactSuggestions = [],
   settingsHref,
   retentionMode = "semester",
   deleteAfter = null,
@@ -723,9 +726,17 @@ export function AddSessionModal({
                     maxLength={160}
                     value={contact}
                     onChange={(e) => setContact(e.target.value)}
-                    placeholder="e.g. Tutor name / email"
+                    list={contactSuggestions.length > 0 ? `${uid}-contacts` : undefined}
+                    placeholder="Pick a staff member or type an email"
                     className="field !min-h-10 !py-1.5 text-sm"
                   />
+                  {contactSuggestions.length > 0 && (
+                  <datalist id={`${uid}-contacts`}>
+                    {contactSuggestions.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                )}
                 </div>
               </div>
             </details>

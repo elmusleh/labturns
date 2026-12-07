@@ -183,14 +183,14 @@ isOneToOne: false
                   ]
                 },"project_staff": {
                   Row: {
-                    "added_at": string,"added_by": string | null,"email": string,"project_id": string,"role": string
+                    "added_at": string,"added_by": string | null,"email": string,"project_id": string,"role": string,"room": string | null,"show_on_contact": boolean,"title": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "added_at"?: string,"added_by"?: string | null,"email": string,"project_id": string,"role"?: string
+                    "added_at"?: string,"added_by"?: string | null,"email": string,"project_id": string,"role"?: string,"room"?: string | null,"show_on_contact"?: boolean,"title"?: string | null
                   }
                   Update: {
-                    "added_at"?: string,"added_by"?: string | null,"email"?: string,"project_id"?: string,"role"?: string
+                    "added_at"?: string,"added_by"?: string | null,"email"?: string,"project_id"?: string,"role"?: string,"room"?: string | null,"show_on_contact"?: boolean,"title"?: string | null
                   }
                   Relationships: [
                     {
@@ -481,6 +481,11 @@ isOneToOne: false
 "public_schedule":
 { Args: { "p_from"?: string,"p_project_id": string,"p_to"?: string }; Returns: {
               "closed": boolean,"ends_at": string,"kit_available": boolean,"kit_label": string,"lab_group": string,"lab_group_id": string,"lab_group_sort": number,"letter": string,"seats_taken": number,"seats_total": number,"session_contact": string,"session_ends_at": string,"session_id": string,"session_kind": string,"session_max_people": number,"session_note": string,"session_room": string,"session_starts_at": string,"session_title": string,"starts_at": string,"turn_id": string
+            }[]
+                           },
+"public_staff_contacts":
+{ Args: { "p_project_id": string }; Returns: {
+              "email": string,"room": string,"title": string
             }[]
                            },
 "purge_personal_data":

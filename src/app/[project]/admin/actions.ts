@@ -1075,7 +1075,9 @@ export async function addAdmin(f: FormData) {
   const email = normaliseEmail(String(f.get("email") ?? ""));
   if (!isValidEmail(email)) go(`${base}/admin/staff`, "error", "invalid_email");
   const supabase = await createClient();
-  const { error } = await supabase.from("project_staff").insert({ project_id: project.id, email, added_by: me.email });
+  const { error } = await supabase
+    .from("project_staff")
+    .insert({ project_id: project.id, email, added_by: me.email, title: staffText(f, "title", 60), room: staffText(f, "room", 80) });
   if (!error && email !== normaliseEmail(me.email ?? "")) {
     const labTitle = projectLabel(project) || project.course_name;
     await sendEmail(
@@ -1088,6 +1090,42 @@ export async function addAdmin(f: FormData) {
     );
   }
   go(`${base}/admin/staff`, error ? "error" : "ok", error ? "unknown" : "saved");
+}
+
+/** Optional short staff field: trimmed, capped, empty → null. */
+function staffText(f: FormData, key: string, max: number): string | null {
+  const v = String(f.get(key) ?? "").trim().slice(0, max);
+  return v === "" ? null : v;
+}
+
+/** Title and room of one staff member; any admin of the lab may set them. */
+export async function updateStaffProfile(f: FormData) {
+  const { base, project } = await adminContext();
+  const email = normaliseEmail(String(f.get("email") ?? ""));
+  if (!isValidEmail(email)) go(`${base}/admin/staff`, "error", "invalid_email");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("project_staff")
+    .update({ title: staffText(f, "title", 60), room: staffText(f, "room", 80) })
+    .eq("project_id", project.id)
+    .eq("email", email);
+  if (error) go(`${base}/admin/staff`, "error", "unknown");
+  revalidatePath(projectHref(project.project_slug), "layout");
+  go(`${base}/admin/staff`, "ok", "saved");
+}
+
+/** Show or hide yourself on the public Contact page; only the person can do this (checked in Postgres). */
+export async function setMyContactVisibility(f: FormData) {
+  const { base, project, me } = await adminContext();
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("project_staff")
+    .update({ show_on_contact: f.get("show") === "yes" })
+    .eq("project_id", project.id)
+    .eq("email", normaliseEmail(me.email ?? ""));
+  if (error) go(`${base}/admin/staff`, "error", "unknown");
+  revalidatePath(projectHref(project.project_slug), "layout");
+  go(`${base}/admin/staff`, "ok", "saved");
 }
 
 export async function removeAdmin(f: FormData) {

@@ -71,12 +71,17 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const repeatFilter = parseMultiParam(sp.repeat, ["recurring", "single"]);
   const perPage = parsePageSize(sp.perPage, prefs.sessionsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
-  const [{ data: sessions }, { data: seriesRows }, { data: groupRows }, { data: kitRows }] = await Promise.all([
+  const [{ data: sessions }, { data: seriesRows }, { data: groupRows }, { data: kitRows }, { data: staffRows }] = await Promise.all([
     supabase.from("sessions").select("*").eq("project_id", project.id).order("starts_at"),
     supabase.from("session_series").select("*").eq("project_id", project.id).order("created_at", { ascending: false }),
     supabase.from("lab_groups").select("id, name, sort, seats_per_turn").eq("project_id", project.id).order("sort"),
     supabase.from("kits").select("id, lab_group_id, available").eq("project_id", project.id).eq("available", true),
+    supabase.from("project_staff").select("email, title, room").eq("project_id", project.id).order("added_at"),
   ]);
+  // Session contact suggestions: "Lab assistant · email (B 1.23)". Admin-only page, so all staff are offered.
+  const contactSuggestions = (staffRows ?? []).map(
+    (m) => `${m.title ? `${m.title} · ` : ""}${m.email}${m.room ? ` (${m.room})` : ""}`.slice(0, 160),
+  );
 
   const unitsByGroup = new Map<string, number>();
   for (const k of kitRows ?? []) {
@@ -217,6 +222,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
             removeAction={removeSessionType}
           />
           <AddSessionModal
+            contactSuggestions={contactSuggestions}
             action={addSession}
             defaultDate={today}
             defaultTurnMinutes={project.turn_minutes}
@@ -307,6 +313,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
 
                     <div className="flex flex-wrap items-center gap-2">
                       <EditSeriesModal
+                        contactSuggestions={contactSuggestions}
                         action={updateSeriesFuture}
                         series={{
                           id: sr.id,
@@ -449,6 +456,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                 ].filter((m): m is { label: string; value: string } => m !== null);
                 const edit = (
                   <EditSessionModal
+                    contactSuggestions={contactSuggestions}
                     action={updateSessionRoom}
                     sessionId={s.id}
                     when={`${formatShortDay(s.starts_at, tz)} · ${formatRange(s.starts_at, s.ends_at, tz)}`}
@@ -573,6 +581,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         />
                       )}
                       <AddSessionModal
+                        contactSuggestions={contactSuggestions}
                         action={addSession}
                         defaultDate={duplicateDay}
                         defaultTurnMinutes={project.turn_minutes}

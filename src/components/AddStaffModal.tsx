@@ -8,6 +8,8 @@ type Props = {
   action: (formData: FormData) => Promise<void>;
   /** The lab's allowed email domains, used only to suggest an address format. */
   allowedDomains: string[];
+  /** Suggested job titles (existing ones first). */
+  titleSuggestions: string[];
 };
 
 /**
@@ -15,17 +17,19 @@ type Props = {
  * Email only: LabTurns stores email addresses, never names.
  * Matches AddHardwareModal's <dialog> design and keyboard/backdrop behaviour.
  */
-export function AddStaffModal({ action, allowedDomains }: Props) {
+export function AddStaffModal({ action, allowedDomains, titleSuggestions }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const uid = useId();
   const headingId = `${uid}-heading`;
   const [email, setEmail] = useState("");
+  const [formKey, setFormKey] = useState(0);
 
   const placeholder = allowedDomains.length > 0 ? `name@${allowedDomains[0]}` : "name@example.org";
 
   const open = () => {
     setEmail("");
+    setFormKey((k) => k + 1);
     dialog.current?.showModal();
     window.requestAnimationFrame(() => input.current?.focus());
   };
@@ -53,7 +57,7 @@ export function AddStaffModal({ action, allowedDomains }: Props) {
         }}
         className="m-auto max-h-[94dvh] w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl ring-1 ring-black/5 backdrop:bg-black/55 backdrop:backdrop-blur-[2px] sm:w-[min(30rem,calc(100vw-3rem))] dark:ring-white/10"
       >
-        <form action={handleAction} className="flex max-h-[92vh] flex-col">
+        <form key={formKey} action={handleAction} className="flex max-h-[92vh] flex-col">
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 pt-4 pb-3.5">
             <div className="min-w-0 flex-1">
               <h2 id={headingId} className="text-lg font-bold">Add staff</h2>
@@ -91,6 +95,22 @@ export function AddStaffModal({ action, allowedDomains }: Props) {
             <p className="muted text-xs">
               We email them a link to the admin pages. They sign in with this address, so no password or name is needed.
             </p>
+            <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="label text-xs" htmlFor={`${uid}-title`}>Title (optional)</label>
+                <input id={`${uid}-title`} name="title" maxLength={60} list={`${uid}-titles`} placeholder="e.g. Lab assistant"
+                  className="field !min-h-10 !py-1.5 text-sm" />
+                <datalist id={`${uid}-titles`}>
+                  {titleSuggestions.map((t) => (
+                    <option key={t} value={t} />
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label className="label text-xs" htmlFor={`${uid}-room`}>Room (optional)</label>
+                <input id={`${uid}-room`} name="room" maxLength={80} placeholder="e.g. B 1.23" className="field !min-h-10 !py-1.5 text-sm" />
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-5 py-3">

@@ -5,6 +5,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { getOperator } from "@/lib/legal";
 import { projectPath } from "@/lib/project";
 import { getPublicSettings } from "@/lib/public";
+import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Contact" };
 
@@ -16,6 +17,8 @@ export default async function ContactPage() {
   const phoneDigits = operator.phone.replace(/\D+/g, "");
   const whatsappHref = phoneDigits ? `https://wa.me/${phoneDigits}` : null;
   const telHref = operator.phone ? `tel:${operator.phone.replace(/\s+/g, "")}` : null;
+  // Only staff who chose to be listed, and only their email, title and room.
+  const { data: staff } = s ? await (await createClient()).rpc("public_staff_contacts", { p_project_id: s.id }) : { data: [] };
 
   return (
     <article className="flex max-w-3xl flex-col gap-6">
@@ -68,6 +71,29 @@ export default async function ContactPage() {
           </div>
         )}
       </section>
+
+      {(staff ?? []).length > 0 && (
+        <section className="card flex flex-col gap-3" aria-labelledby="staff">
+          <div>
+            <h2 id="staff" className="text-xl font-semibold">Lab staff</h2>
+            <p className="muted text-sm">People who run this lab and agreed to be listed here.</p>
+          </div>
+          <ul className="flex flex-col divide-y divide-line">
+            {(staff ?? []).map((m) => (
+              <li key={m.email} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div className="min-w-0">
+                  <p className="font-semibold">{m.title ?? "Lab staff"}</p>
+                  <p className="muted text-sm">
+                    <a className="link break-all" href={`mailto:${m.email}`}>{m.email}</a>
+                    {m.room ? ` · ${m.room}` : ""}
+                  </p>
+                </div>
+                <CopyButton text={m.email} label="Copy email" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="card flex flex-col gap-2 text-sm" aria-labelledby="fallback">
         <h2 id="fallback" className="text-base font-semibold">Site not working during a session?</h2>

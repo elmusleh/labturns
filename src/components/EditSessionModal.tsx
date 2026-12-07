@@ -10,6 +10,8 @@ type Props = {
   when: string;
   types: string[];
   knownRooms: string[];
+  /** Staff suggested for the contact field ("Lab assistant · email"); any text still works. */
+  contactSuggestions?: string[];
   initial: {
     title: string;
     kind: string;
@@ -28,7 +30,7 @@ type Props = {
  * are shown but not editable; Duplicate creates a copy on another date instead.
  * Destructive actions live in the footer, bottom-left, apart from Save.
  */
-export function EditSessionModal({ action, sessionId, when, types, knownRooms, initial, dangerActions }: Props) {
+export function EditSessionModal({ action, sessionId, when, types, knownRooms, contactSuggestions = [], initial, dangerActions }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const uid = useId();
   const formId = `${uid}-form`;
@@ -121,7 +123,16 @@ export function EditSessionModal({ action, sessionId, when, types, knownRooms, i
             </div>
             <div className="sm:col-span-2">
               <label className="label text-xs" htmlFor={`${uid}-contact`}>Contact on the day (optional)</label>
-              <input id={`${uid}-contact`} name="contact" defaultValue={initial.contact} maxLength={160} placeholder="Tutor or email students can reach" className={field} />
+              <input id={`${uid}-contact`} name="contact" defaultValue={initial.contact} maxLength={160}
+                list={contactSuggestions.length > 0 ? `${uid}-contacts` : undefined}
+                placeholder="Pick a staff member or type an email" className={field} />
+              {contactSuggestions.length > 0 && (
+                <datalist id={`${uid}-contacts`}>
+                  {contactSuggestions.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              )}
             </div>
             <div className="sm:col-span-2">
               <label className="label text-xs" htmlFor={`${uid}-note`}>Note for students (optional)</label>
