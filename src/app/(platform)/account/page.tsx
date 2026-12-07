@@ -127,6 +127,14 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   };
 
   const totalActiveBookings = [...bookingCountByProject.values()].reduce((a, b) => a + b, 0);
+  const labsWithActiveBookings = activeProjects
+    .filter((p) => (bookingCountByProject.get(p.id) ?? 0) > 0)
+    .map((p) => ({
+      id: p.id,
+      name: p.course_name,
+      slug: p.project_slug,
+      count: bookingCountByProject.get(p.id) ?? 0,
+    }));
   const blockedFromDelete = blockers.soleAdminLabs.length > 0 || blockers.solePlatformAdmin;
 
   return (
@@ -214,11 +222,14 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
                 {blockers.soleAdminLabs.map((p, idx) => (
                   <span key={p.id}>
                     {idx > 0 ? ", " : ""}
-                    <Link className="link font-mono" href={projectHref(p.project_slug, "/admin/staff")}>{p.project_slug}</Link>
+                    <span className="font-mono text-fg">{p.project_slug}</span> (
+                    <Link className="link" href={projectHref(p.project_slug, "/admin/staff")}>Staff</Link>
+                    {" · "}
+                    <Link className="link" href={projectHref(p.project_slug, "/admin/advanced")}>Advanced</Link>)
                   </span>
                 ))}
-                . To avoid accidentally stranding active bookings, add another admin or delete the lab in{" "}
-                <b>Admin → Advanced → Danger zone</b> before deleting your account.
+                . To avoid accidentally stranding active bookings, add another admin in <b>Staff</b> or delete the lab in{" "}
+                <b>Advanced → Danger zone</b> before deleting your account.
               </>
             ) : (
               "You are currently the only platform admin, so your account cannot be deleted until another platform admin is added."
@@ -248,6 +259,16 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
                     ? ` and cancels ${totalActiveBookings} active ${totalActiveBookings === 1 ? "booking" : "bookings"}`
                     : ""}.
                 </p>
+                {labsWithActiveBookings.length > 0 && (
+                  <ul className="list-disc space-y-0.5 pl-5 text-sm">
+                    {labsWithActiveBookings.map((l) => (
+                      <li key={l.id}>
+                        <b>{l.name}</b> (<span className="font-mono text-xs">{l.slug}</span>): {l.count}{" "}
+                        {l.count === 1 ? "booking" : "bookings"}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <p className="muted">This cannot be undone.</p>
               </TypedConfirmDialog>
             </div>

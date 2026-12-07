@@ -356,14 +356,16 @@ export async function sendReminders(from: Date, to: Date): Promise<number> {
     .lt("turns.starts_at", to.toISOString());
   const rows = (data ?? []) as unknown as BookingRow[];
   const emails = await emailsFor(rows.map((b) => b.user_id!));
-  let sent = 0;
+  const remindedIds: string[] = [];
   for (const b of rows) {
     const addr = emails.get(b.user_id!);
     if (!addr || !b.turn) continue;
     if (await sendEmail(forProject(tpl.reminder(addr, turnInfo(b), manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project))) {
-      sent++;
-      await admin.from("bookings").update({ reminded_at: new Date().toISOString() }).eq("id", b.id);
+      remindedIds.push(b.id);
     }
   }
-  return sent;
+  if (remindedIds.length > 0) {
+    await admin.from("bookings").update({ reminded_at: new Date().toISOString() }).in("id", remindedIds);
+  }
+  return remindedIds.length;
 }

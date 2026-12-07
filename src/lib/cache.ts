@@ -6,6 +6,7 @@ export const PROJECTS_TAG = "projects";
 export const projectSlugTag = (slug: string) => `project:${slug.toLowerCase()}`;
 export const projectIdTag = (id: string) => `project-id:${id}`;
 export const scheduleTag = (projectId: string) => `schedule:${projectId}`;
+export const userRolesTag = (email: string) => `roles:${email.toLowerCase()}`;
 
 export type InvalidateMode = "action" | "route";
 
@@ -42,4 +43,9 @@ export function invalidateScheduleCache(
   const mode = opts?.mode ?? "action";
   expireTag(scheduleTag(projectId), mode);
   if (opts?.includeDirectory) expireTag(PROJECTS_TAG, mode);
+}
+
+/** Immediately invalidates cached admin/staff role lookups for one email address. */
+export function invalidateUserRoles(email: string, mode: InvalidateMode = "action") {
+  expireTag(userRolesTag(email), mode);
 }

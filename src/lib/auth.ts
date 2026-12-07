@@ -1,9 +1,12 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { userRolesTag } from "@/lib/cache";
 import { projectHref } from "@/lib/paths";
 import { getPublicSettings } from "@/lib/public";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export type SessionUser = {
@@ -16,22 +19,29 @@ export type SessionUser = {
 };
 
 /**
- * Admin flags for the signed-in user in one round-trip (`my_roles`). Falls back to the two older
- * functions if the migration isn't applied yet, so deploying the app before `db push` never
- * silently demotes admins.
+ * Admin flags for the signed-in user, cached across requests for 60 s and invalidated immediately
+ * via `invalidateUserRoles(email)` whenever staff or project ownership changes.
  */
 async function loadRoles(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  email: string,
   projectId: string | null,
 ): Promise<{ isAdmin: boolean; isPlatformAdmin: boolean }> {
-  const { data, error } = await supabase.rpc("my_roles", projectId ? { p_project_id: projectId } : {});
-  const row = Array.isArray(data) ? data[0] : data;
-  if (!error && row) return { isAdmin: Boolean(row.is_admin), isPlatformAdmin: Boolean(row.is_platform_admin) };
-  const [{ data: isAdmin }, { data: isPlatformAdmin }] = await Promise.all([
-    projectId ? supabase.rpc("is_project_admin", { p_project_id: projectId }) : supabase.rpc("is_admin"),
-    supabase.rpc("is_platform_admin"),
-  ]);
-  return { isAdmin: Boolean(isAdmin), isPlatformAdmin: Boolean(isPlatformAdmin) };
+  const lower = email.toLowerCase();
+  return unstable_cache(
+    async () => {
+      const admin = createAdminClient();
+      const [{ data: plat }, { data: staff }] = await Promise.all([
+        admin.from("platform_admins").select("email").eq("email", lower).maybeSingle(),
+        projectId
+          ? admin.from("project_staff").select("email").eq("project_id", projectId).eq("email", lower).maybeSingle()
+          : admin.from("project_staff").select("email").eq("email", lower).limit(1).maybeSingle(),
+      ]);
+      const isPlatformAdmin = Boolean(plat);
+      return { isAdmin: isPlatformAdmin || Boolean(staff), isPlatformAdmin };
+    },
+    ["user-roles", lower, projectId ?? "platform"],
+    { revalidate: 60, tags: [userRolesTag(lower)] },
+  )();
 }
 
 /** Returns the signed-in user (JWT verified locally via getClaims(), avoiding an Auth network hop), or null. One check per request. */
@@ -42,7 +52,7 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
   const id = typeof claims?.sub === "string" ? claims.sub : null;
   const email = typeof claims?.email === "string" ? claims.email : null;
   if (error || !id || !email) return null;
-  const roles = await loadRoles(supabase, project?.id ?? null);
+  const roles = await loadRoles(email, project?.id ?? null);
   return { id, email, ...roles };
 });
 

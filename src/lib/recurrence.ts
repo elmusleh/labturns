@@ -297,32 +297,4 @@ export function estimateTurnCount(startTime: string, endTime: string, turnMinute
   return count;
 }
 
-/**
- * Applies the lab's rolling visibility window to upcoming schedule days:
- * - Shows upcoming days in order until `openLimit` sessions with free spots (`free > 0`) are included.
- *   If any earlier session is full (`free === 0`), it stays visible AND the window automatically extends
- *   to include the next open session ahead so participants always see `openLimit` bookable sessions.
- * - Any later day in `pinnedDays` (where the signed-in student already has a booking) is always kept visible.
- */
-export function applyRollingScheduleWindow<T extends { day: string; free: number }>(
-  upcoming: T[],
-  openLimit: number | null,
-  pinnedDays: Set<string>,
-  showAll: boolean,
-): { visible: T[]; hiddenCount: number } {
-  if (showAll || openLimit === null || openLimit <= 0 || upcoming.length <= openLimit) {
-    return { visible: upcoming, hiddenCount: 0 };
-  }
 
-  const visible: T[] = [];
-  let openSeen = 0;
-  for (const d of upcoming) {
-    if (openSeen < openLimit) {
-      visible.push(d);
-      if (d.free > 0) openSeen += 1;
-    } else if (pinnedDays.has(d.day)) {
-      visible.push(d);
-    }
-  }
-  return { visible, hiddenCount: Math.max(0, upcoming.length - visible.length) };
-}

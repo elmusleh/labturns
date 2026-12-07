@@ -74,7 +74,7 @@ export function Pagination({
         <ul className="order-2 flex flex-wrap items-center justify-center gap-1">
           <li>
             {page > 1 ? (
-              <Link href={hrefFor(page - 1)} aria-label="Previous page" className={`${btnBase} ${btnIdle} gap-1 px-3`}>
+              <Link href={hrefFor(page - 1)} prefetch={false} aria-label="Previous page" className={`${btnBase} ${btnIdle} gap-1 px-3`}>
                 <span aria-hidden="true">←</span>
                 <span className="hidden sm:inline">Prev</span>
               </Link>
@@ -96,7 +96,7 @@ export function Pagination({
                   {item}
                 </span>
               ) : (
-                <Link href={hrefFor(item)} aria-label={`Page ${item}`} className={`${btnBase} ${btnIdle} tabular-nums`}>
+                <Link href={hrefFor(item)} prefetch={false} aria-label={`Page ${item}`} className={`${btnBase} ${btnIdle} tabular-nums`}>
                   {item}
                 </Link>
               )}
@@ -104,7 +104,7 @@ export function Pagination({
           ))}
           <li>
             {page < totalPages ? (
-              <Link href={hrefFor(page + 1)} aria-label="Next page" className={`${btnBase} ${btnIdle} gap-1 px-3`}>
+              <Link href={hrefFor(page + 1)} prefetch={false} aria-label="Next page" className={`${btnBase} ${btnIdle} gap-1 px-3`}>
                 <span className="hidden sm:inline">Next</span>
                 <span aria-hidden="true">→</span>
               </Link>

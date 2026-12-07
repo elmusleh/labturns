@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAdmin, type SessionUser } from "@/lib/auth";
-import { invalidateProjectCache, invalidateScheduleCache } from "@/lib/cache";
+import { invalidateProjectCache, invalidateScheduleCache, invalidateUserRoles } from "@/lib/cache";
 import { createClient } from "@/lib/supabase/server";
 import { ruleCode } from "@/lib/errors";
 import { normaliseEmail, isValidEmail } from "@/lib/domain";
@@ -1078,6 +1078,7 @@ export async function addAdmin(f: FormData) {
   const { error } = await supabase
     .from("project_staff")
     .insert({ project_id: project.id, email, added_by: me.email, title: staffText(f, "title", 60), room: staffText(f, "room", 80) });
+  if (!error) invalidateUserRoles(email);
   if (!error && email !== normaliseEmail(me.email ?? "")) {
     const labTitle = projectLabel(project) || project.course_name;
     await sendEmail(
@@ -1152,6 +1153,7 @@ export async function removeAdmin(f: FormData) {
   const supabase = await createClient();
   const { error } = await supabase.from("project_staff").delete().eq("project_id", project.id).eq("email", email);
   if (error) go(`${base}/admin/staff`, "error", "last_admin");
+  invalidateUserRoles(email);
   const removedSelf = email === normaliseEmail(me.email ?? "") && !me.isPlatformAdmin;
   go(removedSelf ? base : `${base}/admin/staff`, "ok", "saved");
 }

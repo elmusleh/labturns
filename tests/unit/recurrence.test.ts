@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyRollingScheduleWindow,
   describeRecurrence,
   estimateTurnCount,
   generateOccurrences,
@@ -210,35 +209,3 @@ describe("estimateTurnCount", () => {
   });
 });
 
-describe("applyRollingScheduleWindow", () => {
-  const days = Array.from({ length: 14 }, (_, i) => ({
-    day: `2027-01-${String(i + 1).padStart(2, "0")}`,
-    free: i === 1 || i === 4 ? 0 : 10, // day 2 and day 5 are completely full
-  }));
-
-  it("keeps 10 open sessions visible, auto-expanding past full sessions", () => {
-    const res = applyRollingScheduleWindow(days, 10, new Set(), false);
-    // 2 full days + 10 open days = 12 visible, 2 hidden.
-    expect(res.visible).toHaveLength(12);
-    expect(res.visible.filter((d) => d.free > 0)).toHaveLength(10);
-    expect(res.hiddenCount).toBe(2);
-  });
-
-  it("always keeps days where the student already has a booking", () => {
-    const res = applyRollingScheduleWindow(days, 3, new Set(["2027-01-14"]), false);
-    // Day 1 (open #1), Day 2 (full), Day 3 (open #2), Day 4 (open #3) + pinned Day 14 = 5 visible.
-    expect(res.visible.map((d) => d.day)).toEqual([
-      "2027-01-01",
-      "2027-01-02",
-      "2027-01-03",
-      "2027-01-04",
-      "2027-01-14",
-    ]);
-    expect(res.hiddenCount).toBe(9);
-  });
-
-  it("shows everything when openLimit is null or showAll is true", () => {
-    expect(applyRollingScheduleWindow(days, null, new Set(), false)).toEqual({ visible: days, hiddenCount: 0 });
-    expect(applyRollingScheduleWindow(days, 5, new Set(), true)).toEqual({ visible: days, hiddenCount: 0 });
-  });
-});

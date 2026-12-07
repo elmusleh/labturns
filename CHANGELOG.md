@@ -8,6 +8,14 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Changed
+- **Performance & request reduction** (`src/lib/auth.ts`, `src/lib/cache.ts`, `src/app/[project]/admin/actions.ts`, `src/app/(platform)/new/actions.ts`, `src/components/Pagination.tsx`, `src/components/AdminNav.tsx`, `src/lib/notify.ts`):
+  - Cached user admin/staff role lookups (`loadRoles`) for 60s via `unstable_cache` with instant tag invalidation (`invalidateUserRoles`) on `addAdmin`, `removeAdmin`, and `createProject`, cutting the top production Postgres queries (`is_platform_admin` / `is_admin`).
+  - Disabled background prefetching (`prefetch={false}`) on pagination links and admin nav tabs to eliminate unnecessary server renders and DB queries.
+  - Batched `reminded_at` updates in `sendReminders` into a single `.in("id", remindedIds)` query instead of updating one booking at a time.
+- **Website Contact page** (`src/app/(platform)/contact/page.tsx`): added a **Report on GitHub** link (`github.com/elmusleh/labturns/issues/new`) alongside **Email us** under *A website problem or an idea*.
+- **Account deletion UX** (`src/app/(platform)/account/page.tsx`): sole-admin blockers now link directly to both **Staff** and **Advanced**; the delete confirmation dialog lists every lab with active bookings that will be cancelled.
+- **Dark-mode button contrast** (`src/app/globals.css`): darkened `--btn-bg` in dark mode from `#6366f1` (`4.47:1`) to `#4f46e5` (`6.29:1`) so all primary `.btn` buttons pass WCAG AA.
+- **Copy & dead-code cleanup** (`src/lib/errors.ts`, `src/lib/sandbox-template.json`, `src/lib/recurrence.ts`, `tests/unit/recurrence.test.ts`): updated remaining `Admin → Settings` references for Danger zone / templates / contact to `Admin → Advanced` / `Admin → Staff`, and removed the unused `applyRollingScheduleWindow` helper.
 - **University or institution field placement** (`src/app/[project]/admin/settings/page.tsx`, `src/app/(platform)/new/page.tsx`, `src/app/(platform)/new/actions.ts`, `src/components/NewProjectForm.tsx`): moved **University or institution (optional)** up into **Course & booking defaults** (removing the separate `Lab context` card) and added it as an optional field when creating a new lab on `/new`.
 - **Site-wide Contact page** (`src/app/(platform)/contact/page.tsx`): removed the postal address and volunteer-reply footer line from the Website contact card.
 - **Single home for account deletion (`Option A`)** (`src/app/[project]/me/page.tsx`, `src/components/PrivacyNotice.tsx`, `src/app/[project]/terms/page.tsx`, removed `src/app/[project]/me/actions.ts`): `/[project]/me` now shows the lab's **Data & retention** schedule with a link to `/account#del-account` instead of duplicating the global `Delete my account` dialog. Privacy and Terms also link directly to `/account#del-account` for immediate account deletion.

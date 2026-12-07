@@ -17,7 +17,7 @@
     "schedule_end_enabled": true,
     "schedule_end_eyebrow": "Sandbox tip",
     "schedule_end_title": "Want to start fresh?",
-    "schedule_end_note": "Delete this sandbox in Admin → Settings → Danger zone, then type demo on the home page anytime.",
+    "schedule_end_note": "Delete this sandbox in Admin → Advanced → Danger zone, then type demo on the home page anytime.",
     "guide_intro": "How to book shared hardware or a supervised lab visit, and the few fairness rules that keep lab days running smoothly.",
     "guide_key_points": "Voluntary priority: Walk-in access stays possible on open benches — booking simply guarantees your hardware unit.\nTeam or solo seats: Reserve 1–5 seats on one bench; solo bookings auto-join open benches so empty ones stay free for full teams.\nShare with teammates: After booking multiple seats, share the Claim-a-Seat QR code so teammates can manage their own spot.\nNo-hardware visits: Choose Lab visit if you only want to observe, tour the lab, or ask the supervisor questions.",
     "guide_extra_note": "This is a real, private sandbox lab created just for your account. Feel free to edit settings, cancel sessions, take a robot out of service, export the Excel Plan-B sheet, or export this lab as a reusable JSON template.",
@@ -36,10 +36,10 @@
       },
       {
         "q": "How do I reset this sandbox lab?",
-        "a": "Open Admin → Settings → Danger zone and delete this sandbox lab. Typing demo on the home page afterwards imports a fresh copy."
+        "a": "Open Admin → Advanced → Danger zone and delete this sandbox lab. Typing demo on the home page afterwards imports a fresh copy."
       }
     ],
-    "contact_note": "Sandbox example contact — replace with your coordinator email, office room, or course chat link in Admin → Settings."
+    "contact_note": "Sandbox example contact — replace with your coordinator email, office room, or course chat link in Admin → Staff."
   },
   "hardware": [
     {

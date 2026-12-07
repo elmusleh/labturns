@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { invalidateProjectCache } from "@/lib/cache";
+import { invalidateProjectCache, invalidateUserRoles } from "@/lib/cache";
 import { env } from "@/lib/env";
 import { ruleCode } from "@/lib/errors";
 import { applyLabTemplateToProject, getSandboxTemplate } from "@/lib/lab-import";
@@ -114,6 +114,7 @@ export async function createProject(f: FormData) {
       await supabase.from("projects").update({ institution_name: d.institution_name }).eq("id", projectId);
     }
     invalidateProjectCache({ id: projectId, slugs: [d.project_slug], includeSchedule: true });
+    invalidateUserRoles(user.email);
     redirect(projectHref(d.project_slug, "/admin/settings?ok=template_imported"));
   }
 
@@ -122,5 +123,6 @@ export async function createProject(f: FormData) {
   }
 
   invalidateProjectCache({ id: projectId, slugs: [d.project_slug], includeSchedule: true });
+  invalidateUserRoles(user.email);
   redirect(projectHref(d.project_slug, "/admin/settings?ok=project_created"));
 }

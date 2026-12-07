@@ -21,24 +21,32 @@ export default function PlatformContactPage() {
   const telHref = operator.phone ? `tel:${operator.phone.replace(/\s+/g, "")}` : null;
   const hasPhone = Boolean(operator.phone && whatsappHref && telHref);
 
-  const routes: { icon: IconName; title: string; text: string; action: { label: string; href: string } | null }[] = [
+  const routes: {
+    icon: IconName;
+    title: string;
+    text: string;
+    actions: { label: string; href: string; external?: boolean }[];
+  }[] = [
     {
       icon: "calendar",
       title: "A lab's sessions or bookings",
       text: `Each lab has its own staff. Open the lab and choose Lab contact in the Account menu. ${PLATFORM_NAME} can't change a lab's bookings.`,
-      action: { label: "Find your lab", href: "/" },
+      actions: [{ label: "Find your lab", href: "/" }],
     },
     {
       icon: "user",
       title: "Your data or account",
       text: "Write from the address you sign in with and say what you need: a copy, a correction, or deletion. Or manage it yourself.",
-      action: { label: "Open My account", href: "/account" },
+      actions: [{ label: "Open My account", href: "/account" }],
     },
     {
       icon: "help",
       title: "A website problem or an idea",
-      text: "Tell us the page address and what you expected to happen. A screenshot helps.",
-      action: email ? { label: "Email us", href: `mailto:${email}` } : null,
+      text: "Open a GitHub issue for bugs or feature ideas so they are easy to track, or email us with the page address and a screenshot.",
+      actions: [
+        { label: "Report on GitHub", href: "https://github.com/elmusleh/labturns/issues/new", external: true },
+        ...(email ? [{ label: "Email us", href: `mailto:${email}` }] : []),
+      ],
     },
   ];
 
@@ -107,10 +115,26 @@ export default function PlatformContactPage() {
                 <h3 className="font-semibold leading-snug">{r.title}</h3>
                 <p className="muted text-sm">{r.text}</p>
               </div>
-              {r.action && (
-                <Link className="link text-sm font-semibold" href={r.action.href}>
-                  {r.action.label} →
-                </Link>
+              {r.actions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  {r.actions.map((a) =>
+                    a.external ? (
+                      <a
+                        key={a.label}
+                        className="link text-sm font-semibold"
+                        href={a.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {a.label} →
+                      </a>
+                    ) : (
+                      <Link key={a.label} className="link text-sm font-semibold" href={a.href}>
+                        {a.label} →
+                      </Link>
+                    ),
+                  )}
+                </div>
               )}
             </li>
           ))}

@@ -33,6 +33,7 @@ export function AdminNav({ base }: { base: string }) {
           <Link
             key={href}
             href={href}
+            prefetch={false}
             aria-current={active ? "page" : undefined}
             className={`shrink-0 ${active ? "btn btn-sm" : "btn-secondary btn-sm"}`}
           >
