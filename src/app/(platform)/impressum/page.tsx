@@ -13,7 +13,8 @@ export const metadata: Metadata = { title: "Legal notice (Impressum)" };
 export default async function ImpressumPage() {
   const [slug, s] = await Promise.all([getProjectSlug(), getPublicSettings()]);
   const operator = getOperator();
-  const contactEmail = s?.coordinator_email?.trim() || operator.fallbackEmail;
+  // The operator's own address; a lab's coordinator is that lab's contact, not the platform's.
+  const contactEmail = operator.fallbackEmail || s?.coordinator_email?.trim() || "";
 
   return (
     <article className="flex max-w-3xl flex-col gap-6">

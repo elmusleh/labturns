@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { AddStaffModal } from "@/components/AddStaffModal";
+import { EditLabContactModal } from "@/components/EditLabContactModal";
 import { EditStaffModal } from "@/components/EditStaffModal";
 import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireAdmin } from "@/lib/auth";
 import { STAFF_TITLE_SUGGESTIONS } from "@/lib/staff";
-import { requireProject } from "@/lib/project";
+import { projectPath, requireProject } from "@/lib/project";
 import { createClient } from "@/lib/supabase/server";
 import { addAdmin, removeAdmin, saveContact, setMyContactVisibility, updateStaffProfile } from "../actions";
 
 export const metadata: Metadata = { title: "Staff" };
 
 export default async function StaffPage({ searchParams }: PageProps<"/[project]/admin/staff">) {
-  const [me, sp, project] = await Promise.all([requireAdmin(), searchParams, requireProject()]);
+  const [me, sp, project, base] = await Promise.all([requireAdmin(), searchParams, requireProject(), projectPath()]);
   const supabase = await createClient();
   const { data: admins } = await supabase.from("project_staff").select("*").eq("project_id", project.id).order("added_at");
   const list = admins ?? [];
@@ -26,10 +28,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <h1 className="text-3xl font-extrabold">Staff &amp; contact</h1>
-          <p className="muted mt-1 text-sm sm:text-base">
-            Staff listed here can manage this lab&apos;s bookings, sessions, hardware, and settings and see participants&apos;
-            emails (other labs are unaffected). Add a backup person so someone can act when you&apos;re away.
-          </p>
+          <p className="muted mt-1 text-sm sm:text-base">Who runs this lab, and how students can reach it. Add a backup person for when you&apos;re away.</p>
         </div>
         <div className="no-print flex flex-wrap items-center gap-2">
           <AddStaffModal action={addAdmin} allowedDomains={project.allowed_domains} titleSuggestions={titleSuggestions} />
@@ -43,11 +42,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
           <h2 id="s-staff" className="text-xl font-semibold">Staff</h2>
           <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">{list.length}</span>
         </div>
-        <p className="muted text-sm">
-          Students only see a staff member&apos;s email, title and room, and only after that person chooses
-          <b className="text-fg"> Show me on Contact</b> on their own row. Titles and rooms are also suggested when you pick a
-          session contact.
-        </p>
+        <p className="muted text-sm">Staff can manage everything in this lab. Each person decides whether they appear on the Lab contact page.</p>
         <ul className="card flex flex-col divide-y divide-line !py-1">
           {list.map((a) => {
             const isMe = a.email === myEmail;
@@ -66,7 +61,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
                     )}
                     {a.room && <span className="muted">· {a.room}</span>}
                     {a.show_on_contact && (
-                      <span className="rounded bg-good-bg px-2 py-0.5 font-semibold text-good">On Contact page</span>
+                      <span className="rounded bg-good-bg px-2 py-0.5 font-semibold text-good">On Lab contact</span>
                     )}
                   </span>
                 </div>
@@ -75,7 +70,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
                     <form action={setMyContactVisibility}>
                       <input type="hidden" name="show" value={a.show_on_contact ? "no" : "yes"} />
                       <SubmitButton className="btn-secondary btn-sm" pendingLabel="Saving…">
-                        {a.show_on_contact ? "Hide me from Contact" : "Show me on Contact"}
+                        {a.show_on_contact ? "Hide me from Lab contact" : "Show me on Lab contact"}
                       </SubmitButton>
                     </form>
                   )}
@@ -98,49 +93,34 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
         </ul>
       </section>
 
-      <section className="card flex flex-col gap-4" aria-labelledby="s-contact">
-        <div>
-          <h2 id="s-contact" className="text-xl font-semibold">Coordinator contact</h2>
-          <p className="muted text-sm">Shown to participants on the Contact and Privacy pages and in emails.</p>
+      <section className="flex flex-col gap-3" aria-labelledby="s-contact">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="s-contact" className="text-xl font-semibold">Lab contact page</h2>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <Link className="btn-secondary btn-sm" href={`${base}/contact`}>View page</Link>
+            <EditLabContactModal
+              action={saveContact}
+              coordinatorEmail={project.coordinator_email}
+              contactNote={project.contact_note}
+              staff={list.map((a) => ({ email: a.email, title: a.title }))}
+            />
+          </div>
         </div>
-        <form action={saveContact} className="flex flex-col gap-4">
-          <div>
-            <label className="label" htmlFor="coordinator_email">Coordinator email</label>
-            <input
-              id="coordinator_email"
-              name="coordinator_email"
-              type="email"
-              maxLength={254}
-              defaultValue={project.coordinator_email ?? ""}
-              className="field"
-              autoCapitalize="none"
-              spellCheck={false}
-              list="staff-emails"
-            />
-            <datalist id="staff-emails">
-              {list.map((a) => (
-                <option key={a.email} value={a.email}>{a.title ?? ""}</option>
-              ))}
-            </datalist>
-            <p className="muted mt-1 text-sm">Pick a staff member or type any address.</p>
-          </div>
-          <div>
-            <label className="label" htmlFor="contact_note">Contact note (optional)</label>
-            <textarea
-              id="contact_note"
-              name="contact_note"
-              maxLength={500}
-              rows={3}
-              defaultValue={project.contact_note ?? ""}
-              className="field"
-              placeholder="e.g. office room, office hours, or a group chat link"
-            />
-            <p className="muted mt-1 text-sm">Stored in the database only, never in the code repository.</p>
-          </div>
-          <div>
-            <SubmitButton className="btn w-full sm:w-auto" pendingLabel="Saving…">Save contact</SubmitButton>
-          </div>
-        </form>
+        <p className="muted text-sm">What students see under Lab contact. Emails to students reply to the coordinator.</p>
+        <dl className="card grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
+          <dt className="muted font-semibold">Coordinator</dt>
+          <dd className="min-w-0 break-all">{project.coordinator_email ?? <span className="muted">Not set</span>}</dd>
+          <dt className="muted font-semibold">Note</dt>
+          <dd className="min-w-0 whitespace-pre-line">{project.contact_note ?? <span className="muted">None</span>}</dd>
+          <dt className="muted font-semibold">Listed staff</dt>
+          <dd>
+            {list.filter((a) => a.show_on_contact).length > 0 ? (
+              list.filter((a) => a.show_on_contact).map((a) => a.title ?? a.email).join(", ")
+            ) : (
+              <span className="muted">Nobody yet</span>
+            )}
+          </dd>
+        </dl>
       </section>
     </div>
   );

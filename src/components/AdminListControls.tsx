@@ -8,7 +8,8 @@ import type { AdminView, AdminViewKey } from "@/lib/admin-prefs";
 
 export type FilterOption = { value: string; label: string };
 /** One group of chips in the Filter dialog; its choices live in the URL as `?<key>=a,b`. */
-export type FilterSection = { key: string; label: string; options: FilterOption[] };
+/** `single`: picking one choice replaces the previous one (e.g. one session). */
+export type FilterSection = { key: string; label: string; options: FilterOption[]; single?: boolean };
 /** Optional free-text search in the Filter dialog; lives in the URL as `?<key>=text`. */
 export type FilterSearch = { key: string; label: string; placeholder?: string; value: string };
 type Active = Record<string, string[]>;
@@ -146,7 +147,14 @@ export function AdminFilterButton({
                       key={o.value}
                       type="button"
                       aria-pressed={on}
-                      onClick={() => setDraft((d) => ({ ...d, [section.key]: toggle(d[section.key] ?? [], o.value) }))}
+                      onClick={() =>
+                        setDraft((d) => ({
+                          ...d,
+                          [section.key]: section.single
+                            ? (d[section.key] ?? []).includes(o.value) ? [] : [o.value]
+                            : toggle(d[section.key] ?? [], o.value),
+                        }))
+                      }
                       className={chip(on)}
                     >
                       {o.label}

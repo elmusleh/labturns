@@ -27,7 +27,7 @@ export default async function TermsPage() {
         <Link className="link" href="/impressum">legal notice</Link>) to help participants coordinate access to shared lab or
         equipment sessions across projects. It is <b>not</b> affiliated with, operated by, or endorsed by any university,
         institution, or teaching staff. Questions can be sent via the{" "}
-        <Link className="link" href={`${base}/contact`}>contact page</Link>.
+        <Link className="link" href="/contact">contact page</Link>.
       </p>
 
       <h2 className="text-xl font-semibold">Use of the platform</h2>

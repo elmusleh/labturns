@@ -44,7 +44,7 @@ async function Nav({ slug }: { slug: string | null }) {
   );
 }
 
-/** One quiet line: copyright, last deploy date, legal links, and (inside a lab) that lab's contact page. */
+/** One quiet line: copyright, last deploy date, and the site-wide legal and contact links. */
 async function Footer({ slug }: { slug: string | null }) {
   const legal = slug ?? (await getProjectSlug());
   const repoUrl = getRepoUrl();
@@ -71,8 +71,8 @@ async function Footer({ slug }: { slug: string | null }) {
           <Link className={link} href={slug ? projectHref(slug, "/privacy") : "/privacy"}>Privacy</Link>
           <Link className={link} href={projectHref(legal, "/terms")}>Terms</Link>
           <Link className={link} href="/impressum">Legal notice</Link>
-          {/* Inside a lab: that lab's staff. Outside: the operator's details are in the Legal notice. */}
-          {slug && <Link className={link} href={projectHref(slug, "/contact")}>Lab contact</Link>}
+          {/* LabTurns itself (the operator). Each lab's own staff is "Lab contact" in the Account menu. */}
+          <Link className={link} href="/contact">Contact</Link>
           {repoUrl && (
             <a className={link} href={repoUrl} target="_blank" rel="noreferrer">GitHub</a>
           )}

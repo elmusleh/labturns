@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSection } from "@/components/AdminListControls";
 import { AdminMoveBooking, type MoveOption } from "@/components/AdminMoveBooking";
-import { BookingsSessionPicker } from "@/components/BookingsSessionPicker";
+import { AdminScopeTabs } from "@/components/AdminScopeTabs";
 import { ExportBookingsModal } from "@/components/ExportBookingsModal";
 import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
@@ -75,21 +75,21 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const pastSessions = sessions.filter((s) => new Date(s.ends_at) <= now);
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
 
-  // Default to "All upcoming sessions" so the coordinator sees every student booking at once.
-  const rawSelection = typeof sp.session === "string" ? sp.session : upcomingSessions.length > 0 ? ALL_UPCOMING : ALL_SESSIONS;
-  const isAllUpcoming = rawSelection === ALL_UPCOMING;
-  const isAll = rawSelection === ALL_SESSIONS;
-  const isMultiSession = isAllUpcoming || isAll;
-  const singleSession = !isMultiSession ? sessionById.get(rawSelection) : undefined;
-  const selectedValue = isMultiSession ? rawSelection : singleSession?.id ?? ALL_UPCOMING;
+  // Scope: Upcoming / All / Past (like Sessions), optionally narrowed to one session from Filter.
+  // Older links still work: ?session=all-upcoming, ?session=all, ?session=<id>.
+  type When = "upcoming" | "all" | "past";
+  const rawSession = typeof sp.session === "string" ? sp.session : "";
+  const singleSession = rawSession && rawSession !== ALL_UPCOMING && rawSession !== ALL_SESSIONS ? sessionById.get(rawSession) : undefined;
+  const legacyWhen: When | null = rawSession === ALL_SESSIONS ? "all" : rawSession === ALL_UPCOMING ? "upcoming" : null;
+  const whenParam = sp.when === "all" || sp.when === "past" || sp.when === "upcoming" ? (sp.when as When) : null;
+  const when: When =
+    whenParam ??
+    legacyWhen ??
+    (singleSession ? (new Date(singleSession.ends_at) <= now ? "past" : "upcoming") : upcomingSessions.length > 0 ? "upcoming" : "all");
+  const scopeSessions = when === "all" ? sessions : when === "past" ? pastSessions : upcomingSessions;
+  const isMultiSession = !singleSession;
 
-  const targetSessionIds = isAll
-    ? sessions.map((s) => s.id)
-    : isAllUpcoming
-      ? upcomingSessions.map((s) => s.id)
-      : singleSession
-        ? [singleSession.id]
-        : [];
+  const targetSessionIds = singleSession ? [singleSession.id] : scopeSessions.map((s) => s.id);
 
   const query = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
   const view = adminView(prefs, "bookingsView");
@@ -187,6 +187,8 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const reserveHardware = activeHardware.map((g) => ({ id: g.id, name: splitGroupName(g.name).name, seats: g.seats_per_turn }));
 
   type Slot = (typeof timeSlots)[number];
+  const sessionOptionLabel = (x: { starts_at: string; ends_at: string; kind: string; cancelled: boolean }) =>
+    `${formatShortDay(x.starts_at, tz)} ${formatRange(x.starts_at, x.ends_at, tz)}${sessionKindLabel(x.kind) ? ` · ${sessionKindLabel(x.kind)}` : ""}${x.cancelled ? " (cancelled)" : ""}`;
   // Filter choices come from the bookings in the selected session(s).
   const bookedHardware = new Map<string, string>();
   const bookedKinds = new Set<string>();
@@ -209,17 +211,21 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       options: ["solo", "team", "reserved"].filter((k) => bookedKinds.has(k)).map((k) => ({ value: k, label: KIND_LABEL[k] })),
     },
   ];
-  const activeFilters = { hw: hwFilter, kind: kindFilter };
+  filterSections.unshift({
+    key: "session",
+    label: "One session",
+    single: true,
+    options: scopeSessions.map((x) => ({ value: x.id, label: sessionOptionLabel(x) })),
+  });
+  const activeFilters = { session: singleSession ? [singleSession.id] : [], hw: hwFilter, kind: kindFilter };
   const searchFilter = {
     key: "q",
     label: "Search by email, hardware, group, or day",
     placeholder: "e.g. student@university.edu, pendulum, or A",
     value: typeof sp.q === "string" ? sp.q.trim() : "",
   };
-  const sessionOptionLabel = (x: { starts_at: string; ends_at: string; kind: string; cancelled: boolean }) =>
-    `${formatShortDay(x.starts_at, tz)} ${formatRange(x.starts_at, x.ends_at, tz)}${sessionKindLabel(x.kind) ? ` · ${sessionKindLabel(x.kind)}` : ""}${x.cancelled ? " (cancelled)" : ""}`;
   const filterQs = Object.entries(activeFilters)
-    .filter(([, v]) => v.length)
+    .filter(([k, v]) => k !== "session" && v.length)
     .map(([k, v]) => `&${k}=${encodeURIComponent(v.join(","))}`)
     .join("");
 
@@ -364,15 +370,16 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
 
   const bookingsHref = (p: number) => {
     const qs = new URLSearchParams();
-    qs.set("session", selectedValue);
+    qs.set("when", when);
+    if (singleSession) qs.set("session", singleSession.id);
     if (query) qs.set("q", query);
-    for (const [key, values] of Object.entries(activeFilters)) if (values.length) qs.set(key, values.join(","));
+    for (const [key, values] of Object.entries(activeFilters)) if (key !== "session" && values.length) qs.set(key, values.join(","));
     if (perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage) qs.set("perPage", String(perPage));
     if (p > 1) qs.set("page", String(p));
     return `${base}/admin/bookings?${qs.toString()}#all-bookings`;
   };
 
-  const ret = `${base}/admin/bookings?session=${selectedValue}${query ? `&q=${encodeURIComponent(query)}` : ""}${filterQs}${paged.page > 1 ? `&page=${paged.page}` : ""}`;
+  const ret = `${base}/admin/bookings?when=${when}${singleSession ? `&session=${singleSession.id}` : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}${filterQs}${paged.page > 1 ? `&page=${paged.page}` : ""}`;
 
   return (
     <div className="flex flex-col gap-6">
@@ -511,18 +518,16 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
         </div>
         {/* Same toolbar row as Sessions: which sessions on the left, Filter and View on the right. */}
         <div className="no-print flex flex-wrap items-center justify-between gap-2.5">
-          <BookingsSessionPicker
-            value={selectedValue}
-            groups={[
-              {
-                label: "Overview",
-                options: [
-                  { value: ALL_UPCOMING, label: `All upcoming sessions (${upcomingSessions.length})` },
-                  { value: ALL_SESSIONS, label: `All sessions, incl. past (${sessions.length})` },
-                ],
-              },
-              { label: "Upcoming sessions", options: upcomingSessions.map((x) => ({ value: x.id, label: sessionOptionLabel(x) })) },
-              { label: "Past sessions", options: pastSessions.map((x) => ({ value: x.id, label: sessionOptionLabel(x) })) },
+          <AdminScopeTabs
+            param="when"
+            value={when}
+            label="Show bookings for"
+            clear={["session"]}
+            anchor="all-bookings"
+            tabs={[
+              { value: "upcoming", label: "Upcoming", count: upcomingSessions.length },
+              { value: "all", label: "All", count: sessions.length },
+              { value: "past", label: "Past", count: pastSessions.length },
             ]}
           />
           <div className="flex flex-wrap items-center gap-2">

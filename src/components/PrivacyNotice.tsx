@@ -42,7 +42,7 @@ export function PrivacyNotice({ base, retention }: Props) {
         For privacy questions or data requests,{" "}
         {base ? (
           <>
-            reach out via the <Link className="link" href={`${base}/contact`}>contact page</Link> (full controller details are
+            reach out via the <Link className="link" href="/contact">contact page</Link> (full controller details are
             in the <Link className="link" href="/impressum">legal notice</Link>).
           </>
         ) : (
@@ -128,7 +128,7 @@ export function PrivacyNotice({ base, retention }: Props) {
       <p>
         You can ask for access, correction, or deletion of your data, restrict or object to processing, request data portability,
         and withdraw consent at any time via the{" "}
-        <Link className="link" href={base ? `${base}/contact` : "/impressum"}>{base ? "contact page" : "legal notice"}</Link>. You also
+        <Link className="link" href="/contact">contact page</Link>. You also
         have the right to lodge a complaint with a data protection supervisory authority, in particular the{" "}
         <a className="link" href={operator.supervisoryAuthorityUrl} target="_blank" rel="noreferrer">
           {operator.supervisoryAuthorityName}

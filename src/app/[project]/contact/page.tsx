@@ -2,21 +2,19 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { CopyButton } from "@/components/CopyButton";
-import { getOperator } from "@/lib/legal";
 import { projectPath } from "@/lib/project";
 import { getPublicSettings } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "Contact" };
+export const metadata: Metadata = { title: "Lab contact" };
 
-/** Public contact page: coordinator email, phone/WhatsApp quick actions, and editable contact note. */
+/**
+ * This lab's contact page: its coordinator email and contact note (both set on Admin → Staff & contact)
+ * and the staff who chose to be listed. LabTurns' own operator contact is the site-wide /contact page.
+ */
 export default async function ContactPage() {
   const base = await projectPath();
   const s = await getPublicSettings();
-  const operator = getOperator();
-  const phoneDigits = operator.phone.replace(/\D+/g, "");
-  const whatsappHref = phoneDigits ? `https://wa.me/${phoneDigits}` : null;
-  const telHref = operator.phone ? `tel:${operator.phone.replace(/\s+/g, "")}` : null;
   // Only staff who chose to be listed, and only their email, title and room.
   const { data: staff } = s ? await (await createClient()).rpc("public_staff_contacts", { p_project_id: s.id }) : { data: [] };
 
@@ -24,32 +22,17 @@ export default async function ContactPage() {
     <article className="flex max-w-3xl flex-col gap-6">
       <BackLink href={base} label="Back to schedule" />
       <header className="flex flex-col gap-1">
-        <p className="eyebrow">Contact</p>
-        <h1 className="text-3xl font-extrabold">Get in touch</h1>
+        <p className="eyebrow">Lab contact</p>
+        <h1 className="text-3xl font-extrabold">Contact this lab</h1>
         <p className="muted">
           Questions about lab bookings, broken hardware, or schedule changes{s?.course_name ? ` for ${s.course_name}` : ""}.
         </p>
       </header>
 
       <section className="card flex flex-col gap-5" aria-labelledby="coord">
-        <h2 id="coord" className="text-xl font-semibold">Project coordinator</h2>
+        <h2 id="coord" className="text-xl font-semibold">Coordinator</h2>
 
-        {operator.phone && whatsappHref && telHref && (
-          <div className="flex flex-col gap-3">
-            <div>
-              <h3 className="text-sm font-semibold">WhatsApp &amp; phone (fastest for lab issues)</h3>
-              <p className="muted text-xs">Send a quick message or voice note on WhatsApp if something breaks or isn&apos;t working during a session.</p>
-            </div>
-            <p className="font-mono text-sm select-all">{operator.phone}</p>
-            <div className="flex flex-wrap gap-2">
-              <a className="btn btn-sm" href={whatsappHref} target="_blank" rel="noreferrer">Message on WhatsApp</a>
-              <a className="btn-secondary btn-sm" href={telHref}>Call</a>
-              <CopyButton text={operator.phone} label="Copy number" />
-            </div>
-          </div>
-        )}
-
-        <div className={`flex flex-col gap-3${operator.phone ? " border-t border-line pt-4" : ""}`}>
+        <div className="flex flex-col gap-3">
           <h3 className="text-sm font-semibold">Email</h3>
           {s?.coordinator_email ? (
             <>
@@ -66,7 +49,7 @@ export default async function ContactPage() {
 
         {s?.contact_note && (
           <div className="border-t border-line pt-4">
-            <h3 className="text-sm font-semibold">Additional contact details</h3>
+            <h3 className="text-sm font-semibold">More ways to reach the lab</h3>
             <p className="mt-1 whitespace-pre-line text-sm">{s.contact_note}</p>
           </div>
         )}
