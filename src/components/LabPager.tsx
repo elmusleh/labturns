@@ -11,15 +11,11 @@ export function LabPager({
   children,
   pageSize = 4,
   label = "Labs",
-  columns = 2,
 }: {
   children: ReactNode;
   pageSize?: number;
   label?: string;
-  /** 2 = two cards side by side from the sm breakpoint; 1 = always stacked (for a narrow column). */
-  columns?: 1 | 2;
 }) {
-  const grid = columns === 2 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1";
   const items = Children.toArray(children);
   const pages: ReactNode[][] = [];
   for (let i = 0; i < items.length; i += pageSize) pages.push(items.slice(i, i + pageSize));
@@ -52,7 +48,7 @@ export function LabPager({
   }, []);
 
   if (pages.length <= 1) {
-    return <ul className={`grid gap-3 ${grid}`}>{items}</ul>;
+    return <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">{items}</ul>;
   }
 
   const last = pages.length - 1;
@@ -66,7 +62,7 @@ export function LabPager({
         {pages.map((p, i) => (
           <ul
             key={i}
-            className={`grid w-full shrink-0 snap-start gap-3 ${grid}`}
+            className="grid w-full shrink-0 snap-start grid-cols-1 gap-3 sm:grid-cols-2"
             aria-roledescription="slide"
             aria-label={`Page ${i + 1} of ${pages.length}`}
             aria-hidden={i !== page}

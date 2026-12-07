@@ -352,7 +352,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
           </p>
         </div>
       ) : (
-        <LabPager label="Your labs" columns={user ? 1 : 2}>{labCards}</LabPager>
+        <LabPager label="Your labs">{labCards}</LabPager>
       )}
     </section>
   );
@@ -367,17 +367,8 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         {hero}
         <Flash ok={sp.ok} error={sp.error} />
       </div>
-      {user && yourLabs.length > 0 ? (
-        // Labs on the left, what's next on the right; on phones "what's next" comes first.
-        <div className="grid grid-cols-1 gap-12 lg:grid-cols-2 lg:gap-8">
-          <div className="min-w-0">{yourLabsSection}</div>
-          <div className="order-first min-w-0 lg:order-none">
-            <NextTurns turns={nextTurns} />
-          </div>
-        </div>
-      ) : (
-        yourLabsSection
-      )}
+      {yourLabsSection}
+      {user && yourLabs.length > 0 && <NextTurns turns={nextTurns} />}
       {newVisitor && <LandingStory />}
     </div>
   );
