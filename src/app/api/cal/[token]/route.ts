@@ -4,7 +4,8 @@ import { env } from "@/lib/env";
 import { icsCalendar } from "@/lib/ics";
 import { projectHref } from "@/lib/paths";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { verifyCalendarFeedToken } from "@/lib/tokens";
+import { hashKey, verifyCalendarFeedToken } from "@/lib/tokens";
+import { getClientIp } from "@/lib/turnstile";
 
 /**
  * Signed read-only iCalendar subscription feed (`webcal://` or HTTPS) for one student's upcoming
@@ -13,9 +14,17 @@ import { verifyCalendarFeedToken } from "@/lib/tokens";
 export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) {
   const rawToken = (await ctx.params).token.replace(/\.ics$/i, "");
   const payload = verifyCalendarFeedToken(rawToken, env.appSecret());
-  if (!payload) return new NextResponse("Invalid or expired calendar link", { status: 404 });
-
   const admin = createAdminClient();
+  if (!payload) {
+    const ip = await getClientIp();
+    const { data: allowed } = await admin.rpc("rate_limit_hit", {
+      p_key: `cal_bad:${hashKey(ip || "anon", env.appSecret())}`,
+      p_limit: 60,
+      p_window_seconds: 3600,
+    });
+    if (allowed === false) return new NextResponse("Too many requests", { status: 429 });
+    return new NextResponse("Invalid or expired calendar link", { status: 404 });
+  }
   const nowIso = new Date().toISOString();
   const [{ data: project }, { data: rows }] = await Promise.all([
     admin.from("projects").select("project_slug, course_code, course_name").eq("id", payload.p).maybeSingle(),
@@ -63,7 +72,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
       };
     });
 
-  return new NextResponse(icsCalendar(events), {
+  return new NextResponse(icsCalendar(events, undefined, `${short} Lab`), {
     headers: {
       "content-type": "text/calendar; charset=utf-8",
       "cache-control": "private, max-age=300",

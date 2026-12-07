@@ -37,13 +37,14 @@ function vevent(e: IcsEvent, now: string): string[] {
   ];
 }
 
-export function icsCalendar(events: IcsEvent[], now = new Date().toISOString()): string {
+export function icsCalendar(events: IcsEvent[], now = new Date().toISOString(), calName?: string): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     `PRODID:-//${PLATFORM_NAME}//EN`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
+    ...(calName ? [`X-WR-CALNAME:${escape(calName)}`] : []),
     ...events.flatMap((e) => vevent(e, now)),
     "END:VCALENDAR",
   ];

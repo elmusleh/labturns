@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AddToCalendar } from "@/components/AddToCalendar";
 import { BackLink } from "@/components/BackLink";
+import { CopyButton } from "@/components/CopyButton";
 import { Flash } from "@/components/Flash";
 import { StaffCancelledBanner } from "@/components/StaffCancelledBanner";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -103,7 +104,8 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
   const siteUrl = env.siteUrl().replace(/\/+$/, "");
   const labShort = projectShortName(project);
   const feedToken = signCalendarFeedToken(user.id, project.id, env.appSecret());
-  const webcalHref = `${siteUrl.replace(/^https?:\/\//i, "webcal://")}/api/cal/${feedToken}.ics`;
+  const httpsFeedUrl = `${siteUrl}/api/cal/${feedToken}.ics`;
+  const webcalHref = httpsFeedUrl.replace(/^https?:\/\//i, "webcal://");
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
@@ -118,6 +120,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
           {upcoming.length > 0 && (
             <>
               <a className="btn-secondary btn-sm" href={webcalHref}>Subscribe (auto-sync)</a>
+              <CopyButton text={httpsFeedUrl} label="Copy feed URL" />
               <a className="btn-secondary btn-sm" href={`${base}/me/ics`}>Download .ics</a>
             </>
           )}

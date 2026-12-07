@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { googleCalendarUrl, icsEvent, outlookCalendarUrl } from "@/lib/ics";
+import { googleCalendarUrl, icsCalendar, icsEvent, outlookCalendarUrl } from "@/lib/ics";
 
 describe("icsEvent", () => {
   const ics = icsEvent(
@@ -17,6 +17,10 @@ describe("icsEvent", () => {
   it("folds long lines", () => {
     const long = icsEvent({ uid: "u", start: "2026-12-09T10:30:00Z", end: "2026-12-09T12:00:00Z", summary: "x".repeat(200) });
     expect(long.split("\r\n").every((l) => l.length <= 75)).toBe(true);
+  });
+  it("writes X-WR-CALNAME when calName is provided", () => {
+    const cal = icsCalendar([], "2026-12-05T08:00:00Z", "MRO-M-1 Lab");
+    expect(cal).toContain("X-WR-CALNAME:MRO-M-1 Lab\r\n");
   });
 });
 

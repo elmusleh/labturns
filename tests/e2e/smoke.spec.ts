@@ -147,3 +147,30 @@ test("public platform pages render with clean heading hierarchy and ARIA landmar
     expect(audit.brokenLabelledBy, `${path} broken aria-labelledby`).toEqual([]);
   }
 });
+
+test("mobile landing comparison table freezes both Feature and LabTurns columns", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const scroller = page.locator("section[aria-labelledby='compare-title'] div.overflow-x-auto");
+  await expect(scroller).toBeVisible();
+  const featureTh = scroller.locator("thead th").nth(0);
+  const labturnsTh = scroller.locator("thead th").nth(1);
+  const thirdTh = scroller.locator("thead th").nth(2);
+
+  const before = {
+    featureX: (await featureTh.boundingBox())!.x,
+    labturnsX: (await labturnsTh.boundingBox())!.x,
+    thirdX: (await thirdTh.boundingBox())!.x,
+  };
+  await scroller.evaluate((el) => {
+    el.scrollLeft = 200;
+  });
+  const after = {
+    featureX: (await featureTh.boundingBox())!.x,
+    labturnsX: (await labturnsTh.boundingBox())!.x,
+    thirdX: (await thirdTh.boundingBox())!.x,
+  };
+  expect(Math.abs(after.featureX - before.featureX)).toBeLessThan(2);
+  expect(Math.abs(after.labturnsX - before.labturnsX)).toBeLessThan(2);
+  expect(after.thirdX).toBeLessThan(before.thirdX - 50);
+});
