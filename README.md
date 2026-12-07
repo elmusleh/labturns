@@ -15,7 +15,10 @@ A lightweight, open-source web app for scheduling shared university lab hardware
 </picture>
 
 ### Hardware, team size & group selection
-![LabTurns booking screen with hardware selector, team size picker, and group selection](docs/screenshots/book-hardware.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/book-hardware-dark.png">
+  <img alt="LabTurns booking screen with hardware selector, team size picker, and group selection" src="docs/screenshots/book-hardware.png">
+</picture>
 
 ### Open or create a lab
 <picture>

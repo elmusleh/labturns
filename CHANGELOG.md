@@ -8,6 +8,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Changed
+- **Refreshed booking screenshots** (`docs/screenshots/book-hardware.png`, `docs/screenshots/book-hardware-dark.png`, `README.md`): re-captured the booking screen in light and dark mode and updated `README.md` to use `<picture>` so all 3 README screenshots adapt automatically to GitHub's light/dark theme.
 - **Live error alerts reuse ntfy `ALERT_WEBHOOK_URL`** (`src/app/api/error-report/route.ts`, `.env.example`, `tests/e2e/smoke.spec.ts`): `/api/error-report` now formats alerts via `buildWebhookRequest` (native ntfy.sh `Title`, `Tags`, and Bearer token support) and falls back to `ALERT_WEBHOOK_URL` when `ERROR_WEBHOOK_URL` is unset, so existing ntfy setups receive live error alerts with zero extra config. Also added an E2E test for the footer **Auto / Light / Dark** theme switcher.
 
 ### Added
