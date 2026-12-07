@@ -8,6 +8,10 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Changed
+- **New landing page** (`src/app/(platform)/page.tsx`, `src/components/home/HeroPreview.tsx`, `src/components/home/LandingStory.tsx`, `src/components/LabPager.tsx`, `src/components/RecentProjects.tsx`):
+  - Compact hero, **Fair turns on shared lab hardware**, with the lab code box, **Create a lab**, **Try the demo**, and an illustrative schedule card on large screens (hidden on phones).
+  - **Your labs** follows directly, 4 per page, with a pager at the bottom centre; pages switch in place (swipe or click), with no reload or extra request. Signed-out visitors' device list (now up to 12 labs) uses the same pager.
+  - For signed-out visitors and new users without labs: **Without / With LabTurns**, a **Set up once** timeline, and a comparison table against common alternatives (Yes / Partly / No marks).
 - **One-row header with a labeled Account menu on phone and desktop** (`src/components/SiteNav.tsx`, `src/components/SiteFrame.tsx`, `src/app/(platform)/account/page.tsx`):
   - Removed the mobile hamburger menu and the top-bar **Schedule** / **Guide** links (the lab name already returns to the schedule, and **Read the guide** sits in the lab header).
   - The Account menu now groups **Schedule**, **My bookings**, and **Lab admin** (staff only) under the lab's short name, and **My account** and **Sign out** under **Account**; the trigger shows an initial badge on phones and `Account` on larger screens.

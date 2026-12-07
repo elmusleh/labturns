@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Icon } from "@/components/Icon";
+import { LabPager } from "@/components/LabPager";
 
 export type RecentProject = { slug: string; name: string; label: string };
 const KEY = "labturns:recent-projects";
-const MAX = 6;
+const MAX = 12;
 
 const CHANGED = "labturns:recent-projects-changed";
 
@@ -77,7 +78,7 @@ export function RecentProjects() {
   }
   const forget = (slug: string) => write(items.filter((p) => p.slug !== slug));
   return (
-    <ul className="grid gap-3 sm:grid-cols-2">
+    <LabPager label="Labs on this device">
       {items.map((p) => (
         <li key={p.slug} className="card flex items-center justify-between gap-3 !p-4">
           <Link href={`/${p.slug}`} className="min-w-0 no-underline hover:text-accent">
@@ -94,6 +95,6 @@ export function RecentProjects() {
           </button>
         </li>
       ))}
-    </ul>
+    </LabPager>
   );
 }

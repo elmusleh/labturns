@@ -3,7 +3,9 @@ import Link from "next/link";
 import { Flash } from "@/components/Flash";
 import { HumanCheckButton } from "@/components/HumanCheckButton";
 import { Icon } from "@/components/Icon";
-import { Pagination } from "@/components/Pagination";
+import { HeroPreview } from "@/components/home/HeroPreview";
+import { LandingStory } from "@/components/home/LandingStory";
+import { LabPager } from "@/components/LabPager";
 import { PasteButton } from "@/components/PasteButton";
 import { RecentProjects } from "@/components/RecentProjects";
 import { ShareLabButton } from "@/components/ShareLabButton";
@@ -48,8 +50,8 @@ const STATUS_BADGE: Partial<Record<ProjectListItem["status"], string>> = {
 };
 
 /**
- * Platform home: one clean place to open a lab by code, create a new lab,
- * and access every lab you belong to or administer (single source of truth).
+ * Platform home (landing): a compact hero to open a lab by code, create one, or try the demo;
+ * then "Your labs" (paged in place, 4 per page); then the LabTurns story for new visitors.
  * Platform admins & account settings live in /account; lab deletion lives in Admin → Settings.
  */
 export default async function PlatformHome({ searchParams }: PageProps<"/">) {
@@ -74,12 +76,6 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
     .filter((p) => memberOf.has(p.id) || bookedIn.has(p.id) || canManage(p.id))
     .filter((p) => p.status !== "draft" || canManage(p.id))
     .sort((a, b) => Number(b.status === "open") - Number(a.status === "open") || a.course_name.localeCompare(b.course_name));
-
-  const PAGE_SIZE = 6;
-  const totalPages = Math.max(1, Math.ceil(yourLabs.length / PAGE_SIZE));
-  const rawPage = Number(typeof sp.page === "string" ? sp.page : "1");
-  const currentPage = Number.isInteger(rawPage) && rawPage >= 1 ? Math.min(rawPage, totalPages) : 1;
-  const pagedLabs = yourLabs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const typedCode = typeof sp.code === "string" ? sp.code.slice(0, 60) : "";
   const { hits: openMisses } = await getOpenLabMissCount(await getClientIp());
@@ -134,30 +130,22 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
     },
   ];
 
-  const returningWithLabs = Boolean(user && yourLabs.length > 0);
+  const newVisitor = !user || yourLabs.length === 0;
+  const createHref = user ? "/new" : "/login?next=%2Fnew";
 
-  const openOrCreateSection = (
-    <section aria-labelledby="open-title" className="flex flex-col gap-4">
-      {!returningWithLabs ? (
-        <>
-          <p className="eyebrow">Lab session booking</p>
-          <h1 id="open-title" className="text-4xl font-extrabold tracking-tight sm:text-5xl">Open or create a lab</h1>
-          <p className="muted max-w-2xl text-base sm:text-lg">
-            Book shared lab hardware and visit slots for your course, or run your own lab schedule.
-          </p>
-        </>
-      ) : (
-        <div className="flex flex-col gap-1">
-          <h2 id="open-title" className="text-2xl font-extrabold">Open or create a lab</h2>
-          <p className="muted text-sm">
-            Join another lab with its code or link, or start a new schedule.
-          </p>
-        </div>
-      )}
+  const hero = (
+    <section aria-labelledby="hero-title" className="grid items-center gap-10 lg:grid-cols-[1.1fr_0.9fr]">
+      <div className="flex flex-col gap-4">
+        <p className="eyebrow">Open-source lab booking</p>
+        <h1 id="hero-title" className="text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">
+          Fair turns on shared lab hardware.
+        </h1>
+        <p className="muted max-w-xl text-base sm:text-lg">
+          Students book a time on a bench, teams share it, and nobody waits an hour for a free kit.
+        </p>
 
-      <div className="card flex flex-col gap-5">
-        <form id="open-project" action={openProjectByCode} className="flex flex-col gap-2">
-          <label className="label" htmlFor="code">Have a lab code or link?</label>
+        <form id="open-project" action={openProjectByCode} className="mt-1 flex flex-col gap-1.5">
+          <label className="sr-only" htmlFor="code">Lab code or link</label>
           <div className="flex items-stretch gap-2">
             <input
               id="code"
@@ -166,7 +154,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
               maxLength={300}
               defaultValue={typedCode}
               className="field min-w-0 grow font-mono"
-              placeholder="rob-101-f26"
+              placeholder="Lab code or link, e.g. rob-101-f26"
               aria-describedby="code-hint"
               autoComplete="off"
               autoCapitalize="none"
@@ -184,54 +172,92 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
                 <Icon name="arrowRight" className="h-5 w-5" />
               </HumanCheckButton>
             ) : (
-              <SubmitButton
-                pendingLabel="…"
-                className="btn shrink-0 !w-11 !px-0"
-                ariaLabel="Open lab"
-                title="Open lab"
-              >
+              <SubmitButton pendingLabel="…" className="btn shrink-0 !w-11 !px-0" ariaLabel="Open lab" title="Open lab">
                 <Icon name="arrowRight" className="h-5 w-5" />
               </SubmitButton>
             )}
           </div>
-          <p id="code-hint" className="muted text-xs">
-            No code? Type <code className="font-mono text-fg">demo</code> or{" "}
-            <Link href="/demo" className="link">open a sandbox</Link>.
-          </p>
+          <p id="code-hint" className="muted text-xs">Have a lab code or link from your course? Paste it here.</p>
         </form>
 
-        <div className="flex items-center gap-3" aria-hidden="true">
-          <span className="h-px flex-1 bg-line" />
-          <span className="muted text-xs font-semibold uppercase tracking-wider">or</span>
-          <span className="h-px flex-1 bg-line" />
-        </div>
-
-        <div className="flex flex-col items-center gap-2 text-center">
-          <p className="muted text-xs">Running a course or workshop?</p>
-          <Link href={user ? "/new" : "/login?next=%2Fnew"} className="btn w-full sm:w-auto sm:min-w-52">
+        <div className="flex flex-wrap gap-2">
+          <Link href={createHref} className="btn">
             <Icon name="plus" />
             Create a lab
           </Link>
+          <Link href="/demo" className="btn-secondary">Try the demo</Link>
         </div>
+        <p className="muted text-xs">Passwordless sign-in · Stores only your email and bookings · Open source (MIT)</p>
       </div>
-
-      {!returningWithLabs && (
-        <p className="muted text-center text-xs">
-          Passwordless sign-in · Stores only your email and bookings · Open source (MIT)
-        </p>
-      )}
+      <div className="hidden lg:block">
+        <HeroPreview />
+      </div>
     </section>
   );
+
+  const labCards = yourLabs.map((p) => {
+    const manages = canManage(p.id);
+    const hasBookings = bookedIn.has(p.id);
+    return (
+      <li key={p.id} className="card flex h-full flex-col justify-between gap-4 !p-4">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-start justify-between gap-2">
+            <Link href={projectHref(p.project_slug)} className="min-w-0 no-underline hover:text-accent">
+              <span className="block truncate font-semibold">{p.course_name}</span>
+              <span className="muted block text-xs">
+                <span className="font-mono">{p.project_slug}</span>
+                {p.term_label ? ` · ${p.term_label}` : ""}
+              </span>
+            </Link>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {manages && (
+                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">Admin</span>
+              )}
+              {STATUS_BADGE[p.status] && (
+                <span className="rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-semibold text-warn">
+                  {STATUS_BADGE[p.status]}
+                </span>
+              )}
+            </div>
+          </div>
+          <p className="muted flex items-center gap-1.5 text-sm">
+            <Icon name="calendar" />
+            {p.next_session_at ? <>Next session {formatShortDay(p.next_session_at)}</> : "No upcoming sessions"}
+            {hasBookings && <span className="ml-auto text-xs font-semibold text-good">Booked</span>}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-line/70 pt-3">
+          <Link href={projectHref(p.project_slug)} className="btn btn-sm">Open</Link>
+          {hasBookings && (
+            <Link href={projectHref(p.project_slug, "/me")} className="btn-secondary btn-sm">My bookings</Link>
+          )}
+          {manages && (
+            <Link href={projectHref(p.project_slug, "/admin")} className="btn-secondary btn-sm">Admin</Link>
+          )}
+          <ShareLabButton
+            slug={p.project_slug}
+            name={p.course_name}
+            term={p.term_label}
+            status={p.status}
+            siteUrl={env.siteUrl()}
+            variant="icon"
+          />
+          {memberOf.has(p.id) && !manages && (
+            <form action={removeMyProject} className="ml-auto">
+              <input type="hidden" name="projectId" value={p.id} />
+              <button type="submit" className="muted text-xs underline-offset-2 hover:underline">Remove</button>
+            </form>
+          )}
+        </div>
+      </li>
+    );
+  });
 
   const yourLabsSection = (
     <section id="your-labs" aria-labelledby="yours-title" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          {returningWithLabs ? (
-            <h1 id="yours-title" className="text-3xl font-extrabold tracking-tight sm:text-4xl">Your labs</h1>
-          ) : (
-            <h2 id="yours-title" className="text-2xl font-extrabold">Your labs</h2>
-          )}
+          <h2 id="yours-title" className="text-2xl font-extrabold">Your labs</h2>
           {user && (
             <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
               {yourLabs.length}
@@ -250,108 +276,29 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
             No labs yet
           </div>
           <p className="muted text-sm">
-            Labs you open, book in, or administer will appear here. Enter a lab code or link above,{" "}
-            <Link href="/demo" className="link">launch a demo sandbox</Link>, or click{" "}
-            <Link href="/new" className="link">Create a lab</Link> to start your own schedule.
+            Labs you open, book in, or administer will appear here. Paste a lab code above,{" "}
+            <Link href="/demo" className="link">try the demo</Link>, or{" "}
+            <Link href="/new" className="link">create a lab</Link>.
           </p>
         </div>
       ) : (
-        <>
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {pagedLabs.map((p) => {
-              const manages = canManage(p.id);
-              const hasBookings = bookedIn.has(p.id);
-              return (
-                <li key={p.id} className="card flex flex-col justify-between gap-4 !p-4">
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <Link href={projectHref(p.project_slug)} className="min-w-0 no-underline hover:text-accent">
-                        <span className="block font-semibold">{p.course_name}</span>
-                        <span className="muted block text-xs">
-                          <span className="font-mono">{p.project_slug}</span>
-                          {p.term_label ? ` · ${p.term_label}` : ""}
-                        </span>
-                      </Link>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {manages && (
-                          <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
-                            Admin
-                          </span>
-                        )}
-                        {STATUS_BADGE[p.status] && (
-                          <span className="rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-semibold text-warn">
-                            {STATUS_BADGE[p.status]}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <p className="muted flex items-center gap-1.5 text-sm">
-                      <Icon name="calendar" />
-                      {p.next_session_at ? <>Next session {formatShortDay(p.next_session_at)}</> : "No upcoming sessions"}
-                      {hasBookings && <span className="ml-auto text-xs font-semibold text-good">Booked</span>}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 border-t border-line/70 pt-3">
-                    <Link href={projectHref(p.project_slug)} className="btn btn-sm">Open</Link>
-                    {hasBookings && (
-                      <Link href={projectHref(p.project_slug, "/me")} className="btn-secondary btn-sm">My bookings</Link>
-                    )}
-                    {manages && (
-                      <Link href={projectHref(p.project_slug, "/admin")} className="btn-secondary btn-sm">Admin</Link>
-                    )}
-                    <ShareLabButton
-                      slug={p.project_slug}
-                      name={p.course_name}
-                      term={p.term_label}
-                      status={p.status}
-                      siteUrl={env.siteUrl()}
-                      variant="icon"
-                    />
-                    {memberOf.has(p.id) && !manages && (
-                      <form action={removeMyProject} className="ml-auto">
-                        <input type="hidden" name="projectId" value={p.id} />
-                        <button type="submit" className="muted text-xs underline-offset-2 hover:underline">Remove</button>
-                      </form>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          <Pagination
-            page={currentPage}
-            totalPages={totalPages}
-            hrefFor={(p) => (p === 1 ? "/#your-labs" : `/?page=${p}#your-labs`)}
-            label="Your labs pages"
-          />
-        </>
+        <LabPager label="Your labs">{labCards}</LabPager>
       )}
     </section>
   );
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-12">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
-      {returningWithLabs ? (
-        <>
-          <Flash ok={sp.ok} error={sp.error} />
-          {yourLabsSection}
-          {openOrCreateSection}
-        </>
-      ) : (
-        <>
-          <div className="flex flex-col gap-4">
-            {openOrCreateSection}
-            <Flash ok={sp.ok} error={sp.error} />
-          </div>
-          {yourLabsSection}
-        </>
-      )}
+      <div className="flex flex-col gap-4">
+        {hero}
+        <Flash ok={sp.ok} error={sp.error} />
+      </div>
+      {yourLabsSection}
+      {newVisitor && <LandingStory />}
     </div>
   );
 }
