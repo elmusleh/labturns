@@ -114,7 +114,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
 
       <Flash ok={sp.ok} error={sp.error} />
 
-      <section className="flex flex-col gap-4" aria-labelledby="all-hardware">
+      <section className="flex flex-col gap-3" aria-labelledby="all-hardware">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="all-hardware" className="text-xl font-semibold">All hardware</h2>
@@ -123,24 +123,27 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
             </span>
           </div>
           {allGroups.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3">
-              <p className="muted text-xs tabular-nums">
-                {totalInService} {totalInService === 1 ? "unit" : "units"} in service
-                {totalOutOfService > 0 ? ` · ${totalOutOfService} out of service` : ""}
-              </p>
-              <AdminFilterButton title="Filter hardware" sections={filterSections} active={activeFilters} anchor="all-hardware" />
-              <AdminViewButton
-                title="Hardware view"
-                prefKey="hardwareView"
-                value={view}
-                options={[
-                  { value: "cards", label: "Cards", hint: "Each hardware type with its note and individual units." },
-                  { value: "compact", label: "Compact list", hint: "One line per hardware type, to scan the inventory." },
-                ]}
-              />
-            </div>
+            <p className="muted text-xs tabular-nums">
+              {totalInService} {totalInService === 1 ? "unit" : "units"} in service
+              {totalOutOfService > 0 ? ` · ${totalOutOfService} out of service` : ""}
+            </p>
           )}
         </div>
+        {/* Same toolbar row as Sessions: Filter and View on the right. */}
+        {allGroups.length > 0 && (
+          <div className="no-print flex flex-wrap items-center justify-end gap-2">
+            <AdminFilterButton title="Filter hardware" sections={filterSections} active={activeFilters} anchor="all-hardware" />
+            <AdminViewButton
+              title="Hardware view"
+              prefKey="hardwareView"
+              value={view}
+              options={[
+                { value: "cards", label: "Cards", hint: "Each hardware type with its note and individual units." },
+                { value: "compact", label: "Compact list", hint: "One line per hardware type, to scan the inventory." },
+              ]}
+            />
+          </div>
+        )}
         <AdminActiveFilters
           sections={filterSections}
           active={activeFilters}

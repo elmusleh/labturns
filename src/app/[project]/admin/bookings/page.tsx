@@ -521,7 +521,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
         </details>
       )}
 
-      <section className="flex flex-col gap-4" aria-labelledby="all-bookings">
+      <section className="flex flex-col gap-3" aria-labelledby="all-bookings">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="all-bookings" className="text-xl font-semibold">All bookings</h2>
@@ -542,17 +542,20 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                     }`
                   : ""}
             </p>
-            <AdminFilterButton title="Filter bookings" sections={filterSections} active={activeFilters} anchor="all-bookings" />
-            <AdminViewButton
-              title="Bookings view"
-              prefKey="bookingsView"
-              value={view}
-              options={[
-                { value: "slots", label: "By time slot", hint: "Bookings grouped under each time, with every group's seats." },
-                { value: "table", label: "Table", hint: "One row per booking: time, group, hardware and who booked." },
-              ]}
-            />
           </div>
+        </div>
+        {/* Same toolbar row as Sessions: Filter and View on the right. */}
+        <div className="no-print flex flex-wrap items-center justify-end gap-2">
+          <AdminFilterButton title="Filter bookings" sections={filterSections} active={activeFilters} anchor="all-bookings" />
+          <AdminViewButton
+            title="Bookings view"
+            prefKey="bookingsView"
+            value={view}
+            options={[
+              { value: "slots", label: "By time slot", hint: "Bookings grouped under each time, with every group's seats." },
+              { value: "table", label: "Table", hint: "One row per booking: time, group, hardware and who booked." },
+            ]}
+          />
         </div>
         <AdminActiveFilters
           sections={filterSections}

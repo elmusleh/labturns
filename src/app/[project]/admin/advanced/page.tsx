@@ -37,14 +37,14 @@ export default async function AdvancedPage({ searchParams }: PageProps<"/[projec
         </a>
       </section>
 
-      <section id="danger-zone" className="card flex flex-col gap-3 border-bad/40" aria-labelledby="s-danger">
-        <div>
+      <section id="danger-zone" className="card flex flex-wrap items-center justify-between gap-4 border-bad/40" aria-labelledby="s-danger">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h2 id="s-danger" className="text-xl font-semibold text-bad">Danger zone</h2>
           <p className="muted text-sm">
             Permanently deletes this lab, all its sessions, hardware, staff, and student bookings. This cannot be undone.
           </p>
         </div>
-        <div>
+        <div className="shrink-0">
           <TypedConfirmDialog
             action={deleteProject}
             fields={{ projectId: project.id, returnTo: `${base}/admin/advanced` }}
