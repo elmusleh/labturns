@@ -169,10 +169,9 @@ export function SiteNav({
               <Link
                 href="/account"
                 aria-current={onAccountPage ? "page" : undefined}
-                className={`${menuItem} justify-between ${onAccountPage ? active : idle}`}
+                className={`${menuItem} ${onAccountPage ? active : idle}`}
               >
                 <NavLinkContent icon="user" label="My account" />
-                <span className="muted text-[11px] font-medium">All labs</span>
               </Link>
 
               <button

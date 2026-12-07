@@ -17,6 +17,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
   - The Account menu now groups **Schedule**, **My bookings**, and **Lab admin** (staff only) under the lab's short name, and **My account** and **Sign out** under **Account**; the trigger shows an initial badge on phones and `Account` on larger screens.
   - Removed the duplicate **Create a lab** item (still in the lab switcher) and renamed the account page title to **My account**.
   - Added a **Guide** item to the lab section of the Account menu (between My bookings and Lab admin), highlighted while on the guide page.
+  - Removed the **All labs** tag next to **My account** in the Account menu.
 - **Notify me is always available and only creates alerts for full spots** (`src/lib/waitlist.ts`, `src/components/NotifyMeButton.tsx`, `src/app/[project]/page.tsx`, `src/app/[project]/book/actions.ts`, `src/lib/notify.ts`, `src/lib/errors.ts`, `tests/unit/waitlist.test.ts`):
   - The schedule's top **Notify me** button now shows for signed-in students whenever alerts are enabled, not only when a slot is full.
   - Choosing a time or day that already has enough free seats shows **already free – Book now** instead of saving an alert; `joinWaitlist` enforces the same rule on the server (`waitlist_seats_free`).
