@@ -7,9 +7,8 @@ import { HumanCheckButton } from "@/components/HumanCheckButton";
 import { PasteButton } from "@/components/PasteButton";
 import { SubmitButton } from "@/components/SubmitButton";
 import { getUser } from "@/lib/auth";
-import { formatDomainList } from "@/lib/domain";
 import { env } from "@/lib/env";
-import { CODE_LIFETIME_MINUTES, cooldownLeft, safeNext } from "@/lib/login";
+import { CODE_LIFETIME_MINUTES, cooldownLeft, loginCopy, safeNext } from "@/lib/login";
 import { isValidProjectSlug } from "@/lib/paths";
 import { getProjectBySlug } from "@/lib/public";
 import { requestCode, resendCode, startOver, verifyCode } from "./actions";
@@ -30,7 +29,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   // If the user came from a specific lab URL (e.g. /mro-m-1-f26/...), show its domain hint.
   const firstSeg = next.split("?")[0]!.split("/")[1] ?? "";
   const targetLab = isValidProjectSlug(firstSeg) ? await getProjectBySlug(firstSeg) : null;
-  const labDomains = targetLab && targetLab.status !== "draft" ? targetLab.allowed_domains : [];
+  const lab = targetLab && targetLab.status !== "draft" ? { name: targetLab.course_name, domains: targetLab.allowed_domains } : null;
 
   const privacyHref = await projectPath("/privacy");
   const jar = await cookies();
@@ -39,38 +38,26 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const secondsLeft = cooldownLeft(Number(jar.get("labturns_login_sent")?.value), requestTime());
   const siteKey = env.turnstileSiteKey();
   const hasCode = env.authEmailHasCode();
-  const placeholder = labDomains.length > 0 ? `you@${labDomains[0]}` : "you@example.edu";
+  const copy = loginCopy(next, lab, env.openSignup());
 
   return (
     <div className="mx-auto flex max-w-md flex-col gap-6">
-      <h1 className="text-3xl font-extrabold">Sign in</h1>
+      <div className="flex flex-col gap-2">
+        <h1 className="text-3xl font-extrabold">Sign in</h1>
+        {step === "email" && <p className="muted">{copy.intro}</p>}
+      </div>
       <Flash ok={sp.ok} error={sp.error} />
       {step === "email" ? (
         <form action={requestCode} className="card flex flex-col gap-4">
           <input type="hidden" name="next" value={next} />
-          {next === "/demo" && (
-            <p className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
-              <b>Launch your private Sandbox lab:</b> sign in with any email to open a full LabTurns lab with User &amp; Admin access
-              (auto-deletes after 7 days, adjustable in Settings).
-            </p>
-          )}
-          {targetLab && labDomains.length > 0 && (
-            <p className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
-              Signing in for <b>{targetLab.course_name}</b>: use a{" "}
-              <code className="font-mono font-semibold">{formatDomainList(labDomains)}</code> email to book.
-            </p>
-          )}
           <div>
             <label className="label" htmlFor="email">Email address</label>
             <input
               id="email" name="email" type="email" required autoComplete="email" inputMode="email"
-              placeholder={placeholder} className="field" defaultValue={pending}
+              placeholder={copy.placeholder} className="field" defaultValue={pending}
+              aria-describedby={copy.hint ? "email-hint" : undefined}
             />
-            {(!targetLab || labDomains.length === 0) && env.openSignup() && (
-              <p className="muted mt-1 text-xs">
-                Use any email to test or create a lab, or your organisation email if a lab restricts domains.
-              </p>
-            )}
+            {copy.hint && <p id="email-hint" className="muted mt-1.5 text-sm">{copy.hint}</p>}
           </div>
           <HumanCheckButton siteKey={siteKey} pendingLabel="Sending…">Send me a sign-in code</HumanCheckButton>
           <p className="muted text-sm">

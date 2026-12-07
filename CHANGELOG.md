@@ -29,6 +29,14 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ### Fixed
 - **Notify me ignored per-session hardware selection:** hardware a session doesn't include no longer counts as full or appears in that day's time slots; it's labeled **Not offered**, and the server rejects such alerts (`waitlist_not_offered`).
 
+## [2026-12-07]
+
+### Changed
+- **Cleaner, lab-aware sign-in page** (`src/app/(platform)/login/page.tsx`, `src/lib/login.ts`, `src/app/[project]/page.tsx`, `tests/unit/login.test.ts`):
+  - Replaced the boxed Sandbox and domain notes inside the sign-in form with one plain line under the **Sign in** heading that fits where you are going (Sandbox lab, creating a lab, a named lab, or a general sign-in).
+  - The email field now shows one hint: the lab's accepted domains (`This lab accepts @… email addresses.`) with a matching `you@<domain>` placeholder, or `Any email address works.` with `you@example.com` for open labs and general sign-in.
+  - Logged-out **Book** buttons on a lab schedule now pass `?next=<lab>` to sign-in, so the lab's name and domain hint appear.
+
 ## [2026-12-06]
 
 ### Added

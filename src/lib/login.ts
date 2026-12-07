@@ -1,4 +1,5 @@
-/** Shared sign-in timing, used by the server actions and the countdown. */
+/** Shared sign-in timing and copy, used by the server actions, the countdown and the sign-in page. */
+import { formatDomainList } from "@/lib/domain";
 
 /** Seconds a student must wait before asking for another sign-in email. Matches Supabase's per-address limit. */
 export const RESEND_COOLDOWN_SECONDS = 60;
@@ -17,4 +18,29 @@ export function cooldownLeft(sentAtMs: number, nowMs: number): number {
 export function safeNext(v: unknown): string {
   const s = typeof v === "string" ? v : "";
   return s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/\\") && !s.startsWith("/login") ? s : "/";
+}
+
+/** The lab a sign-in is for, when `next` points inside one that is not a draft. */
+export type LoginLab = { name: string; domains: string[] };
+
+/** Copy for the sign-in email step, chosen by where the student goes next and which lab (if any) they sign in for. */
+export type LoginCopy = { intro: string; placeholder: string; hint: string | null };
+
+export function loginCopy(next: string, lab: LoginLab | null, openSignup: boolean): LoginCopy {
+  const path = next.split(/[?#]/)[0]!;
+  const domains = (lab?.domains ?? []).map((d) => d.replace(/^@/, "").toLowerCase()).filter(Boolean);
+
+  const intro =
+    path === "/demo"
+      ? "Sign in to open your private Sandbox lab with full student and admin access. It is deleted after 7 days."
+      : path === "/new"
+        ? "Sign in to create your lab."
+        : lab
+          ? `Sign in to continue to ${lab.name}.`
+          : "No password needed. We'll email you a sign-in code.";
+
+  if (domains.length > 0) {
+    return { intro, placeholder: `you@${domains[0]}`, hint: `This lab accepts ${formatDomainList(domains)} email addresses.` };
+  }
+  return { intro, placeholder: "you@example.com", hint: openSignup ? "Any email address works." : null };
 }

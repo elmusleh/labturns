@@ -263,7 +263,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 key={d.day}
                 d={d}
                 mine={mine}
-                bookHref={user ? (t, g) => timeHref(base, t, g?.letter, moving?.id, bookPreselect) : () => "/login"}
+                bookHref={user ? (t, g) => timeHref(base, t, g?.letter, moving?.id, bookPreselect) : () => loginHref}
                 bookLabel="Book"
                 bookingWindowUntilMs={settings?.booking_window_days ? now + settings.booking_window_days * 86_400_000 : undefined}
                 bookingWindowDays={settings?.booking_window_days ?? null}
