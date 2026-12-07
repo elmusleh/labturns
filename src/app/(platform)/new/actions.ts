@@ -29,7 +29,7 @@ export async function createProject(f: FormData) {
   const user = await requireUser();
   const back = (error: string) => {
     const q = new URLSearchParams({ error });
-    for (const k of ["course_name", "course_code", "term_label", "project_slug"]) {
+    for (const k of ["course_name", "course_code", "term_label", "institution_name", "project_slug"]) {
       const v = f.get(k);
       if (typeof v === "string" && v) q.set(k, v.slice(0, 200));
     }
@@ -58,6 +58,7 @@ export async function createProject(f: FormData) {
       course_name: z.string().trim().min(1).max(200),
       course_code: z.string().trim().max(24).default(""),
       term_label: z.string().trim().max(60).default(""),
+      institution_name: z.string().trim().max(160).default(""),
       project_slug: z.string().trim().toLowerCase().refine(isValidProjectSlug),
       start_mode: z.string().default("blank"),
       template_json: z.string().default(""),
@@ -66,6 +67,7 @@ export async function createProject(f: FormData) {
       course_name: f.get("course_name") ?? "",
       course_code: f.get("course_code") ?? "",
       term_label: f.get("term_label") ?? "",
+      institution_name: f.get("institution_name") ?? "",
       project_slug: f.get("project_slug") ?? "",
       start_mode: f.get("start_mode") ?? "blank",
       template_json: f.get("template_json") ?? "",
@@ -108,8 +110,15 @@ export async function createProject(f: FormData) {
     await applyLabTemplateToProject(supabase, projectId, importTemplate, {
       includeSampleReservations: includeSamples,
     });
+    if (d.institution_name) {
+      await supabase.from("projects").update({ institution_name: d.institution_name }).eq("id", projectId);
+    }
     invalidateProjectCache({ id: projectId, slugs: [d.project_slug], includeSchedule: true });
     redirect(projectHref(d.project_slug, "/admin/settings?ok=template_imported"));
+  }
+
+  if (d.institution_name) {
+    await supabase.from("projects").update({ institution_name: d.institution_name }).eq("id", projectId);
   }
 
   invalidateProjectCache({ id: projectId, slugs: [d.project_slug], includeSchedule: true });

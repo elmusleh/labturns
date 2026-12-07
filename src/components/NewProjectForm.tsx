@@ -7,7 +7,7 @@ import { Icon } from "@/components/Icon";
 import { MAX_TEMPLATE_BYTES, parseLabTemplate, type LabTemplate } from "@/lib/lab-template";
 import { isValidProjectSlug, suggestProjectSlug } from "@/lib/paths";
 
-type Initial = { course_name: string; course_code: string; term_label: string; project_slug: string; copy_from: string };
+type Initial = { course_name: string; course_code: string; term_label: string; institution_name: string; project_slug: string; copy_from: string };
 type StartMode = "blank" | "copy" | "import";
 
 /**
@@ -30,6 +30,7 @@ export function NewProjectForm({
   const [name, setName] = useState(initial.course_name);
   const [code, setCode] = useState(initial.course_code);
   const [term, setTerm] = useState(initial.term_label);
+  const [institution, setInstitution] = useState(initial.institution_name);
   const [slug, setSlug] = useState(initial.project_slug);
   const [slugEdited, setSlugEdited] = useState(Boolean(initial.project_slug));
 
@@ -295,6 +296,20 @@ export function NewProjectForm({
               placeholder="Fall 2027/2028"
             />
           </div>
+        </div>
+
+        <div>
+          <label className="label" htmlFor="institution_name">University or institution (optional)</label>
+          <input
+            id="institution_name"
+            name="institution_name"
+            maxLength={160}
+            className="field"
+            value={institution}
+            onChange={(e) => setInstitution(e.target.value)}
+            placeholder="e.g. Technical University of Munich"
+          />
+          <p className="muted mt-1 text-xs">Shown on this lab&apos;s Lab contact page as “… at &lt;name&gt;”. Leave empty to omit.</p>
         </div>
 
         <div>

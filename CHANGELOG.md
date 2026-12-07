@@ -8,6 +8,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Changed
+- **University or institution field placement** (`src/app/[project]/admin/settings/page.tsx`, `src/app/(platform)/new/page.tsx`, `src/app/(platform)/new/actions.ts`, `src/components/NewProjectForm.tsx`): moved **University or institution (optional)** up into **Course & booking defaults** (removing the separate `Lab context` card) and added it as an optional field when creating a new lab on `/new`.
 - **Site-wide Contact page** (`src/app/(platform)/contact/page.tsx`): removed the postal address and volunteer-reply footer line from the Website contact card.
 - **Single home for account deletion (`Option A`)** (`src/app/[project]/me/page.tsx`, `src/components/PrivacyNotice.tsx`, `src/app/[project]/terms/page.tsx`, removed `src/app/[project]/me/actions.ts`): `/[project]/me` now shows the lab's **Data & retention** schedule with a link to `/account#del-account` instead of duplicating the global `Delete my account` dialog. Privacy and Terms also link directly to `/account#del-account` for immediate account deletion.
 - **Staff list layout fix** (`src/app/[project]/admin/staff/page.tsx`): moved the *"Only one staff member is listed. Add another before removing access."* note below the staff card so **Show me on Lab contact** and **Edit** stay flush-right when there is only one staff member.

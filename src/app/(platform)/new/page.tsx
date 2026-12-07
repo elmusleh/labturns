@@ -46,6 +46,7 @@ export default async function NewProjectPage({ searchParams }: PageProps<"/new">
           course_name: str("course_name"),
           course_code: str("course_code"),
           term_label: str("term_label"),
+          institution_name: str("institution_name"),
           project_slug: str("project_slug"),
           copy_from: copyable.some((p) => p.id === from) ? from : "",
         }}

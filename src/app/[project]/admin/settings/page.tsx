@@ -73,6 +73,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
                 placeholder="One or two sentences describing what this lab is about." />
             </div>
             <Field id="course_name" label="Course name" defaultValue={s.course_name} />
+            <Field id="institution_name" label="University or institution (optional)" defaultValue={s.institution_name} required={false} maxLength={160}
+              hint="Shown as “… at <name>” on this lab's Lab contact page. Leave empty to leave it out. e.g. “Deggendorf Institute of Technology”." />
             <Field id="term_label" label="Term / semester" defaultValue={s.term_label} required={false} maxLength={60}
               hint="Shown after the course name on the schedule, e.g. “Fall 2026/2027”. Leave empty to hide." />
             <Field id="course_code" label="Short code" defaultValue={s.course_code} required={false} maxLength={24}
@@ -108,18 +110,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             <input type="checkbox" name="waitlist_enabled" defaultChecked={s.waitlist_enabled} />
             Enable “Notify me” waitlist alerts when spots open
           </label>
-        </section>
-
-        <section className="card flex flex-col gap-4" aria-labelledby="s-legal">
-          <div>
-            <h2 id="s-legal" className="text-xl font-semibold">Lab context</h2>
-            <p className="muted text-sm">
-              Optional context shown to help students recognise the right lab. Legal notice and privacy controller details are
-              fixed at the platform level (independent student volunteer project).
-            </p>
-          </div>
-          <Field id="institution_name" label="University or institution (optional)" defaultValue={s.institution_name} required={false} maxLength={160}
-            hint="Shown as “… at <name>” on this lab's Lab contact page. Leave empty to leave it out. e.g. “Deggendorf Institute of Technology”." />
         </section>
 
         <section id="s-schedule" className="card flex flex-col gap-4" aria-labelledby="s-schedule-heading">
