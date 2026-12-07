@@ -37,7 +37,8 @@ async function signIn(page: Page, email: string) {
 
 test("home page opens a project by code; project URLs and redirects", async ({ page, request }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/open or create a lab/i);
+  // Signed-out visitors see the landing hero.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/fair turns on shared lab hardware/i);
   // Projects aren't listed publicly, and visitors get no admin tools.
   await expect(page.getByRole("heading", { name: "Manage projects" })).toHaveCount(0);
   await expect(page.locator("link[rel=manifest]")).toHaveAttribute("href", "/manifest.webmanifest");

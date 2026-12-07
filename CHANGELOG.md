@@ -20,6 +20,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 - Confirm buttons drop the trailing "…" (**Delete**, **Cancel**, **Stop**, **Take out of service**); the dialog itself signals the confirmation step. The Hardware intro links the per-group student number to its Settings field (**default seats per group**).
 
 ### Fixed
+- Browser smoke test expected the old home heading; signed-out visitors now see **Fair turns on shared lab hardware.**, so CI's smoke job failed since the landing page change (`tests/e2e/smoke.spec.ts`).
 - Background page no longer scrolls behind an open dialog (Add session, Add hardware, confirmations…): `html:has(dialog:modal)` locks scrolling, with a stable scrollbar gutter so the layout doesn't shift (`src/app/globals.css`).
 
 ### Added
