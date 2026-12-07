@@ -8,6 +8,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Changed
+- **Your next turns on the signed-in home page** (`src/components/home/NextTurns.tsx`, `src/app/(platform)/page.tsx`, `src/components/LabPager.tsx`): the 3 soonest upcoming bookings across all your labs, each with its time in the lab's timezone, hardware, group and a **Manage →** link, plus a count of any more. On desktop it sits beside **Your labs** (labs now stack in one column there); on phones it comes first. The home page's existing bookings query now also loads turn times and hardware, so no extra round trip.
 - **Signed-in home header** (`src/app/(platform)/page.tsx`): a small **Welcome back** line above **Open or create a lab**, which is now the same size as other page titles (`text-3xl`), with a full-size **Create a lab** button. On phones the button sits below the title and its subtitle.
 - **Admin pages reorganised** (`src/app/[project]/admin/{staff,settings,advanced}/page.tsx`, `src/components/AddStaffModal.tsx`, `src/components/AdminNav.tsx`, `src/app/[project]/admin/actions.ts`):
   - **Staff & contact**: **Add staff** button at the top right opens a dialog (email only; LabTurns never stores names). The email placeholder now follows the lab's own allowed domains instead of a hardcoded university domain. **Coordinator contact** moved here from Settings with its own **Save contact** (`saveContact` action); `saveSettings` no longer writes the contact fields.

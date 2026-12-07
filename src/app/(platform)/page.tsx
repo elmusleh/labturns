@@ -5,6 +5,7 @@ import { HumanCheckButton } from "@/components/HumanCheckButton";
 import { Icon } from "@/components/Icon";
 import { HeroPreview } from "@/components/home/HeroPreview";
 import { LandingStory } from "@/components/home/LandingStory";
+import { NextTurns, type NextTurn } from "@/components/home/NextTurns";
 import { LabPager } from "@/components/LabPager";
 import { PasteButton } from "@/components/PasteButton";
 import { RecentProjects } from "@/components/RecentProjects";
@@ -54,6 +55,11 @@ const STATUS_BADGE: Partial<Record<ProjectListItem["status"], string>> = {
  * then "Your labs" (paged in place, 4 per page); then the LabTurns story for new visitors.
  * Platform admins & account settings live in /account; lab deletion lives in Admin → Settings.
  */
+/** Request time, read once per render outside the component body. */
+function requestTime(): number {
+  return new Date().getTime();
+}
+
 export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
   const [user, projects] = await Promise.all([getUser(), listProjects()]);
@@ -63,11 +69,45 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
     user ? admin.from("project_staff").select("project_id").eq("email", email) : none,
     user ? admin.from("project_members").select("project_id").eq("user_id", user.id) : none,
-    user ? admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active") : none,
+    user
+      ? admin
+          .from("bookings")
+          .select(
+            "project_id, seats, turn_id, turns!inner(starts_at, ends_at, letter, kits!inner(lab_groups!inner(name))), projects!inner(project_slug, course_code, course_name, timezone)",
+          )
+          .eq("user_id", user.id)
+          .eq("status", "active")
+      : none,
   ]);
   const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
   const memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
   const bookedIn = new Set((bookingRows ?? []).map((r) => r.project_id));
+
+  // Upcoming turns across every lab, soonest first, for the "Your next turns" panel.
+  type BookingRow = {
+    seats: number;
+    turn_id: string;
+    turns: { starts_at: string; ends_at: string; letter: string | null; kits: { lab_groups: { name: string } } };
+    projects: { project_slug: string; course_code: string; course_name: string; timezone: string };
+  };
+  const nowMs = requestTime();
+  const nextTurns: NextTurn[] = ((bookingRows ?? []) as unknown as BookingRow[])
+    .filter((b) => b.turns && Date.parse(b.turns.ends_at) > nowMs)
+    .sort((a, b) => a.turns.starts_at.localeCompare(b.turns.starts_at))
+    .map((b) => {
+      const hw = b.turns.kits.lab_groups.name;
+      return {
+        turnId: b.turn_id,
+        startsAt: b.turns.starts_at,
+        endsAt: b.turns.ends_at,
+        hardware: hw.includes(" · ") ? hw.slice(0, hw.indexOf(" · ")) : hw,
+        letter: b.turns.letter,
+        seats: b.seats,
+        labSlug: b.projects.project_slug,
+        labLabel: b.projects.course_code || b.projects.course_name,
+        timezone: b.projects.timezone,
+      };
+    });
   const canManage = (id: string) => Boolean(user?.isPlatformAdmin) || staffOf.has(id);
 
   // Single deduplicated list of active labs the user has opened, booked in, or administers.
@@ -312,7 +352,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
           </p>
         </div>
       ) : (
-        <LabPager label="Your labs">{labCards}</LabPager>
+        <LabPager label="Your labs" columns={user ? 1 : 2}>{labCards}</LabPager>
       )}
     </section>
   );
@@ -327,7 +367,17 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         {hero}
         <Flash ok={sp.ok} error={sp.error} />
       </div>
-      {yourLabsSection}
+      {user && yourLabs.length > 0 ? (
+        // Labs on the left, what's next on the right; on phones "what's next" comes first.
+        <div className="grid grid-cols-1 gap-12 lg:grid-cols-2 lg:gap-8">
+          <div className="min-w-0">{yourLabsSection}</div>
+          <div className="order-first min-w-0 lg:order-none">
+            <NextTurns turns={nextTurns} />
+          </div>
+        </div>
+      ) : (
+        yourLabsSection
+      )}
       {newVisitor && <LandingStory />}
     </div>
   );
