@@ -133,7 +133,67 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   const newVisitor = !user || yourLabs.length === 0;
   const createHref = user ? "/new" : "/login?next=%2Fnew";
 
-  const hero = (
+  const openForm = (
+    <form id="open-project" action={openProjectByCode} className="flex min-w-0 grow flex-col gap-1.5">
+      <label className="sr-only" htmlFor="code">Lab code or link</label>
+      <div className="flex items-stretch gap-2">
+        <input
+          id="code"
+          name="code"
+          required
+          maxLength={300}
+          defaultValue={typedCode}
+          className="field min-w-0 grow font-mono"
+          placeholder="Lab code or link, e.g. rob-101-f26"
+          aria-describedby="code-hint"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+        <PasteButton targetId="code" />
+        {openTurnstileSiteKey ? (
+          <HumanCheckButton
+            siteKey={openTurnstileSiteKey}
+            pendingLabel="…"
+            className="btn shrink-0 !w-11 !px-0"
+            ariaLabel="Open lab"
+            title="Open lab"
+          >
+            <Icon name="arrowRight" className="h-5 w-5" />
+          </HumanCheckButton>
+        ) : (
+          <SubmitButton pendingLabel="…" className="btn shrink-0 !w-11 !px-0" ariaLabel="Open lab" title="Open lab">
+            <Icon name="arrowRight" className="h-5 w-5" />
+          </SubmitButton>
+        )}
+      </div>
+      <p id="code-hint" className="muted text-xs">Have a lab code or link from your course? Paste it here.</p>
+    </form>
+  );
+
+  const createActions = (
+    <div className="flex flex-wrap gap-2">
+      <Link href={createHref} className="btn">
+        <Icon name="plus" />
+        Create a lab
+      </Link>
+      <Link href="/demo" className="btn-secondary">Try the demo</Link>
+    </div>
+  );
+
+  // Signed in: a compact card to open or create a lab. Signed out: the full landing hero.
+  const hero = user ? (
+    <section aria-labelledby="open-title" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-0.5">
+        <h1 id="open-title" className="text-2xl font-extrabold">Open or create a lab</h1>
+        <p className="muted text-sm">Join another lab with its code or link, or start a new schedule.</p>
+      </div>
+      <div className="card flex flex-col gap-4 !p-4 md:flex-row md:items-start">
+        {openForm}
+        <div className="shrink-0">{createActions}</div>
+      </div>
+    </section>
+  ) : (
     <section aria-labelledby="hero-title" className="grid items-center gap-10 lg:grid-cols-[1.1fr_0.9fr]">
       <div className="flex flex-col gap-4">
         <p className="eyebrow">Open-source lab booking</p>
@@ -143,50 +203,8 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         <p className="muted max-w-xl text-base sm:text-lg">
           Students book a time on a bench, teams share it, and nobody waits an hour for a free kit.
         </p>
-
-        <form id="open-project" action={openProjectByCode} className="mt-1 flex flex-col gap-1.5">
-          <label className="sr-only" htmlFor="code">Lab code or link</label>
-          <div className="flex items-stretch gap-2">
-            <input
-              id="code"
-              name="code"
-              required
-              maxLength={300}
-              defaultValue={typedCode}
-              className="field min-w-0 grow font-mono"
-              placeholder="Lab code or link, e.g. rob-101-f26"
-              aria-describedby="code-hint"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-            />
-            <PasteButton targetId="code" />
-            {openTurnstileSiteKey ? (
-              <HumanCheckButton
-                siteKey={openTurnstileSiteKey}
-                pendingLabel="…"
-                className="btn shrink-0 !w-11 !px-0"
-                ariaLabel="Open lab"
-                title="Open lab"
-              >
-                <Icon name="arrowRight" className="h-5 w-5" />
-              </HumanCheckButton>
-            ) : (
-              <SubmitButton pendingLabel="…" className="btn shrink-0 !w-11 !px-0" ariaLabel="Open lab" title="Open lab">
-                <Icon name="arrowRight" className="h-5 w-5" />
-              </SubmitButton>
-            )}
-          </div>
-          <p id="code-hint" className="muted text-xs">Have a lab code or link from your course? Paste it here.</p>
-        </form>
-
-        <div className="flex flex-wrap gap-2">
-          <Link href={createHref} className="btn">
-            <Icon name="plus" />
-            Create a lab
-          </Link>
-          <Link href="/demo" className="btn-secondary">Try the demo</Link>
-        </div>
+        <div className="mt-1">{openForm}</div>
+        {createActions}
         <p className="muted text-xs">Passwordless sign-in · Stores only your email and bookings · Open source (MIT)</p>
       </div>
       <div className="hidden lg:block">
