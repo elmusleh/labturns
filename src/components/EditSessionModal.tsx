@@ -1,9 +1,10 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { HardwarePickerField } from "@/components/HardwarePicker";
 import { Icon } from "@/components/Icon";
 import type { HardwareOption } from "@/lib/hardware-selection";
+import { estimateTurnCount } from "@/lib/recurrence";
 
 type Props = {
   action: (formData: FormData) => Promise<void>;
@@ -98,6 +99,20 @@ export function EditSessionModal({
 
   const sessionMinutes = Math.max(0, (Date.parse(`2000-01-01T${end}:00Z`) - Date.parse(`2000-01-01T${start}:00Z`)) / 60_000) || 0;
   const wholeSessionMin = Math.max(15, Math.min(240, Math.round(sessionMinutes) || 60));
+  const effectiveTurnMin =
+    turnMode === "whole"
+      ? Math.max(15, sessionMinutes)
+      : turnMode === "custom"
+        ? Number(turnVal) >= 15
+          ? Number(turnVal)
+          : defaultTurnMinutes ?? Math.max(15, sessionMinutes)
+        : defaultTurnMinutes ?? Math.max(15, sessionMinutes);
+  const effectiveGapMin =
+    gapMode === "none"
+      ? 0
+      : gapMode === "custom"
+        ? Math.max(0, Number(gapVal) || 0)
+        : Math.max(0, defaultGapMinutes ?? 0);
   const submittedTurnMinutes =
     turnMode === "default"
       ? ""
@@ -106,13 +121,12 @@ export function EditSessionModal({
           ? String(wholeSessionMin)
           : ""
         : turnVal;
-  const submittedGapMinutes =
-    gapMode === "none"
-      ? "0"
-      : gapMode === "custom"
-        ? String(Math.max(0, Number(gapVal) || 0))
-        : String(Math.max(0, defaultGapMinutes ?? 0));
+  const submittedGapMinutes = String(effectiveGapMin);
   const timeInvalid = canEditSchedule && end <= start;
+  const turnCount = useMemo(
+    () => (canEditSchedule && !timeInvalid ? estimateTurnCount(start, end, effectiveTurnMin, effectiveGapMin) : 0),
+    [canEditSchedule, timeInvalid, start, end, effectiveTurnMin, effectiveGapMin],
+  );
 
   const segBtn = (active: boolean) =>
     `flex-1 cursor-pointer rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
@@ -267,6 +281,12 @@ export function EditSessionModal({
                     )}
                   </div>
                 </div>
+                {!timeInvalid && turnCount > 0 && (
+                  <p className="muted text-xs tabular-nums">
+                    Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> per unit · {Math.round(effectiveTurnMin)} min {turnCount === 1 ? "turn" : "turns"}
+                    {effectiveGapMin > 0 ? ` · ${effectiveGapMin} min break` : " · no break"}
+                  </p>
+                )}
               </div>
             )}
 

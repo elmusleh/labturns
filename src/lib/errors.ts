@@ -91,6 +91,7 @@ export const SUCCESS: Record<string, string> = {
   unwaitlisted: "Removed from the waitlist.",
   walkin: "Saved. Thanks, that helps us plan capacity.",
   saved: "Saved.",
+  saved_time_locked: "Session details saved. Date and time were kept because a booking arrived before you saved.",
   hardware_deleted: "Hardware deleted.",
   series_created: "Recurring schedule created and upcoming sessions added.",
   series_updated: "Recurring schedule updated.",

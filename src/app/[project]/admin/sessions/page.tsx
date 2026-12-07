@@ -195,7 +195,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const showPerPage = shouldShowPageSize(filteredSessions.length, perPage);
 
   // Active booking counts per (session_id, lab_group_id) for the currently visible page so the
-  // SessionHardwareModal can protect groups that already have student reservations.
+  // EditSessionModal can protect groups that already have student reservations.
   const bookedCountsBySession = new Map<string, Record<string, number>>();
   const pagedIds = paged.items.map((s) => s.id);
   if (pagedIds.length > 0) {

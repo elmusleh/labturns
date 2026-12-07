@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import { SubmitButton } from "@/components/SubmitButton";
 import {
   normalizeIncludedGroupIds,
   summarizeHardwareSelection,
@@ -364,119 +363,5 @@ export function HardwarePickerField({
         />
       </dialog>
     </div>
-  );
-}
-
-/**
- * Standalone button + modal dialog for editing hardware on an existing session card.
- */
-export function SessionHardwareModal({
-  action,
-  sessionId,
-  sessionLabel,
-  groups,
-  includedGroupIds,
-  bookedCounts,
-}: {
-  action: (formData: FormData) => Promise<void>;
-  sessionId: string;
-  sessionLabel: string;
-  groups: HardwareOption[];
-  includedGroupIds: string[] | null;
-  bookedCounts: Record<string, number>;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const headingId = useId();
-  const [draftMode, setDraftMode] = useState<"all" | "custom">(includedGroupIds ? "custom" : "all");
-  const [draftSelected, setDraftSelected] = useState<Set<string>>(() => new Set(includedGroupIds ?? groups.map((g) => g.id)));
-  const [query, setQuery] = useState("");
-
-  const summary = useMemo(() => summarizeHardwareSelection(includedGroupIds, groups), [includedGroupIds, groups]);
-
-  const open = () => {
-    const normalized = normalizeIncludedGroupIds(includedGroupIds, groups);
-    setDraftMode(normalized ? "custom" : "all");
-    const initial = new Set(normalized ?? groups.map((g) => g.id));
-    for (const [id, count] of Object.entries(bookedCounts)) {
-      if (count > 0) initial.add(id);
-    }
-    setDraftSelected(initial);
-    setQuery("");
-    dialog.current?.showModal();
-  };
-
-  const handleAction = async (formData: FormData) => {
-    try {
-      await action(formData);
-    } finally {
-      dialog.current?.close();
-    }
-  };
-
-  const canSave = draftMode === "all" || draftSelected.size > 0 || groups.length === 0;
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={open}
-        title={summary.tooltip}
-        className="btn-secondary btn-sm"
-      >
-        <span>Hardware</span>
-        {summary.isCustom && (
-          <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-accent">
-            {summary.selectedCount}/{groups.length}
-          </span>
-        )}
-      </button>
-
-      <dialog
-        ref={dialog}
-        aria-labelledby={headingId}
-        onClick={(e) => {
-          if (e.target === dialog.current) dialog.current?.close();
-        }}
-        className="m-auto max-h-[90dvh] w-[min(32rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/55"
-      >
-        <form action={handleAction}>
-          <input type="hidden" name="sessionId" value={sessionId} />
-          <input type="hidden" name="hardware_mode" value={draftMode} />
-          <input
-            type="hidden"
-            name="included_group_ids"
-            value={draftMode === "custom" ? [...draftSelected].join(",") : ""}
-          />
-          <HardwarePickerBody
-            headingId={headingId}
-            title="Session hardware"
-            subtitle={sessionLabel}
-            groups={groups}
-            mode={draftMode}
-            setMode={setDraftMode}
-            selected={draftSelected}
-            setSelected={setDraftSelected}
-            lockedCounts={bookedCounts}
-            query={query}
-            setQuery={setQuery}
-            onClose={() => dialog.current?.close()}
-            footer={
-              <>
-                <button type="button" className="btn-secondary btn-sm" onClick={() => dialog.current?.close()}>
-                  Cancel
-                </button>
-                <SubmitButton
-                  className="btn btn-sm disabled:cursor-not-allowed disabled:opacity-45"
-                  pendingLabel="Saving…"
-                  disabled={!canSave}
-                >
-                  Save hardware
-                </SubmitButton>
-              </>
-            }
-          />
-        </form>
-      </dialog>
-    </>
   );
 }

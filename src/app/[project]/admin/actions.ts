@@ -727,6 +727,7 @@ export async function updateSessionRoom(f: FormData) {
   }
 
   let schedulePatch: { starts_at?: string; ends_at?: string; turn_minutes?: number | null; gap_minutes?: number } = {};
+  const timeLockedMidEdit = activeCount > 0 && Boolean(d.day);
   if (activeCount === 0 && d.day && d.start && d.end) {
     const starts = berlinInstant(d.day, d.start, project.timezone);
     const ends = berlinInstant(d.day, d.end, project.timezone);
@@ -767,57 +768,7 @@ export async function updateSessionRoom(f: FormData) {
       await notifySessionRoomChanged(d.sessionId, oldRoom);
     }
   }
-  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
-}
-
-/** Update which hardware groups are included for a single session (preserving any group with active bookings). */
-export async function updateSessionHardware(f: FormData) {
-  const { base, project } = await adminContext();
-  const parsed = z
-    .object({
-      sessionId: uuid,
-      hardware_mode: z.enum(["all", "custom"]).default("all"),
-      included_group_ids: z.string().default(""),
-    })
-    .safeParse(Object.fromEntries(f));
-  if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
-  const d = parsed.data!;
-  const supabase = await createClient();
-  const hwRes = await resolveIncludedGroupIds(supabase, project.id, d.hardware_mode, d.included_group_ids);
-  if (!hwRes.ok) return go(`${base}/admin/sessions`, "error", hwRes.error);
-
-  let nextIncluded = hwRes.value;
-  if (nextIncluded) {
-    // Keep any hardware group that already has active bookings in this session.
-    const { data: activeRows } = await supabase
-      .from("bookings")
-      .select("turns!inner(session_id, kits!inner(lab_group_id))")
-      .eq("project_id", project.id)
-      .eq("status", "active")
-      .eq("turns.session_id", d.sessionId);
-    const merged = new Set(nextIncluded);
-    for (const row of activeRows ?? []) {
-      const turn = row.turns as unknown as { kits?: { lab_group_id?: string } } | null;
-      const gid = turn?.kits?.lab_group_id;
-      if (gid) merged.add(gid);
-    }
-    const { count: totalGroups } = await supabase
-      .from("lab_groups")
-      .select("id", { count: "exact", head: true })
-      .eq("project_id", project.id);
-    nextIncluded = totalGroups && merged.size >= totalGroups ? null : [...merged];
-  }
-
-  const { error } = await supabase
-    .from("sessions")
-    .update({ included_group_ids: nextIncluded })
-    .eq("id", d.sessionId)
-    .eq("project_id", project.id);
-
-  if (!error) {
-    invalidateScheduleCache(project.id);
-  }
-  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
+  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : timeLockedMidEdit ? "saved_time_locked" : "saved");
 }
 
 /** Update a recurring series's metadata and optionally propagate changes to all upcoming non-cancelled sessions. */

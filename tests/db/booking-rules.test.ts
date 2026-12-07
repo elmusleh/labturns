@@ -537,4 +537,57 @@ run("booking rules (database)", () => {
       await service.from("sessions").delete().eq("id", sess!.id);
     }
   });
+
+  it("regenerates unbooked turns when session time/turns change and preserves booked turns", async () => {
+    const u = await makeUser("sess-edit");
+    const { data: groups } = await service.from("lab_groups").select("id").eq("project_id", P).order("sort");
+    const groupId = groups![0].id;
+    const { data: sess, error: insErr } = await service
+      .from("sessions")
+      .insert({
+        project_id: P,
+        starts_at: "2027-02-12T09:00:00Z",
+        ends_at: "2027-02-12T11:00:00Z",
+        kind: "official",
+        turn_minutes: 60,
+        gap_minutes: 0,
+        included_group_ids: [groupId],
+      })
+      .select("id")
+      .single();
+    expect(insErr).toBeNull();
+    try {
+      // Unbooked session: changing to 10:00–12:00 with 60m turns + 0 gap replaces all empty turns cleanly.
+      const { error: updErr } = await service
+        .from("sessions")
+        .update({ starts_at: "2027-02-12T10:00:00Z", ends_at: "2027-02-12T12:00:00Z", turn_minutes: 60, gap_minutes: 0 })
+        .eq("id", sess!.id);
+      expect(updErr).toBeNull();
+      const { data: regenTurns } = await service
+        .from("turns")
+        .select("id, starts_at")
+        .eq("session_id", sess!.id)
+        .order("starts_at");
+      expect((regenTurns ?? []).length).toBeGreaterThan(0);
+      expect(regenTurns!.every((t) => new Date(t.starts_at).toISOString() >= "2027-02-12T10:00:00.000Z")).toBe(true);
+
+      // Book one turn, then trigger regeneration — booked turn and booking must stay intact.
+      const bookedTurnId = regenTurns![0].id;
+      const booked = await u.client.rpc("book_turn", { p_turn_id: bookedTurnId, p_lab_id: null as unknown as string, p_kind: "solo" });
+      expect(booked.error).toBeNull();
+      const { error: hwErr } = await service
+        .from("sessions")
+        .update({ included_group_ids: null })
+        .eq("id", sess!.id);
+      expect(hwErr).toBeNull();
+      const { data: stillActive } = await service
+        .from("bookings")
+        .select("status, turn_id")
+        .eq("id", booked.data!)
+        .single();
+      expect(stillActive).toEqual({ status: "active", turn_id: bookedTurnId });
+    } finally {
+      await service.from("sessions").delete().eq("id", sess!.id);
+    }
+  });
 });
