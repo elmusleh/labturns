@@ -6,6 +6,12 @@ A lightweight, open-source web app for scheduling shared university lab hardware
 >
 > Curious why this exists alongside Moodle, LibreBooking, Cal.com, or NEMO? Read [**Why LabTurns?**](docs/WHY_LABTURNS.md) and [**How LabTurns Works**](docs/HOW_IT_WORKS.md).
 
+## Video walkthrough
+
+[![Watch the LabTurns v1.0 walkthrough on YouTube](docs/screenshots/video-thumbnail.jpg)](https://youtu.be/V9TSsTGOC3I)
+
+*Click the image above to watch the full LabTurns walkthrough on YouTube (student booking flow, team seat-claim links, 1-click calendar sync, and staff admin tools).*
+
 ## Screenshots
 
 ### Live lab schedule
