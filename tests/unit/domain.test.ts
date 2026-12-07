@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailDomain, formatDomainList, hasPlusAlias, isAllowedEmail, isAllowedForProject, isValidEmail, normaliseEmail } from "@/lib/domain";
+import { emailDomain, extractEmails, formatDomainList, hasPlusAlias, isAllowedEmail, isAllowedForProject, isValidEmail, normaliseEmail } from "@/lib/domain";
 
 describe("email domain checks", () => {
   const allowed = ["stud.th-deg.de"];
@@ -39,5 +39,20 @@ describe("email domain checks", () => {
     expect(isAllowedForProject("alice+1@stud.th-deg.de", allowed)).toBe(false);
     expect(isAllowedForProject("alice+1@gmail.com", [])).toBe(false);
     expect(isAllowedForProject("alice+1@stud.th-deg.de", allowed, true)).toBe(true);
+  });
+});
+
+describe("extractEmails (invite list paste)", () => {
+  it("pulls addresses from Moodle/Outlook style lists and drops names", () => {
+    const { valid } = extractEmails('Alice Smith <Alice@Stud.Uni.edu>; "bob@stud.uni.edu"\ncarol@stud.uni.edu, alice@stud.uni.edu');
+    expect(valid).toEqual(["alice@stud.uni.edu", "bob@stud.uni.edu", "carol@stud.uni.edu"]);
+  });
+  it("reports junk and '+' aliases as invalid", () => {
+    const { valid, invalid } = extractEmails("not-an-email\ndave+1@uni.edu\neve@uni.edu");
+    expect(valid).toEqual(["eve@uni.edu"]);
+    expect(invalid).toEqual(["not-an-email", "dave+1@uni.edu"]);
+  });
+  it("returns nothing for empty input", () => {
+    expect(extractEmails("  \n , ; ")).toEqual({ valid: [], invalid: [] });
   });
 });

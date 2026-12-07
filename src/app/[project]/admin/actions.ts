@@ -7,7 +7,7 @@ import { requireAdmin, type SessionUser } from "@/lib/auth";
 import { invalidateProjectCache, invalidateScheduleCache, invalidateUserRoles } from "@/lib/cache";
 import { createClient } from "@/lib/supabase/server";
 import { ruleCode } from "@/lib/errors";
-import { normaliseEmail, isValidEmail } from "@/lib/domain";
+import { extractEmails, normaliseEmail, isValidEmail } from "@/lib/domain";
 import { projectLabel, projectShortName } from "@/lib/brand";
 import { sendEmail } from "@/lib/email/send";
 import * as tpl from "@/lib/email/templates";
@@ -72,7 +72,6 @@ export async function saveSettings(f: FormData) {
       status: z.enum(["draft", "open", "closed", "archived"]),
       description: z.string().max(500).default(""),
       institution_name: z.string().max(160).default(""),
-      allowed_domains: z.string().max(1000).default(""),
       timezone: z.string().trim().min(1).max(60).refine(isValidTimeZone).default("Europe/Berlin"),
       retention_mode: z.enum(["semester", "rolling"]).default("semester"),
       rolling_retention_days: z.coerce.number().int().min(1).max(365).default(30),
@@ -114,7 +113,6 @@ export async function saveSettings(f: FormData) {
   const previous = new Set(project.previous_project_slugs);
   if (oldSlug !== d.project_slug) previous.add(oldSlug);
   previous.delete(d.project_slug);
-  const domains = d.allowed_domains.split(/[\s,]+/).map((x) => x.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
   const supabase = await createClient();
 
   // Guard against setting delete_after earlier than existing upcoming sessions (semester mode)
@@ -153,7 +151,6 @@ export async function saveSettings(f: FormData) {
       project_slug: d.project_slug,
       previous_project_slugs: [...previous],
       institution_name: d.institution_name.trim(),
-      allowed_domains: domains,
       timezone: d.timezone,
       retention_mode: d.retention_mode,
       rolling_retention_days: d.rolling_retention_days,
@@ -240,6 +237,76 @@ export async function saveContact(f: FormData) {
   invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs], includeSchedule: false });
   revalidatePath(projectHref(project.project_slug), "layout");
   go(back, "ok", "saved");
+}
+
+// ---------------------------------------------------------------- access (who can book)
+const MAX_ALLOWLIST = 2000;
+
+function refreshAccess(project: Project) {
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs], includeSchedule: true });
+  revalidatePath(projectHref(project.project_slug), "layout");
+}
+
+/** Who can book: anyone, listed email domains, or only invited emails. The domain list is kept only in "domains" mode. */
+export async function saveAccess(f: FormData) {
+  const { base, project } = await adminContext();
+  const back = `${base}/admin/staff#access`;
+  const raw = String(f.get("access_mode") ?? "");
+  const mode = raw === "domains" || raw === "invite_only" ? raw : "open";
+  const domains =
+    mode === "domains"
+      ? [...new Set(String(f.get("allowed_domains") ?? "").slice(0, 1000).split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^@/, "")).filter(Boolean))]
+      : [];
+  if (mode === "domains" && (domains.length === 0 || domains.some((d) => !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)))) {
+    go(back, "error", "invalid_domains");
+  }
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("projects")
+    .update({ access_mode: mode, allowed_domains: domains, private_schedule: mode === "invite_only" && f.get("private_schedule") === "on" })
+    .eq("id", project.id);
+  if (error) go(back, "error", "unknown");
+  refreshAccess(project);
+  go(back, "ok", "access_saved");
+}
+
+/** Adds pasted email addresses (names and '+' aliases dropped) to this lab's invite list. */
+export async function addAllowlistEmails(f: FormData) {
+  const { base, project } = await adminContext();
+  const back = `${base}/admin/staff#access`;
+  const { valid } = extractEmails(String(f.get("emails") ?? "").slice(0, 200_000));
+  if (valid.length === 0) go(back, "error", "allowlist_empty");
+  const supabase = await createClient();
+  const { count } = await supabase.from("project_allowlist").select("email", { count: "exact", head: true }).eq("project_id", project.id);
+  if ((count ?? 0) + valid.length > MAX_ALLOWLIST) go(back, "error", "allowlist_full");
+  const { error } = await supabase
+    .from("project_allowlist")
+    .upsert(valid.map((email) => ({ project_id: project.id, email })), { onConflict: "project_id,email", ignoreDuplicates: true });
+  if (error) go(back, "error", "unknown");
+  refreshAccess(project);
+  go(back, "ok", "allowlist_added");
+}
+
+export async function removeAllowlistEmail(f: FormData) {
+  const { base, project } = await adminContext();
+  const back = `${base}/admin/staff#access`;
+  const email = normaliseEmail(String(f.get("email") ?? ""));
+  if (!email) go(back, "error", "unknown");
+  const supabase = await createClient();
+  const { error } = await supabase.from("project_allowlist").delete().eq("project_id", project.id).eq("email", email);
+  if (error) go(back, "error", "unknown");
+  refreshAccess(project);
+  go(back, "ok", "allowlist_removed");
+}
+
+export async function clearAllowlist() {
+  const { base, project } = await adminContext();
+  const back = `${base}/admin/staff#access`;
+  const supabase = await createClient();
+  const { error } = await supabase.from("project_allowlist").delete().eq("project_id", project.id);
+  if (error) go(back, "error", "unknown");
+  refreshAccess(project);
+  go(back, "ok", "allowlist_cleared");
 }
 
 // ---------------------------------------------------------------- hardware

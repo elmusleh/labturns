@@ -2,6 +2,7 @@ import Link from "next/link";
 import { after } from "next/server";
 import { AutoRefreshOnFocus } from "@/components/AutoRefreshOnFocus";
 import { DayNav } from "@/components/DayNav";
+import { InviteRequiredBanner, PrivateLabCard } from "@/components/LabAccessNotice";
 import { DomainMismatchBanner } from "@/components/DomainMismatchBanner";
 import { Flash } from "@/components/Flash";
 import { NotifyMeButton } from "@/components/NotifyMeButton";
@@ -11,7 +12,7 @@ import { ScheduleViewSwitch } from "@/components/ScheduleViewSwitch";
 import { getUser } from "@/lib/auth";
 import { isAllowedForProject } from "@/lib/domain";
 import { projectHref } from "@/lib/paths";
-import { getPublicSchedule } from "@/lib/public";
+import { getLabAccess, getPublicSchedule } from "@/lib/public";
 import { groupDays, withoutBooking } from "@/lib/schedule";
 import {
   buildScheduleFilterHref,
@@ -42,6 +43,13 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   // Opening a project while signed in keeps it under "Your projects" on the home page (runs after streaming the response).
   if (user && project.status !== "draft") {
     after(() => rememberProject(project.id, user.id));
+  }
+  // Invite-only labs: staff and invited emails may book; a private lab also hides its schedule from everyone else.
+  const inviteOnly = project.access_mode === "invite_only";
+  const access = inviteOnly && user ? await getLabAccess(project.id) : null;
+  const invitedOk = !inviteOnly || Boolean(access && (access.staff || access.invited));
+  if (inviteOnly && project.private_schedule && !invitedOk) {
+    return <PrivateLabCard courseName={project.course_name} email={user?.email ?? null} returnTo={base} />;
   }
   const tz = project.timezone;
   const now = requestTime();
@@ -82,7 +90,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   };
   const submission = settings?.submission_date ? new Date(`${settings.submission_date}T12:00:00Z`) : null;
   const waitlistOn = settings?.waitlist_enabled ?? true;
-  const domainAllowed = !user || isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
+  const domainAllowed = !user || (invitedOk && isAllowedForProject(user.email, project.allowed_domains, user.isAdmin));
   const loginHref = `/login?next=${encodeURIComponent(base)}`;
   const notifyHardware = (() => {
     const map = new Map<string, { name: string; seats: number }>();
@@ -158,7 +166,9 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm">
           <span>
             <b>Want to book a group or set spot alerts?</b>{" "}
-            {settings?.allowed_domains && settings.allowed_domains.length > 0 ? (
+            {inviteOnly ? (
+              "This lab is for invited participants. Sign in with the email address you were invited with."
+            ) : settings?.allowed_domains && settings.allowed_domains.length > 0 ? (
               <>
                 Sign in once with an allowed email (
                 {settings.allowed_domains.map((d, i) => (
@@ -177,7 +187,9 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
         </div>
       )}
 
-      {user && !domainAllowed && (
+      {user && !invitedOk && <InviteRequiredBanner email={user.email} returnTo={base} />}
+
+      {user && invitedOk && !domainAllowed && (
         <DomainMismatchBanner email={user.email} allowedDomains={project.allowed_domains} returnTo={base} />
       )}
 

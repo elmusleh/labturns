@@ -143,9 +143,10 @@ CREATE OR REPLACE FUNCTION "public"."_require_bookable"("p_project_id" "uuid") R
     AS $$
 declare
   v_p record;
-  v_domain text := lower(split_part(coalesce((select auth.jwt() ->> 'email'), ''), '@', 2));
+  v_email text := lower(coalesce((select auth.jwt() ->> 'email'), ''));
+  v_domain text := split_part(v_email, '@', 2);
 begin
-  select p.status, p.allowed_domains into v_p from public.projects p where p.id = p_project_id;
+  select p.status, p.access_mode, p.allowed_domains into v_p from public.projects p where p.id = p_project_id;
   if not found then
     raise exception 'turn_not_found' using errcode = 'P0001';
   end if;
@@ -154,6 +155,12 @@ begin
   end if;
   if v_p.status <> 'open' then
     raise exception 'project_closed' using errcode = 'P0001';
+  end if;
+  if v_p.access_mode = 'invite_only' then
+    if not public.is_project_invited(p_project_id) then
+      raise exception 'invite_required' using errcode = 'P0001';
+    end if;
+    return;
   end if;
   if coalesce(cardinality(v_p.allowed_domains), 0) > 0 and not (v_domain = any (v_p.allowed_domains)) then
     raise exception 'domain_not_allowed' using errcode = 'P0001';
@@ -670,19 +677,23 @@ CREATE OR REPLACE FUNCTION "public"."can_participate_in_project"("p_project_id" 
     AS $$
 declare
   v_p record;
-  v_domain text := lower(split_part(coalesce((select auth.jwt() ->> 'email'), ''), '@', 2));
+  v_email text := lower(coalesce((select auth.jwt() ->> 'email'), ''));
+  v_domain text := split_part(v_email, '@', 2);
 begin
   if public.is_project_admin(p_project_id) then
     return true;
   end if;
-  select p.status, p.allowed_domains into v_p from public.projects p where p.id = p_project_id;
-  if not found or v_p.status <> 'open' then
+  select p.status, p.access_mode, p.allowed_domains into v_p from public.projects p where p.id = p_project_id;
+  if not found or v_p.status <> 'open' or v_email = '' then
     return false;
   end if;
-  if coalesce(cardinality(v_p.allowed_domains), 0) = 0 then
-    return v_domain <> '';
+  if v_p.access_mode = 'invite_only' then
+    return public.is_project_invited(p_project_id);
   end if;
-  return v_domain = any (v_p.allowed_domains);
+  if coalesce(cardinality(v_p.allowed_domains), 0) > 0 then
+    return v_domain = any (v_p.allowed_domains);
+  end if;
+  return v_domain <> '';
 end;
 $$;
 
@@ -1069,6 +1080,20 @@ $$;
 
 ALTER FUNCTION "public"."is_project_admin"("p_project_id" "uuid") OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."is_project_invited"("p_project_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.project_allowlist a
+    WHERE a.project_id = p_project_id
+      AND a.email = lower(coalesce((SELECT auth.jwt() ->> 'email'), ''))
+  );
+$$;
+
+ALTER FUNCTION "public"."is_project_invited"("p_project_id" "uuid") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."keep_one_admin"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1286,6 +1311,7 @@ CREATE OR REPLACE FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_
   join public.kits k on k.id = t.kit_id
   join public.lab_groups g on g.id = k.lab_group_id
   join public.sessions se on se.id = t.session_id
+  join public.projects p on p.id = t.project_id
   left join lateral (
     select sum(b.seats) as taken,
            bool_or(not b.open_to_join and b.kind in ('team', 'reserved')) as closed
@@ -1293,6 +1319,12 @@ CREATE OR REPLACE FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_
     where b.turn_id = t.id and b.status = 'active'
   ) agg on true
   where t.project_id = p_project_id
+    and (
+      not (p.access_mode = 'invite_only' and p.private_schedule)
+      or (select auth.role()) = 'service_role'
+      or public.is_project_admin(p_project_id)
+      or public.is_project_invited(p_project_id)
+    )
     and not se.cancelled
     and t.starts_at >= p_from
     and t.starts_at < p_to
@@ -1339,8 +1371,9 @@ begin
     delete from public.bookings b where b.project_id = v_project.id;
     delete from public.waitlist w where w.project_id = v_project.id;
     delete from public.walkin_done w where w.project_id = v_project.id;
-    delete from public.kit_loans l where l.project_id = v_project.id;
     delete from public.project_members m where m.project_id = v_project.id;
+    delete from public.project_allowlist a where a.project_id = v_project.id;
+    delete from public.kit_loans l where l.project_id = v_project.id;
     update public.projects set purged_at = now(), status = 'archived' where id = v_project.id;
     v_projects := v_projects + 1;
   end loop;
@@ -1818,6 +1851,15 @@ ALTER TABLE "public"."platform_admins" OWNER TO "postgres";
 
 COMMENT ON TABLE "public"."platform_admins" IS 'Platform owners: create projects and administer every project.';
 
+CREATE TABLE IF NOT EXISTS "public"."project_allowlist" (
+    "project_id" "uuid" NOT NULL,
+    "email" "text" NOT NULL,
+    "added_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "project_allowlist_email_check" CHECK ((("email" = "lower"("btrim"("email"))) AND ("email" <> ''::"text")))
+);
+
+ALTER TABLE "public"."project_allowlist" OWNER TO "postgres";
+
 CREATE TABLE IF NOT EXISTS "public"."project_members" (
     "project_id" "uuid" NOT NULL,
     "user_id" "uuid" NOT NULL,
@@ -1907,6 +1949,9 @@ Done early?: Finished ahead of time? Free the remaining time under My bookings â
     "max_bookings_per_hardware" smallint,
     "default_gap_minutes" smallint,
     "borrowing_enabled" boolean DEFAULT false NOT NULL,
+    "access_mode" "text" DEFAULT 'open'::"text" NOT NULL,
+    "private_schedule" boolean DEFAULT false NOT NULL,
+    CONSTRAINT "projects_access_mode_check" CHECK (("access_mode" = ANY (ARRAY['open'::"text", 'domains'::"text", 'invite_only'::"text"]))),
     CONSTRAINT "projects_default_gap_minutes_check" CHECK ((("default_gap_minutes" IS NULL) OR (("default_gap_minutes" >= 0) AND ("default_gap_minutes" <= 120)))),
     CONSTRAINT "projects_delete_project_after_check" CHECK ((("delete_project_after" IS NULL) OR ("delete_project_after" >= "delete_after"))),
     CONSTRAINT "projects_description_check" CHECK (("char_length"("description") <= 500)),
@@ -2141,6 +2186,9 @@ ALTER TABLE ONLY "public"."labs"
 ALTER TABLE ONLY "public"."labs"
     ADD CONSTRAINT "labs_project_code_key" UNIQUE ("project_id", "code");
 
+ALTER TABLE ONLY "public"."project_allowlist"
+    ADD CONSTRAINT "project_allowlist_pkey" PRIMARY KEY ("project_id", "email");
+
 ALTER TABLE ONLY "public"."project_members"
     ADD CONSTRAINT "project_members_pkey" PRIMARY KEY ("project_id", "user_id");
 
@@ -2206,6 +2254,8 @@ CREATE INDEX "lab_groups_project_idx" ON "public"."lab_groups" USING "btree" ("p
 CREATE INDEX "labs_group_idx" ON "public"."labs" USING "btree" ("lab_group_id");
 
 CREATE INDEX "labs_project_idx" ON "public"."labs" USING "btree" ("project_id");
+
+CREATE INDEX "project_allowlist_email_idx" ON "public"."project_allowlist" USING "btree" ("email");
 
 CREATE INDEX "project_members_user_idx" ON "public"."project_members" USING "btree" ("user_id");
 
@@ -2326,6 +2376,9 @@ ALTER TABLE ONLY "public"."labs"
 ALTER TABLE ONLY "public"."labs"
     ADD CONSTRAINT "labs_recommended_after_fkey" FOREIGN KEY ("recommended_after") REFERENCES "public"."labs"("id") ON DELETE SET NULL;
 
+ALTER TABLE ONLY "public"."project_allowlist"
+    ADD CONSTRAINT "project_allowlist_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE CASCADE;
+
 ALTER TABLE ONLY "public"."project_members"
     ADD CONSTRAINT "project_members_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE CASCADE;
 
@@ -2422,6 +2475,10 @@ CREATE POLICY "platform_admins_delete" ON "public"."platform_admins" FOR DELETE 
 CREATE POLICY "platform_admins_insert" ON "public"."platform_admins" FOR INSERT TO "authenticated" WITH CHECK (( SELECT "public"."is_platform_admin"() AS "is_platform_admin"));
 
 CREATE POLICY "platform_admins_read" ON "public"."platform_admins" FOR SELECT TO "authenticated" USING (( SELECT "public"."is_platform_admin"() AS "is_platform_admin"));
+
+ALTER TABLE "public"."project_allowlist" ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "project_allowlist_admin" ON "public"."project_allowlist" TO "authenticated" USING ("public"."is_project_admin"("project_id")) WITH CHECK ("public"."is_project_admin"("project_id"));
 
 ALTER TABLE "public"."project_members" ENABLE ROW LEVEL SECURITY;
 
@@ -2596,6 +2653,11 @@ REVOKE ALL ON FUNCTION "public"."is_project_admin"("p_project_id" "uuid") FROM P
 GRANT ALL ON FUNCTION "public"."is_project_admin"("p_project_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."is_project_admin"("p_project_id" "uuid") TO "authenticated";
 
+REVOKE ALL ON FUNCTION "public"."is_project_invited"("p_project_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."is_project_invited"("p_project_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."is_project_invited"("p_project_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."is_project_invited"("p_project_id" "uuid") TO "anon";
+
 REVOKE ALL ON FUNCTION "public"."keep_one_admin"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."keep_one_admin"() TO "service_role";
 
@@ -2686,6 +2748,10 @@ GRANT ALL ON TABLE "public"."labs" TO "service_role";
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE "public"."platform_admins" TO "authenticated";
 GRANT ALL ON TABLE "public"."platform_admins" TO "service_role";
+
+GRANT ALL ON TABLE "public"."project_allowlist" TO "anon";
+GRANT ALL ON TABLE "public"."project_allowlist" TO "authenticated";
+GRANT ALL ON TABLE "public"."project_allowlist" TO "service_role";
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN ON TABLE "public"."project_members" TO "anon";
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN ON TABLE "public"."project_members" TO "authenticated";

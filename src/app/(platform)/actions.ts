@@ -158,6 +158,7 @@ export async function deleteMyPlatformAccount(f: FormData) {
       .eq(col, val)
       .eq("status", "active");
   }
+  await admin.from("project_allowlist").delete().eq("email", email);
   await admin.from("project_staff").delete().eq("email", email);
   const { error } = await admin.auth.admin.deleteUser(user.id);
   if (error) redirect("/account?error=unknown#del-account");

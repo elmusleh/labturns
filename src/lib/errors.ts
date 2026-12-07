@@ -65,6 +65,10 @@ const MESSAGES: Record<string, string> = {
   delete_project_before_data: "'Delete lab after' must be on or after 'Delete personal data after'.",
   last_admin: "Could not remove: at least one admin must remain.",
   email_alias_not_allowed: "Please sign in with your regular email address without '+' aliases (e.g. name@domain, not name+1@domain).",
+  invite_required: "This lab is limited to invited participants. Switch to your invited email address, or ask the lab coordinator for access.",
+  allowlist_empty: "Paste at least one valid email address (without '+' aliases).",
+  allowlist_full: "The invite list can hold up to 2,000 email addresses.",
+  invalid_domains: "Enter at least one email domain, like university.edu (comma-separated).",
   unknown: "Something went wrong. Try again, or walk in — the lab is open to everyone.",
 };
 
@@ -92,6 +96,10 @@ export const SUCCESS: Record<string, string> = {
   unwaitlisted: "Removed from the waitlist.",
   walkin: "Saved. Thanks, that helps us plan capacity.",
   saved: "Saved.",
+  access_saved: "Access settings saved.",
+  allowlist_added: "Invited email(s) added.",
+  allowlist_removed: "Removed from invite list.",
+  allowlist_cleared: "Invite list cleared.",
   saved_time_locked: "Session details saved. Date and time were kept because a booking arrived before you saved.",
   loan_created: "Unit assigned and removed from course turns until returned or released.",
   loan_approved: "Request approved. The unit is now assigned and blocked from regular turns.",

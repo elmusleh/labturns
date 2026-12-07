@@ -187,6 +187,26 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"project_allowlist": {
+                  Row: {
+                    "added_at": string,"email": string,"project_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_at"?: string,"email": string,"project_id": string
+                  }
+                  Update: {
+                    "added_at"?: string,"email"?: string,"project_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_allowlist_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"project_members": {
                   Row: {
                     "added_at": string,"project_id": string,"user_id": string
@@ -229,14 +249,14 @@ isOneToOne: false
                   ]
                 },"projects": {
                   Row: {
-                    "allowed_domains": (string)[],"booking_window_days": number | null,"borrowing_enabled": boolean,"capacity_alert_sent_at": string | null,"contact_note": string | null,"coordinator_email": string | null,"course_code": string,"course_name": string,"created_at": string,"created_by": string | null,"default_gap_minutes": number | null,"delete_after": string,"delete_project_after": string | null,"description": string,"dpo_contact": string,"guide_extra_note": string | null,"guide_faqs": NonNullable<Json>,"guide_intro": string,"guide_key_points": string,"guide_prep_note": string,"id": string,"institution_name": string,"is_default": boolean,"last_regular_day": string | null,"lecturer_name": string,"max_bookings_per_hardware": number | null,"max_upcoming_bookings": number | null,"previous_project_slugs": (string)[],"project_slug": string,"purge_warning_sent_for": string | null,"purged_at": string | null,"retention_mode": string,"rolling_retention_days": number,"schedule_end_enabled": boolean,"schedule_end_eyebrow": string,"schedule_end_note": string,"schedule_end_title": string,"schedule_intro": string,"schedule_open_sessions_limit": number | null,"seats_per_turn": number | null,"session_types": (string)[],"status": string,"submission_date": string | null,"submission_label": string,"supervisory_authority": string,"term_label": string,"timezone": string,"turn_minutes": number | null,"updated_at": string,"waitlist_enabled": boolean
+                    "access_mode": string,"allowed_domains": (string)[],"booking_window_days": number | null,"borrowing_enabled": boolean,"capacity_alert_sent_at": string | null,"contact_note": string | null,"coordinator_email": string | null,"course_code": string,"course_name": string,"created_at": string,"created_by": string | null,"default_gap_minutes": number | null,"delete_after": string,"delete_project_after": string | null,"description": string,"dpo_contact": string,"guide_extra_note": string | null,"guide_faqs": NonNullable<Json>,"guide_intro": string,"guide_key_points": string,"guide_prep_note": string,"id": string,"institution_name": string,"is_default": boolean,"last_regular_day": string | null,"lecturer_name": string,"max_bookings_per_hardware": number | null,"max_upcoming_bookings": number | null,"previous_project_slugs": (string)[],"private_schedule": boolean,"project_slug": string,"purge_warning_sent_for": string | null,"purged_at": string | null,"retention_mode": string,"rolling_retention_days": number,"schedule_end_enabled": boolean,"schedule_end_eyebrow": string,"schedule_end_note": string,"schedule_end_title": string,"schedule_intro": string,"schedule_open_sessions_limit": number | null,"seats_per_turn": number | null,"session_types": (string)[],"status": string,"submission_date": string | null,"submission_label": string,"supervisory_authority": string,"term_label": string,"timezone": string,"turn_minutes": number | null,"updated_at": string,"waitlist_enabled": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "allowed_domains"?: (string)[],"booking_window_days"?: number | null,"borrowing_enabled"?: boolean,"capacity_alert_sent_at"?: string | null,"contact_note"?: string | null,"coordinator_email"?: string | null,"course_code"?: string,"course_name": string,"created_at"?: string,"created_by"?: string | null,"default_gap_minutes"?: number | null,"delete_after": string,"delete_project_after"?: string | null,"description"?: string,"dpo_contact"?: string,"guide_extra_note"?: string | null,"guide_faqs"?: NonNullable<Json>,"guide_intro"?: string,"guide_key_points"?: string,"guide_prep_note"?: string,"id"?: string,"institution_name"?: string,"is_default"?: boolean,"last_regular_day"?: string | null,"lecturer_name"?: string,"max_bookings_per_hardware"?: number | null,"max_upcoming_bookings"?: number | null,"previous_project_slugs"?: (string)[],"project_slug": string,"purge_warning_sent_for"?: string | null,"purged_at"?: string | null,"retention_mode"?: string,"rolling_retention_days"?: number,"schedule_end_enabled"?: boolean,"schedule_end_eyebrow"?: string,"schedule_end_note"?: string,"schedule_end_title"?: string,"schedule_intro"?: string,"schedule_open_sessions_limit"?: number | null,"seats_per_turn"?: number | null,"session_types"?: (string)[],"status"?: string,"submission_date"?: string | null,"submission_label"?: string,"supervisory_authority"?: string,"term_label"?: string,"timezone"?: string,"turn_minutes"?: number | null,"updated_at"?: string,"waitlist_enabled"?: boolean
+                    "access_mode"?: string,"allowed_domains"?: (string)[],"booking_window_days"?: number | null,"borrowing_enabled"?: boolean,"capacity_alert_sent_at"?: string | null,"contact_note"?: string | null,"coordinator_email"?: string | null,"course_code"?: string,"course_name": string,"created_at"?: string,"created_by"?: string | null,"default_gap_minutes"?: number | null,"delete_after": string,"delete_project_after"?: string | null,"description"?: string,"dpo_contact"?: string,"guide_extra_note"?: string | null,"guide_faqs"?: NonNullable<Json>,"guide_intro"?: string,"guide_key_points"?: string,"guide_prep_note"?: string,"id"?: string,"institution_name"?: string,"is_default"?: boolean,"last_regular_day"?: string | null,"lecturer_name"?: string,"max_bookings_per_hardware"?: number | null,"max_upcoming_bookings"?: number | null,"previous_project_slugs"?: (string)[],"private_schedule"?: boolean,"project_slug": string,"purge_warning_sent_for"?: string | null,"purged_at"?: string | null,"retention_mode"?: string,"rolling_retention_days"?: number,"schedule_end_enabled"?: boolean,"schedule_end_eyebrow"?: string,"schedule_end_note"?: string,"schedule_end_title"?: string,"schedule_intro"?: string,"schedule_open_sessions_limit"?: number | null,"seats_per_turn"?: number | null,"session_types"?: (string)[],"status"?: string,"submission_date"?: string | null,"submission_label"?: string,"supervisory_authority"?: string,"term_label"?: string,"timezone"?: string,"turn_minutes"?: number | null,"updated_at"?: string,"waitlist_enabled"?: boolean
                   }
                   Update: {
-                    "allowed_domains"?: (string)[],"booking_window_days"?: number | null,"borrowing_enabled"?: boolean,"capacity_alert_sent_at"?: string | null,"contact_note"?: string | null,"coordinator_email"?: string | null,"course_code"?: string,"course_name"?: string,"created_at"?: string,"created_by"?: string | null,"default_gap_minutes"?: number | null,"delete_after"?: string,"delete_project_after"?: string | null,"description"?: string,"dpo_contact"?: string,"guide_extra_note"?: string | null,"guide_faqs"?: NonNullable<Json>,"guide_intro"?: string,"guide_key_points"?: string,"guide_prep_note"?: string,"id"?: string,"institution_name"?: string,"is_default"?: boolean,"last_regular_day"?: string | null,"lecturer_name"?: string,"max_bookings_per_hardware"?: number | null,"max_upcoming_bookings"?: number | null,"previous_project_slugs"?: (string)[],"project_slug"?: string,"purge_warning_sent_for"?: string | null,"purged_at"?: string | null,"retention_mode"?: string,"rolling_retention_days"?: number,"schedule_end_enabled"?: boolean,"schedule_end_eyebrow"?: string,"schedule_end_note"?: string,"schedule_end_title"?: string,"schedule_intro"?: string,"schedule_open_sessions_limit"?: number | null,"seats_per_turn"?: number | null,"session_types"?: (string)[],"status"?: string,"submission_date"?: string | null,"submission_label"?: string,"supervisory_authority"?: string,"term_label"?: string,"timezone"?: string,"turn_minutes"?: number | null,"updated_at"?: string,"waitlist_enabled"?: boolean
+                    "access_mode"?: string,"allowed_domains"?: (string)[],"booking_window_days"?: number | null,"borrowing_enabled"?: boolean,"capacity_alert_sent_at"?: string | null,"contact_note"?: string | null,"coordinator_email"?: string | null,"course_code"?: string,"course_name"?: string,"created_at"?: string,"created_by"?: string | null,"default_gap_minutes"?: number | null,"delete_after"?: string,"delete_project_after"?: string | null,"description"?: string,"dpo_contact"?: string,"guide_extra_note"?: string | null,"guide_faqs"?: NonNullable<Json>,"guide_intro"?: string,"guide_key_points"?: string,"guide_prep_note"?: string,"id"?: string,"institution_name"?: string,"is_default"?: boolean,"last_regular_day"?: string | null,"lecturer_name"?: string,"max_bookings_per_hardware"?: number | null,"max_upcoming_bookings"?: number | null,"previous_project_slugs"?: (string)[],"private_schedule"?: boolean,"project_slug"?: string,"purge_warning_sent_for"?: string | null,"purged_at"?: string | null,"retention_mode"?: string,"rolling_retention_days"?: number,"schedule_end_enabled"?: boolean,"schedule_end_eyebrow"?: string,"schedule_end_note"?: string,"schedule_end_title"?: string,"schedule_intro"?: string,"schedule_open_sessions_limit"?: number | null,"seats_per_turn"?: number | null,"session_types"?: (string)[],"status"?: string,"submission_date"?: string | null,"submission_label"?: string,"supervisory_authority"?: string,"term_label"?: string,"timezone"?: string,"turn_minutes"?: number | null,"updated_at"?: string,"waitlist_enabled"?: boolean
                   }
                   Relationships: [
                     
@@ -494,6 +514,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "is_project_admin":
+{ Args: { "p_project_id": string }; Returns: boolean
+                           },
+"is_project_invited":
 { Args: { "p_project_id": string }; Returns: boolean
                            },
 "move_booking":

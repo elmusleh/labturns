@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
+import { InviteRequiredBanner } from "@/components/LabAccessNotice";
 import { DomainMismatchBanner } from "@/components/DomainMismatchBanner";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { isAllowedForProject } from "@/lib/domain";
-import { getPublicSchedule, getPublicSettings } from "@/lib/public";
+import { getLabAccess, getPublicSchedule, getPublicSettings } from "@/lib/public";
 import { groupDays, sessionKindLabel, withoutBooking } from "@/lib/schedule";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, berlinDay, berlinMidnight, formatDay, formatRange } from "@/lib/time";
@@ -63,7 +64,9 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const ret = timeHref(base, t, letter, moving?.id);
   const anyFree = t.groups.some((g) => g.free > 0);
 
-  const domainAllowed = isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
+  const access = project.access_mode === "invite_only" ? await getLabAccess(project.id) : null;
+  const invitedOk = !access || access.staff || access.invited;
+  const domainAllowed = invitedOk && isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const supabase = await createClient();
   const [{ data: waiting }, settings, { data: choiceGroups }] = await Promise.all([
     supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).eq("project_id", project.id).or(`session_id.eq.${sessionId},session_id.is.null`),
@@ -153,7 +156,9 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
         </p>
       )}
 
-      {!domainAllowed ? (
+      {!invitedOk ? (
+        <InviteRequiredBanner email={user.email} returnTo={ret} />
+      ) : !domainAllowed ? (
         <DomainMismatchBanner email={user.email} allowedDomains={project.allowed_domains} returnTo={ret} />
       ) : t.ended ? (
         <p className="card">This time has ended. Pick a later time from the schedule.</p>

@@ -8,7 +8,7 @@ const LINKS = [
   ["/admin/sessions", "Sessions"],
   ["/admin/hardware", "Hardware"],
   ["/admin/settings", "Settings"],
-  ["/admin/staff", "Staff"],
+  ["/admin/staff", "Staff & access"],
   ["/admin/advanced", "Advanced"],
 ] as const;
 

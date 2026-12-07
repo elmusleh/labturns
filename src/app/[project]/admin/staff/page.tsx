@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { EditAccessModal, InviteList } from "@/components/AccessControl";
 import { AddStaffModal } from "@/components/AddStaffModal";
 import { EditLabContactModal } from "@/components/EditLabContactModal";
 import { EditStaffModal } from "@/components/EditStaffModal";
@@ -7,19 +8,26 @@ import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
 import { PageHeader } from "@/components/PageHeader";
 import { SubmitButton } from "@/components/SubmitButton";
+import { ACCESS_MODES } from "@/lib/access";
 import { requireAdmin } from "@/lib/auth";
+import { formatDomainList } from "@/lib/domain";
 import { STAFF_TITLE_SUGGESTIONS } from "@/lib/staff";
 import { projectPath, requireProject } from "@/lib/project";
 import { createClient } from "@/lib/supabase/server";
-import { addAdmin, removeAdmin, saveContact, setCoordinator, setMyContactVisibility, updateStaffProfile } from "../actions";
+import { addAdmin, addAllowlistEmails, clearAllowlist, removeAdmin, removeAllowlistEmail, saveAccess, saveContact, setCoordinator, setMyContactVisibility, updateStaffProfile } from "../actions";
 
-export const metadata: Metadata = { title: "Staff" };
+export const metadata: Metadata = { title: "Staff & access" };
 
 export default async function StaffPage({ searchParams }: PageProps<"/[project]/admin/staff">) {
   const [me, sp, project, base] = await Promise.all([requireAdmin(), searchParams, requireProject(), projectPath()]);
   const supabase = await createClient();
-  const { data: admins } = await supabase.from("project_staff").select("*").eq("project_id", project.id).order("added_at");
+  const [{ data: admins }, { data: invited }] = await Promise.all([
+    supabase.from("project_staff").select("*").eq("project_id", project.id).order("added_at"),
+    supabase.from("project_allowlist").select("email").eq("project_id", project.id).order("email").limit(2000),
+  ]);
   const list = admins ?? [];
+  const invitedEmails = (invited ?? []).map((r) => r.email);
+  const accessInfo = ACCESS_MODES.find((m) => m.value === project.access_mode) ?? ACCESS_MODES[0]!;
   const myEmail = me.email.toLowerCase();
   const coordinator = project.coordinator_email?.toLowerCase() ?? null;
   const coordinatorIsStaff = Boolean(coordinator && list.some((a) => a.email === coordinator));
@@ -29,8 +37,8 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
   return (
     <div className="flex flex-col gap-8">
       <PageHeader
-        title="Staff & contact"
-        description="Who runs this lab, and how students can reach it. Add a backup person for when you're away."
+        title="Staff & access"
+        description="Who runs this lab, how students can reach it, and who can book."
         actions={<AddStaffModal action={addAdmin} allowedDomains={project.allowed_domains} titleSuggestions={titleSuggestions} />}
       />
 
@@ -147,6 +155,52 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
             )}
           </dd>
         </dl>
+      </section>
+
+      <section id="access" className="flex scroll-mt-20 flex-col gap-3" aria-labelledby="s-access">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="s-access" className="text-xl font-semibold">Who can book</h2>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <EditAccessModal
+              action={saveAccess}
+              accessMode={project.access_mode}
+              allowedDomains={project.allowed_domains}
+              privateSchedule={project.private_schedule}
+              invitedCount={invitedEmails.length}
+            />
+          </div>
+        </div>
+        <p className="muted text-sm">Usually set once per lab. Staff can always book and manage it.</p>
+        <dl className="card grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
+          <dt className="muted font-semibold">Access</dt>
+          <dd>
+            <span className="font-semibold">{accessInfo.title}</span>
+            <span className="muted block text-xs">{accessInfo.subtitle}</span>
+          </dd>
+          {project.access_mode === "domains" && (
+            <>
+              <dt className="muted font-semibold">Domains</dt>
+              <dd className="min-w-0 break-all font-mono text-xs">{formatDomainList(project.allowed_domains) || "None"}</dd>
+            </>
+          )}
+          {project.access_mode === "invite_only" && (
+            <>
+              <dt className="muted font-semibold">Schedule</dt>
+              <dd>{project.private_schedule ? "Hidden from people who aren't invited" : "Visible to anyone with the link"}</dd>
+              <dt className="muted font-semibold">Invited</dt>
+              <dd className="tabular-nums">{invitedEmails.length === 1 ? "1 person" : `${invitedEmails.length} people`}</dd>
+            </>
+          )}
+        </dl>
+        {(project.access_mode === "invite_only" || invitedEmails.length > 0) && (
+          <InviteList
+            emails={invitedEmails}
+            active={project.access_mode === "invite_only"}
+            addAction={addAllowlistEmails}
+            removeAction={removeAllowlistEmail}
+            clearAction={clearAllowlist}
+          />
+        )}
       </section>
     </div>
   );

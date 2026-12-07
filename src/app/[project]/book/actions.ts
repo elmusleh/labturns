@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth";
 import { invalidateScheduleCache } from "@/lib/cache";
 import { isAllowedForProject } from "@/lib/domain";
+import { getLabAccess } from "@/lib/public";
 import { ruleCode } from "@/lib/errors";
 import { clearMatchingWaitlist, computeAvailableSeats, notifyWaitlistForBooking, sendBookingConfirmation } from "@/lib/notify";
 import { topUpSeriesForSession } from "@/lib/series";
@@ -166,6 +167,10 @@ export async function joinWaitlist(formData: FormData) {
   if (!project.waitlist_enabled || project.status !== "open") redirect(back(ret, { error: project.status !== "open" ? "project_closed" : "unknown" }));
   if (!isAllowedForProject(user.email, project.allowed_domains, user.isAdmin)) {
     redirect(back(ret, { error: "domain_not_allowed" }));
+  }
+  if (project.access_mode === "invite_only") {
+    const access = await getLabAccess(project.id);
+    if (!access.staff && !access.invited) redirect(back(ret, { error: "invite_required" }));
   }
   const supabase = await createClient();
   // The hardware type (and session) must be this project's.

@@ -101,13 +101,15 @@ export async function requestCode(formData: FormData) {
   // Institutional self-hosted mode (OPEN_SIGNUP=false): gate sign-in globally by active labs' domains.
   if (!env.openSignup()) {
     const admin = createAdminClient();
-    const [{ data: projects }, { data: platformAdmins }, { data: staff }] = await Promise.all([
+    const [{ data: projects }, { data: platformAdmins }, { data: staff }, { data: invited }] = await Promise.all([
       admin.from("projects").select("allowed_domains").neq("status", "archived"),
       admin.from("platform_admins").select("email").eq("email", email),
       admin.from("project_staff").select("email").eq("email", email),
+      // Invited participants may sign in even when their address is outside every lab's domains.
+      admin.from("project_allowlist").select("email").eq("email", email).limit(1),
     ]);
     const domains = [...new Set((projects ?? []).flatMap((p) => p.allowed_domains))];
-    const listed = [...(platformAdmins ?? []), ...(staff ?? [])].map((a) => a.email);
+    const listed = [...(platformAdmins ?? []), ...(staff ?? []), ...(invited ?? [])].map((a) => a.email);
     if (!isAllowedEmail(email, domains, listed)) {
       redirect(backWithError("domain_not_allowed"));
     }

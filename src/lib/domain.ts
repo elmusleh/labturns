@@ -49,3 +49,27 @@ export function formatDomainList(domains: string[]): string {
   if (clean.length === 2) return `${clean[0]} or ${clean[1]}`;
   return `${clean.slice(0, -1).join(", ")}, or ${clean[clean.length - 1]}`;
 }
+
+/**
+ * Extracts and normalises email addresses from pasted text (newlines, commas, semicolons,
+ * or "Alice Smith <alice@uni.edu>" from Moodle/Outlook). Discards names and rejects '+' aliases.
+ */
+export function extractEmails(raw: string): { valid: string[]; invalid: string[] } {
+  const validSet = new Set<string>();
+  const invalid: string[] = [];
+  const chunks = raw
+    .split(/[\n,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const chunk of chunks) {
+    const angle = chunk.match(/<([^<>]+)>/);
+    const candidate = normaliseEmail(angle ? angle[1]! : chunk.replace(/^["']|["']$/g, ""));
+    if (!candidate) continue;
+    if (isValidEmail(candidate) && !hasPlusAlias(candidate)) {
+      validSet.add(candidate);
+    } else {
+      invalid.push(chunk.slice(0, 80));
+    }
+  }
+  return { valid: [...validSet], invalid };
+}
