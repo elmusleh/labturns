@@ -14,6 +14,13 @@ export function isValidEmail(email: string): boolean {
   return email.length <= 254 && EMAIL_RE.test(email);
 }
 
+/** True when the local part (before @) uses a '+' subaddress alias (e.g. alice+1@uni.edu). */
+export function hasPlusAlias(email: string): boolean {
+  const e = normaliseEmail(email);
+  const at = e.lastIndexOf("@");
+  return at > 0 && e.slice(0, at).includes("+");
+}
+
 export function isAllowedEmail(email: string, allowedDomains: string[], adminEmails: string[] = []): boolean {
   const e = normaliseEmail(email);
   if (!isValidEmail(e)) return false;
@@ -29,6 +36,7 @@ export function isAllowedForProject(email: string, allowedDomains: string[], isA
   const e = normaliseEmail(email);
   if (!isValidEmail(e)) return false;
   if (isAdmin) return true;
+  if (hasPlusAlias(e)) return false;
   if (allowedDomains.length === 0) return true;
   return allowedDomains.map((d) => d.toLowerCase()).includes(emailDomain(e));
 }

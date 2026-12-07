@@ -64,6 +64,7 @@ const MESSAGES: Record<string, string> = {
   delete_after_before_sessions: "Cannot set 'Delete personal data after' earlier than an existing upcoming session. Cancel or remove those sessions first, pick a later date, or switch to Rolling retention.",
   delete_project_before_data: "'Delete lab after' must be on or after 'Delete personal data after'.",
   last_admin: "Could not remove: at least one admin must remain.",
+  email_alias_not_allowed: "Please sign in with your regular email address without '+' aliases (e.g. name@domain, not name+1@domain).",
   unknown: "Something went wrong. Try again, or walk in — the lab is open to everyone.",
 };
 

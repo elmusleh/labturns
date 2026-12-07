@@ -65,6 +65,10 @@ describe("domainWarning", () => {
       "@gmail.com addresses can't book in this lab. You can still sign in, but use one of the addresses above to book.",
     );
   });
+  it("warns immediately when a '+' alias is typed (both restricted and open labs)", () => {
+    expect(domainWarning("alice+1@stud.th-deg.de", domains)).toMatch(/without '\+' aliases/);
+    expect(domainWarning("alice+2@gmail.com", [])).toMatch(/without '\+' aliases/);
+  });
 });
 
 describe("signInHref", () => {

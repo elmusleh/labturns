@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { env } from "@/lib/env";
-import { isAllowedEmail, isValidEmail, normaliseEmail } from "@/lib/domain";
+import { hasPlusAlias, isAllowedEmail, isValidEmail, normaliseEmail } from "@/lib/domain";
 import { scheduleEmailUsage } from "@/lib/email/quota-server";
 import { CODE_LIFETIME_MINUTES, cooldownLeft, safeNext } from "@/lib/login";
 import { hashKey } from "@/lib/tokens";
@@ -96,6 +96,7 @@ export async function requestCode(formData: FormData) {
   const backWithError = (err: string) =>
     next !== "/" ? `/login?next=${encodeURIComponent(next)}&error=${err}` : `/login?error=${err}`;
   if (!isValidEmail(email)) redirect(backWithError("invalid_email"));
+  if (hasPlusAlias(email)) redirect(backWithError("email_alias_not_allowed"));
 
   // Institutional self-hosted mode (OPEN_SIGNUP=false): gate sign-in globally by active labs' domains.
   if (!env.openSignup()) {
