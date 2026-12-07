@@ -5,6 +5,7 @@ import { EditLabContactModal } from "@/components/EditLabContactModal";
 import { EditStaffModal } from "@/components/EditStaffModal";
 import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
+import { PageHeader } from "@/components/PageHeader";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireAdmin } from "@/lib/auth";
 import { STAFF_TITLE_SUGGESTIONS } from "@/lib/staff";
@@ -27,15 +28,11 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-3xl font-extrabold">Staff &amp; contact</h1>
-          <p className="muted mt-1 text-sm sm:text-base">Who runs this lab, and how students can reach it. Add a backup person for when you&apos;re away.</p>
-        </div>
-        <div className="no-print flex flex-wrap items-center gap-2">
-          <AddStaffModal action={addAdmin} allowedDomains={project.allowed_domains} titleSuggestions={titleSuggestions} />
-        </div>
-      </div>
+      <PageHeader
+        title="Staff & contact"
+        description="Who runs this lab, and how students can reach it. Add a backup person for when you're away."
+        actions={<AddStaffModal action={addAdmin} allowedDomains={project.allowed_domains} titleSuggestions={titleSuggestions} />}
+      />
 
       <Flash ok={sp.ok} error={sp.error} />
 

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { CalendarSyncMenu } from "@/components/CalendarSyncMenu";
 import { Flash } from "@/components/Flash";
+import { PageHeader } from "@/components/PageHeader";
 import { StaffCancelledBanner } from "@/components/StaffCancelledBanner";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
@@ -78,23 +79,23 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
   return (
     <div className="flex max-w-3xl flex-col gap-6">
       <BackLink href={base} label="Back to schedule" />
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <p className="eyebrow">Your bookings</p>
-          <h1 className="text-3xl font-extrabold">My bookings</h1>
-          <p className="muted text-sm">Signed in as {user.email}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {upcoming.length > 0 && (
-            <CalendarSyncMenu
-              webcalHref={webcalHref}
-              httpsFeedUrl={httpsFeedUrl}
-              icsHref={`${base}/me/ics`}
-            />
-          )}
-          <Link className="btn btn-sm" href={base}>Book another time</Link>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Your bookings"
+        title="My bookings"
+        description={`Signed in as ${user.email}`}
+        actions={
+          <>
+            {upcoming.length > 0 && (
+              <CalendarSyncMenu
+                webcalHref={webcalHref}
+                httpsFeedUrl={httpsFeedUrl}
+                icsHref={`${base}/me/ics`}
+              />
+            )}
+            <Link className="btn btn-sm" href={base}>Book another time</Link>
+          </>
+        }
+      />
       <Flash ok={sp.ok} error={sp.error} />
 
       {(staffCancelled ?? []).length > 0 && (

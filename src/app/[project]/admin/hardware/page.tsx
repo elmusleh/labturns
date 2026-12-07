@@ -5,6 +5,7 @@ import { AddHardwareModal } from "@/components/AddHardwareModal";
 import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSection } from "@/components/AdminListControls";
 import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
+import { PageHeader } from "@/components/PageHeader";
 import { EditHardwareModal } from "@/components/EditHardwareModal";
 import { Icon } from "@/components/Icon";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
@@ -93,24 +94,24 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-3xl font-extrabold">Hardware</h1>
-          <p className="muted mt-1 text-sm sm:text-base">
-            Students book by hardware type. Each unit in service is one group per time slot, and each hardware type sets how
-            many students share a unit. Lowering the unit count parks units without upcoming bookings and never cancels
-            existing bookings.
-          </p>
-          <p className="muted mt-2 text-sm">
-            <span className="font-semibold text-fg">Lab visits without hardware?</span> Add an entry such as{" "}
-            <strong>Lab visit</strong> used for <strong>No hardware</strong>, set how many groups can attend per slot and how many students each holds, then pick
-            which sessions include it on the <Link href={`${base}/admin/sessions`} className="underline">Sessions</Link> page.
-          </p>
-        </div>
-        <div className="no-print flex flex-wrap items-center gap-2">
-          <AddHardwareModal action={addLabGroup} defaultSeats={project.seats_per_turn} />
-        </div>
-      </div>
+      <PageHeader
+        title="Hardware"
+        actions={<AddHardwareModal action={addLabGroup} defaultSeats={project.seats_per_turn} />}
+        description={
+          <>
+            <p>
+              Students book by hardware type. Each unit in service is one group per time slot, and each hardware type sets how
+              many students share a unit. Lowering the unit count parks units without upcoming bookings and never cancels
+              existing bookings.
+            </p>
+            <p className="mt-2 text-sm">
+              <span className="font-semibold text-fg">Lab visits without hardware?</span> Add an entry such as{" "}
+              <strong>Lab visit</strong> used for <strong>No hardware</strong>, set how many groups can attend per slot and how many students each holds, then pick
+              which sessions include it on the <Link href={`${base}/admin/sessions`} className="underline">Sessions</Link> page.
+            </p>
+          </>
+        }
+      />
 
       <Flash ok={sp.ok} error={sp.error} />
 

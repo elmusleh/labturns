@@ -8,6 +8,7 @@ import { ExportBookingsModal } from "@/components/ExportBookingsModal";
 import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
 import { Icon } from "@/components/Icon";
+import { PageHeader } from "@/components/PageHeader";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
 import { ReserveSeatsModal, type ReserveSessionOption } from "@/components/ReserveSeatsModal";
@@ -404,27 +405,25 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-3xl font-extrabold">Bookings</h1>
-          <p className="muted mt-1 text-sm sm:text-base">
-            Review active reservations, move students between benches, reserve walk-in seats, or export offline lab-day sheets.
-          </p>
-        </div>
-        <div className="no-print flex flex-wrap items-center gap-2">
-          <ReserveSeatsModal
-            action={adminReserve}
-            returnTo={ret}
-            sessions={reserveSessions}
-            defaultSessionId={singleSession && !singleSession.cancelled ? singleSession.id : undefined}
-            hardware={reserveHardware}
-          />
-          <ExportBookingsModal
-            base={base}
-            session={singleSession ? { id: singleSession.id, label: `${formatShortDay(singleSession.starts_at, tz)} ${formatRange(singleSession.starts_at, singleSession.ends_at, tz)}` } : undefined}
-          />
-        </div>
-      </div>
+      <PageHeader
+        title="Bookings"
+        description="Review active reservations, move students between benches, reserve walk-in seats, or export offline lab-day sheets."
+        actions={
+          <>
+            <ReserveSeatsModal
+              action={adminReserve}
+              returnTo={ret}
+              sessions={reserveSessions}
+              defaultSessionId={singleSession && !singleSession.cancelled ? singleSession.id : undefined}
+              hardware={reserveHardware}
+            />
+            <ExportBookingsModal
+              base={base}
+              session={singleSession ? { id: singleSession.id, label: `${formatShortDay(singleSession.starts_at, tz)} ${formatRange(singleSession.starts_at, singleSession.ends_at, tz)}` } : undefined}
+            />
+          </>
+        }
+      />
 
       <Flash ok={sp.ok} error={sp.error} />
 

@@ -9,6 +9,7 @@ import { EditSeriesModal } from "@/components/EditSeriesModal";
 import { Flash } from "@/components/Flash";
 import { SessionHardwareModal } from "@/components/HardwarePicker";
 import { Icon } from "@/components/Icon";
+import { PageHeader } from "@/components/PageHeader";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { EditSessionModal } from "@/components/EditSessionModal";
 import { Pagination } from "@/components/Pagination";
@@ -229,43 +230,41 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-3xl font-extrabold">Sessions</h1>
-          <p className="muted mt-1 text-sm sm:text-base">
-            Each session splits into turns for every unit of hardware. Cancelling a session cancels its bookings and emails those students.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <SessionSettingsModal
-            defaults={{ turnMinutes: project.turn_minutes, gapMinutes: project.default_gap_minutes, seats: project.seats_per_turn }}
-            saveDefaultsAction={saveSessionDefaults}
-            types={savedTypes.map((label) => ({
-              label,
-              badgeClass: sessionKindBadgeClass(label, savedTypes),
-              inUse: upcomingByType.get(label.toLowerCase()) ?? 0,
-            }))}
-            addAction={addSessionType}
-            removeAction={removeSessionType}
-          />
-          <AddSessionModal
-            contactSuggestions={contactSuggestions}
-            action={addSession}
-            defaultDate={today}
-            defaultTurnMinutes={project.turn_minutes}
-            defaultGapMinutes={project.default_gap_minutes}
-            availableUnits={availableUnits}
-            hardwareGroups={hardwareGroups}
-            rollingLimit={project.schedule_open_sessions_limit}
-            sessionTypes={savedTypes}
-            knownRooms={knownRooms}
-            settingsHref={`${base}/admin/settings#schedule_open_sessions_limit`}
-            retentionMode={project.retention_mode}
-            deleteAfter={project.delete_after}
-            timezone={tz}
-          />
-        </div>
-      </div>
+      <PageHeader
+        title="Sessions"
+        description="Each session splits into turns for every unit of hardware. Cancelling a session cancels its bookings and emails those students."
+        actions={
+          <>
+            <SessionSettingsModal
+              defaults={{ turnMinutes: project.turn_minutes, gapMinutes: project.default_gap_minutes, seats: project.seats_per_turn }}
+              saveDefaultsAction={saveSessionDefaults}
+              types={savedTypes.map((label) => ({
+                label,
+                badgeClass: sessionKindBadgeClass(label, savedTypes),
+                inUse: upcomingByType.get(label.toLowerCase()) ?? 0,
+              }))}
+              addAction={addSessionType}
+              removeAction={removeSessionType}
+            />
+            <AddSessionModal
+              contactSuggestions={contactSuggestions}
+              action={addSession}
+              defaultDate={today}
+              defaultTurnMinutes={project.turn_minutes}
+              defaultGapMinutes={project.default_gap_minutes}
+              availableUnits={availableUnits}
+              hardwareGroups={hardwareGroups}
+              rollingLimit={project.schedule_open_sessions_limit}
+              sessionTypes={savedTypes}
+              knownRooms={knownRooms}
+              settingsHref={`${base}/admin/settings#schedule_open_sessions_limit`}
+              retentionMode={project.retention_mode}
+              deleteAfter={project.delete_after}
+              timezone={tz}
+            />
+          </>
+        }
+      />
 
       <Flash ok={sp.ok} error={sp.error} />
 
