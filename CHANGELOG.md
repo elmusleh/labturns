@@ -7,6 +7,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 
 ## [2026-12-07]
 
+### Changed
+- **Live error alerts reuse ntfy `ALERT_WEBHOOK_URL`** (`src/app/api/error-report/route.ts`, `.env.example`, `tests/e2e/smoke.spec.ts`): `/api/error-report` now formats alerts via `buildWebhookRequest` (native ntfy.sh `Title`, `Tags`, and Bearer token support) and falls back to `ALERT_WEBHOOK_URL` when `ERROR_WEBHOOK_URL` is unset, so existing ntfy setups receive live error alerts with zero extra config. Also added an E2E test for the footer **Auto / Light / Dark** theme switcher.
+
 ### Added
 - **Auto / Light / Dark theme switcher & Settings unsaved-changes guard** (`src/components/ThemeToggle.tsx`, `src/app/globals.css`, `src/app/layout.tsx`, `src/components/SiteFrame.tsx`, `src/components/UnsavedChangesGuard.tsx`, `src/app/[project]/admin/settings/page.tsx`, `src/components/AddToCalendar.tsx`):
   - Added a 3-way **Auto / Light / Dark** theme switcher in the footer backed by a `labturns_theme` cookie and `data-theme` on `<html>` (zero flash on SSR; Tailwind `dark:` variant respects manual override and OS preference).

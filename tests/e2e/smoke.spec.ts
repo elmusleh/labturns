@@ -174,3 +174,20 @@ test("mobile landing comparison table freezes both Feature and LabTurns columns"
   expect(Math.abs(after.labturnsX - before.labturnsX)).toBeLessThan(2);
   expect(after.thirdX).toBeLessThan(before.thirdX - 50);
 });
+
+test("footer Auto / Light / Dark theme switcher persists via cookie across reload", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const group = page.getByRole("group", { name: "Theme" });
+  await expect(group).toBeVisible();
+
+  await group.getByRole("button", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+  await group.getByRole("button", { name: "Light" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  await group.getByRole("button", { name: "Auto" }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme");
+});

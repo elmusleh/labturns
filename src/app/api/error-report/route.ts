@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { env } from "@/lib/env";
+import { buildWebhookRequest } from "@/lib/quota";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hashKey } from "@/lib/tokens";
 import { getClientIp } from "@/lib/turnstile";
@@ -50,14 +51,19 @@ export async function POST(req: Request) {
   const { path, digest, message } = parsed.data;
   console.error("[client-error]", JSON.stringify({ path, digest: digest ?? null, message: message ?? null }));
 
-  const webhook = process.env.ERROR_WEBHOOK_URL?.trim();
+  const webhook = process.env.ERROR_WEBHOOK_URL?.trim() || env.alertWebhookUrl();
   if (webhook && /^https:\/\//i.test(webhook)) {
-    const text = `LabTurns error on ${path}${digest ? ` (digest: ${digest})` : ""}${message ? `: ${message}` : ""}`;
+    const lines = [
+      `Route: ${path}`,
+      ...(digest ? [`Digest: ${digest}`] : []),
+      ...(message ? [`Message: ${message}`] : []),
+    ];
     try {
+      const built = buildWebhookRequest(webhook, `LabTurns error on ${path}`, lines, env.alertWebhookToken());
       await fetch(webhook, {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text, content: text, path, digest, message }),
+        headers: built.headers,
+        body: built.body,
         signal: AbortSignal.timeout(4000),
       });
     } catch {
