@@ -7,6 +7,17 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 
 ## [2026-12-07]
 
+### Changed
+- **Admin pages reorganised** (`src/app/[project]/admin/{staff,settings,advanced}/page.tsx`, `src/components/AddStaffModal.tsx`, `src/components/AdminNav.tsx`, `src/app/[project]/admin/actions.ts`):
+  - **Staff & contact**: **Add staff** button at the top right opens a dialog (email only; LabTurns never stores names). The email placeholder now follows the lab's own allowed domains instead of a hardcoded university domain. **Coordinator contact** moved here from Settings with its own **Save contact** (`saveContact` action); `saveSettings` no longer writes the contact fields.
+  - New **Advanced** tab holds **Export lab template** (from Settings) and the **Danger zone** (from Staff).
+  - Settings: **Questions (FAQ)** is its own card, separate from **Guide page text**, and **Save settings** sits in a sticky bar at the bottom of the screen.
+- **List controls** (`src/components/Pagination.tsx`, `src/components/PageSizeSelect.tsx`, `src/components/SessionsControls.tsx`): on Bookings, Sessions and Hardware the page buttons are centred, with one line under them: **Showing 1–5 of 13 · Show [5] per page** (the per-page select left the top toolbar). Sessions sort is now a **Soonest | Latest** segmented toggle with a sort icon, matching the filter toggle.
+- Confirm buttons drop the trailing "…" (**Delete**, **Cancel**, **Stop**, **Take out of service**); the dialog itself signals the confirmation step. The Hardware intro links the per-group student number to its Settings field (**default seats per group**).
+
+### Fixed
+- Background page no longer scrolls behind an open dialog (Add session, Add hardware, confirmations…): `html:has(dialog:modal)` locks scrolling, with a stable scrollbar gutter so the layout doesn't shift (`src/app/globals.css`).
+
 ### Added
 - **Site-wide privacy notice at `/privacy`** (`src/app/(platform)/privacy/page.tsx`, `src/components/PrivacyNotice.tsx`, `src/app/[project]/privacy/page.tsx`, `src/lib/paths.ts`):
   - Moved the notice into a shared `PrivacyNotice` component. Outside a lab it links to the legal notice and **Account** instead of a lab's contact and **My bookings** pages, and marks no cleanup mode as active.

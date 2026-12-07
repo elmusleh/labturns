@@ -87,8 +87,6 @@ export async function saveSettings(f: FormData) {
       max_bookings_per_hardware: z.string().default(""),
       booking_window_days: z.string().default(""),
       schedule_open_sessions_limit: z.string().default(""),
-      coordinator_email: z.string().max(254),
-      contact_note: z.string().max(500),
       schedule_intro: z.string().min(1).max(300),
       schedule_end_eyebrow: z.string().max(120).default(""),
       schedule_end_title: z.string().max(200).default(""),
@@ -174,8 +172,6 @@ export async function saveSettings(f: FormData) {
       schedule_open_sessions_limit: /^\d+$/.test(d.schedule_open_sessions_limit) && Number(d.schedule_open_sessions_limit) >= 1
         ? Math.min(Number(d.schedule_open_sessions_limit), 50)
         : null,
-      coordinator_email: d.coordinator_email.trim() || null,
-      contact_note: d.contact_note.trim() || null,
       schedule_intro: d.schedule_intro.trim(),
       schedule_end_enabled: f.get("schedule_end_enabled") === "on",
       schedule_end_eyebrow: d.schedule_end_eyebrow.trim(),
@@ -200,6 +196,25 @@ export async function saveSettings(f: FormData) {
   // different URL, which renders the frame fresh anyway.
   if (d.project_slug === oldSlug) revalidatePath(projectHref(oldSlug), "layout");
   go(`${projectHref(d.project_slug)}/admin/settings`, "ok", "saved");
+}
+
+/** Coordinator contact, edited on the Staff page with its own Save button. */
+export async function saveContact(f: FormData) {
+  const { base, project } = await adminContext();
+  const back = `${base}/admin/staff`;
+  const email = normaliseEmail(String(f.get("coordinator_email") ?? ""));
+  const note = String(f.get("contact_note") ?? "").trim();
+  if (email && !isValidEmail(email)) go(back, "error", "invalid_email");
+  if (note.length > 500) go(back, "error", "unknown");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("projects")
+    .update({ coordinator_email: email || null, contact_note: note || null })
+    .eq("id", project.id);
+  if (error) go(back, "error", "unknown");
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs], includeSchedule: false });
+  revalidatePath(projectHref(project.project_slug), "layout");
+  go(back, "ok", "saved");
 }
 
 // ---------------------------------------------------------------- hardware

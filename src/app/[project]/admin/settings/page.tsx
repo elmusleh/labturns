@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Flash } from "@/components/Flash";
 import { GuideFaqsEditor } from "@/components/GuideFaqsEditor";
+import { SubmitButton } from "@/components/SubmitButton";
 import { RetentionSettingsEditor } from "@/components/RetentionSettingsEditor";
 import { ScheduleEndEditor } from "@/components/ScheduleEndEditor";
 import { env } from "@/lib/env";
@@ -178,42 +179,19 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             <textarea id="guide_extra_note" name="guide_extra_note" maxLength={1000} rows={3} defaultValue={s.guide_extra_note ?? ""} className="field"
               placeholder="Optional course-specific instructions, software links, or announcements shown on /guide…" />
           </div>
-          <div className="border-t border-line pt-4">
-            <GuideFaqsEditor initial={parseGuideFaqs(s.guide_faqs)} />
-          </div>
         </section>
 
-        <section className="card flex flex-col gap-4" aria-labelledby="s-contact">
-          <h2 id="s-contact" className="text-xl font-semibold">Coordinator contact</h2>
-          <Field id="coordinator_email" label="Coordinator email (shown on Contact and Privacy)" type="email" defaultValue={s.coordinator_email ?? ""} required={false} />
-          <div>
-            <label className="label" htmlFor="contact_note">Contact note (e.g. phone, WhatsApp group, or office room)</label>
-            <textarea id="contact_note" name="contact_note" maxLength={500} rows={3} defaultValue={s.contact_note ?? ""} className="field" />
-            <p className="muted mt-1 text-sm">Stored in the database only, never in the code repository.</p>
-          </div>
+        <section className="card flex flex-col gap-4" aria-labelledby="s-faq">
+          <h2 id="s-faq" className="text-xl font-semibold">Questions (FAQ)</h2>
+          <GuideFaqsEditor initial={parseGuideFaqs(s.guide_faqs)} />
         </section>
 
-        <div>
-          <button className="btn w-full sm:w-auto" type="submit">Save all settings</button>
+        <div className="no-print sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur">
+          <p className="muted text-xs">Saves every section on this page. Coordinator contact is on the Staff page.</p>
+          <SubmitButton className="btn w-full sm:w-auto" pendingLabel="Saving…">Save settings</SubmitButton>
         </div>
       </form>
 
-      <section className="card flex flex-wrap items-center justify-between gap-4" aria-labelledby="s-template">
-        <div className="flex flex-col gap-1">
-          <h2 id="s-template" className="text-lg font-semibold">Export lab template</h2>
-          <p className="muted text-sm">
-            Download this lab&apos;s structure (settings, hardware, sessions, recurring schedules, and guide) as a reusable{" "}
-            <code className="font-mono text-fg">.json</code> file. Student emails, bookings, waitlists, and staff lists are never included.
-          </p>
-        </div>
-        <a
-          href={`/${s.project_slug}/admin/template`}
-          download={`${s.project_slug}-template.json`}
-          className="btn-secondary btn-sm shrink-0"
-        >
-          Export template (.json)
-        </a>
-      </section>
     </div>
   );
 }

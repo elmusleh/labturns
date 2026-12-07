@@ -1,14 +1,13 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { PageSizeSelect, writeAdminPrefsCookie } from "@/components/PageSizeSelect";
+import { Icon } from "@/components/Icon";
+import { writeAdminPrefsCookie } from "@/components/PageSizeSelect";
 import type { SessionFilter, SessionSort } from "@/lib/admin-prefs";
 
 type Props = {
   filter: SessionFilter;
   sort: SessionSort;
-  perPage: number;
-  showPageSize: boolean;
   counts: {
     upcoming: number;
     all: number;
@@ -17,10 +16,11 @@ type Props = {
 };
 
 /**
- * Compact view/filter/sort + per-page toolbar for Admin → Sessions.
+ * Filter (Upcoming / All / Past) and sort (Soonest / Latest) segmented toggles for Admin → Sessions.
+ * Two sort options read best as a toggle: one click, and the current order is always visible.
  * Persists preferences in a cookie (SSR-safe, no flicker) and syncs URL params.
  */
-export function SessionsControls({ filter, sort, perPage, showPageSize, counts }: Props) {
+export function SessionsControls({ filter, sort, counts }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -42,6 +42,11 @@ export function SessionsControls({ filter, sort, perPage, showPageSize, counts }
     { value: "upcoming", label: "Upcoming", count: counts.upcoming },
     { value: "all", label: "All", count: counts.all },
     { value: "past", label: "Past", count: counts.past },
+  ];
+
+  const sorts: { value: SessionSort; label: string; hint: string }[] = [
+    { value: "soonest", label: "Soonest", hint: "Earliest date first" },
+    { value: "latest", label: "Latest", hint: "Latest date first" },
   ];
 
   return (
@@ -70,25 +75,31 @@ export function SessionsControls({ filter, sort, perPage, showPageSize, counts }
         })}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="inline-flex items-center gap-1.5 text-xs">
-          <label className="muted whitespace-nowrap font-medium" htmlFor="sessions-sort">
-            Sort
-          </label>
-          <select
-            id="sessions-sort"
-            value={sort}
-            onChange={(e) => update({ sort: e.target.value as SessionSort })}
-            className="field !min-h-8 !w-auto !px-2 !py-0.5 text-xs font-semibold"
-          >
-            <option value="soonest">Soonest first</option>
-            <option value="latest">Latest first</option>
-          </select>
-        </div>
-
-        {showPageSize && (
-          <PageSizeSelect value={perPage} prefKey="sessionsPerPage" id="sessions-per-page" />
-        )}
+      <div
+        className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface-muted/60 p-1"
+        role="group"
+        aria-label="Sort sessions"
+      >
+        <span className="muted inline-flex items-center pl-1.5 pr-0.5" title="Sort">
+          <Icon name="sort" className="h-3.5 w-3.5" />
+        </span>
+        {sorts.map((opt) => {
+          const active = sort === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={active}
+              title={opt.hint}
+              onClick={() => update({ sort: opt.value })}
+              className={`inline-flex min-h-8 cursor-pointer items-center rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "text-muted hover:text-fg"
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

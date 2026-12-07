@@ -9,6 +9,7 @@ const LINKS = [
   ["/admin/hardware", "Hardware"],
   ["/admin/settings", "Settings"],
   ["/admin/staff", "Staff"],
+  ["/admin/advanced", "Advanced"],
 ] as const;
 
 /** Zero-layout-shift inline pending state while a dynamic admin tab streams in. */

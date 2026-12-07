@@ -62,7 +62,8 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
         <div className="min-w-0 flex-1">
           <h1 className="text-3xl font-extrabold">Hardware</h1>
           <p className="muted mt-1 text-sm sm:text-base">
-            Students book by hardware type. Each unit in service provides one group of up to {project.seats_per_turn} students per time slot.
+            Students book by hardware type. Each unit in service provides one group of up to <b className="text-fg">{project.seats_per_turn}</b> students per time slot
+            (the lab&apos;s <Link href={`${base}/admin/settings#seats_per_turn`} className="underline">default seats per group</Link>).
             Lowering the count parks units without upcoming bookings and never cancels existing bookings.
           </p>
           <p className="muted mt-2 text-sm">
@@ -92,9 +93,6 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                 {totalInService} {totalInService === 1 ? "unit" : "units"} in service
                 {totalOutOfService > 0 ? ` · ${totalOutOfService} out of service` : ""}
               </p>
-            )}
-            {showPerPage && (
-              <PageSizeSelect value={perPage} prefKey="hardwarePerPage" id="hardware-per-page" />
             )}
           </div>
         </div>
@@ -165,7 +163,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                                   {k.available ? "In service" : "Out of service"}
                                 </span>
                                 {k.available ? (
-                                  <Confirm label="Take out of service…">
+                                  <Confirm label="Take out of service" title={`Take ${k.label} out of service?`}>
                                     <p>Future bookings on {k.label} are cancelled and those students get an email.</p>
                                     <form action={setKitAvailable}>
                                       <input type="hidden" name="kitId" value={k.id} />
@@ -180,7 +178,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                                     <button className="btn-secondary btn-sm" type="submit">Put back in service</button>
                                   </form>
                                 )}
-                                <Confirm label="Delete…" title={`Delete ${k.label}?`}>
+                                <Confirm label="Delete" title={`Delete ${k.label}?`}>
                                   <p>This permanently deletes {k.label}. Any students with active upcoming bookings on it will be notified by email first.</p>
                                   <form action={deleteKit}>
                                     <input type="hidden" name="kitId" value={k.id} />
@@ -195,7 +193,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                         <span className="muted self-center text-xs">No units configured.</span>
                       )}
 
-                      <Confirm label="Delete…" title={`Delete ${cleanName}?`}>
+                      <Confirm label="Delete" title={`Delete ${cleanName}?`}>
                         <p>
                           This permanently deletes <b>{cleanName}</b> and all of its units. Any students with active upcoming bookings will be notified by email first.
                         </p>
@@ -217,6 +215,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
               pageSize={paged.pageSize}
               hrefFor={hardwareHref}
               label="Hardware pagination"
+              perPageControl={showPerPage ? <PageSizeSelect value={perPage} prefKey="hardwarePerPage" id="hardware-per-page" /> : undefined}
             />
           </>
         )}

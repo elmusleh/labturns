@@ -22,7 +22,7 @@ export function writeAdminPrefsCookie(patch: Partial<AdminPrefs>): void {
 }
 
 /**
- * Compact "Per page" selector that persists the choice in a cookie (SSR-safe)
+ * Compact "Show [10] per page" selector (shown on the Pagination summary line) that persists the choice in a cookie (SSR-safe)
  * and updates URL search params while resetting pagination to page 1.
  */
 export function PageSizeSelect({
@@ -53,7 +53,7 @@ export function PageSizeSelect({
   return (
     <div className="no-print inline-flex items-center gap-1.5 text-xs">
       <label className="muted whitespace-nowrap font-medium" htmlFor={id}>
-        Per page
+        Show
       </label>
       <select
         id={id}
@@ -67,6 +67,7 @@ export function PageSizeSelect({
           </option>
         ))}
       </select>
+      <span className="muted whitespace-nowrap font-medium" aria-hidden="true">per page</span>
     </div>
   );
 }

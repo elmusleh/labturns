@@ -8,6 +8,7 @@ import { EditSeriesModal } from "@/components/EditSeriesModal";
 import { Flash } from "@/components/Flash";
 import { SessionHardwareModal } from "@/components/HardwarePicker";
 import { Icon } from "@/components/Icon";
+import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
 import { SessionsControls } from "@/components/SessionsControls";
 import { env } from "@/lib/env";
@@ -372,7 +373,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           </button>
                         </form>
                       )}
-                      <Confirm label="Stop…" title="Stop this recurring schedule?">
+                      <Confirm label="Stop" title="Stop this recurring schedule?">
                         <p>
                           Choose whether to simply stop generating new dates (keeping existing sessions on the schedule) or also delete all{" "}
                           <b>{upcomingCount} upcoming {upcomingCount === 1 ? "session" : "sessions"}</b> from this schedule.
@@ -423,8 +424,6 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
           <SessionsControls
             filter={filter}
             sort={sort}
-            perPage={perPage}
-            showPageSize={showPerPage}
             counts={{ upcoming: upcomingTotal, all: allSessions.length, past: pastTotal }}
           />
         )}
@@ -583,7 +582,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         }}
                       />
                       {!past && (
-                        <Confirm label={s.cancelled ? "Restore" : "Cancel…"} className={s.cancelled ? "btn-secondary btn-sm" : "btn-danger btn-sm"}>
+                        <Confirm label={s.cancelled ? "Restore" : "Cancel"} title={s.cancelled ? "Restore this session?" : "Cancel this session?"} className={s.cancelled ? "btn-secondary btn-sm" : "btn-danger btn-sm"}>
                           {!s.cancelled && <p>All bookings in this session are cancelled and those students get an email.</p>}
                           <form action={setSessionCancelled}>
                             <input type="hidden" name="sessionId" value={s.id} />
@@ -592,7 +591,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           </form>
                         </Confirm>
                       )}
-                      <Confirm label="Delete…" title="Delete this session?">
+                      <Confirm label="Delete" title="Delete this session?">
                         <p>This permanently deletes the session. Any students with active bookings in this session will be notified by email first.</p>
                         <form action={deleteSession}>
                           <input type="hidden" name="sessionId" value={s.id} />
@@ -612,6 +611,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
               pageSize={paged.pageSize}
               hrefFor={sessionsHref}
               label="Sessions pagination"
+              perPageControl={showPerPage ? <PageSizeSelect value={perPage} prefKey="sessionsPerPage" id="sessions-per-page" /> : undefined}
             />
           </>
         )}

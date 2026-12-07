@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 /**
  * Computes a compact page sequence with ellipsis for any page count (2 to 1000+):
@@ -19,8 +20,10 @@ export function pageWindow(current: number, total: number): (number | "…")[] {
 }
 
 /**
- * Compact, accessible pagination bar with Previous/Next arrows and truncated page numbers.
- * Renders nothing when totalPages <= 1.
+ * Shared list footer for every paginated list: the page buttons centred, with one quiet line under them
+ * ("Showing 1–10 of 23 · Show [10] per page"). The per-page control sits here rather than in the top toolbar
+ * because people reach for it only after reaching the end of a page.
+ * Renders nothing when there is one page and no per-page control.
  */
 export function Pagination({
   page,
@@ -29,6 +32,7 @@ export function Pagination({
   label = "Pagination",
   totalItems,
   pageSize,
+  perPageControl,
 }: {
   page: number;
   totalPages: number;
@@ -36,8 +40,10 @@ export function Pagination({
   label?: string;
   totalItems?: number;
   pageSize?: number;
+  /** Optional <PageSizeSelect>, shown on the summary line. */
+  perPageControl?: ReactNode;
 }) {
-  if (totalPages <= 1) return null;
+  if (totalPages <= 1 && !perPageControl) return null;
   const items = pageWindow(page, totalPages);
   const start = totalItems && pageSize ? (page - 1) * pageSize + 1 : null;
   const end = totalItems && pageSize ? Math.min(page * pageSize, totalItems) : null;
@@ -48,63 +54,73 @@ export function Pagination({
   const btnDisabled = "border-line/60 bg-surface-muted text-muted opacity-55 cursor-not-allowed";
 
   return (
-    <nav aria-label={label} className="no-print flex flex-wrap items-center justify-between gap-3 pt-2">
-      <p className="muted text-xs tabular-nums">
-        {start !== null && end !== null && totalItems !== undefined ? (
-          <>
-            Showing <b className="text-fg">{start}–{end}</b> of <b className="text-fg">{totalItems}</b>
-          </>
-        ) : (
-          <>
-            Page <b className="text-fg">{page}</b> of <b className="text-fg">{totalPages}</b>
-          </>
-        )}
-      </p>
-      <ul className="flex flex-wrap items-center gap-1">
-        <li>
-          {page > 1 ? (
-            <Link href={hrefFor(page - 1)} aria-label="Previous page" className={`${btnBase} ${btnIdle} gap-1 px-3`}>
-              <span aria-hidden="true">←</span>
-              <span className="hidden sm:inline">Prev</span>
-            </Link>
-          ) : (
-            <span aria-disabled="true" className={`${btnBase} ${btnDisabled} gap-1 px-3`}>
-              <span aria-hidden="true">←</span>
-              <span className="hidden sm:inline">Prev</span>
-            </span>
-          )}
-        </li>
-        {items.map((item, idx) => (
-          <li key={item === "…" ? `ellipsis-${idx}` : item}>
-            {item === "…" ? (
-              <span aria-hidden="true" className="muted inline-flex min-h-9 min-w-7 items-center justify-center text-sm select-none">
-                …
-              </span>
-            ) : item === page ? (
-              <span aria-current="page" className={`${btnBase} ${btnActive} tabular-nums`}>
-                {item}
-              </span>
-            ) : (
-              <Link href={hrefFor(item)} className={`${btnBase} ${btnIdle} tabular-nums`}>
-                {item}
+    <nav aria-label={label} className="no-print flex flex-col items-center gap-2.5 pt-2">
+      {totalPages > 1 && (
+        <ul className="flex flex-wrap items-center justify-center gap-1">
+          <li>
+            {page > 1 ? (
+              <Link href={hrefFor(page - 1)} aria-label="Previous page" className={`${btnBase} ${btnIdle} gap-1 px-3`}>
+                <span aria-hidden="true">←</span>
+                <span className="hidden sm:inline">Prev</span>
               </Link>
+            ) : (
+              <span aria-disabled="true" className={`${btnBase} ${btnDisabled} gap-1 px-3`}>
+                <span aria-hidden="true">←</span>
+                <span className="hidden sm:inline">Prev</span>
+              </span>
             )}
           </li>
-        ))}
-        <li>
-          {page < totalPages ? (
-            <Link href={hrefFor(page + 1)} aria-label="Next page" className={`${btnBase} ${btnIdle} gap-1 px-3`}>
-              <span className="hidden sm:inline">Next</span>
-              <span aria-hidden="true">→</span>
-            </Link>
+          {items.map((item, idx) => (
+            <li key={item === "…" ? `ellipsis-${idx}` : item}>
+              {item === "…" ? (
+                <span aria-hidden="true" className="muted inline-flex min-h-9 min-w-7 items-center justify-center text-sm select-none">
+                  …
+                </span>
+              ) : item === page ? (
+                <span aria-current="page" className={`${btnBase} ${btnActive} tabular-nums`}>
+                  {item}
+                </span>
+              ) : (
+                <Link href={hrefFor(item)} aria-label={`Page ${item}`} className={`${btnBase} ${btnIdle} tabular-nums`}>
+                  {item}
+                </Link>
+              )}
+            </li>
+          ))}
+          <li>
+            {page < totalPages ? (
+              <Link href={hrefFor(page + 1)} aria-label="Next page" className={`${btnBase} ${btnIdle} gap-1 px-3`}>
+                <span className="hidden sm:inline">Next</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            ) : (
+              <span aria-disabled="true" className={`${btnBase} ${btnDisabled} gap-1 px-3`}>
+                <span className="hidden sm:inline">Next</span>
+                <span aria-hidden="true">→</span>
+              </span>
+            )}
+          </li>
+        </ul>
+      )}
+      <div className="muted flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs tabular-nums">
+        <p>
+          {start !== null && end !== null && totalItems !== undefined ? (
+            <>
+              Showing <b className="text-fg">{start}–{end}</b> of <b className="text-fg">{totalItems}</b>
+            </>
           ) : (
-            <span aria-disabled="true" className={`${btnBase} ${btnDisabled} gap-1 px-3`}>
-              <span className="hidden sm:inline">Next</span>
-              <span aria-hidden="true">→</span>
-            </span>
+            <>
+              Page <b className="text-fg">{page}</b> of <b className="text-fg">{totalPages}</b>
+            </>
           )}
-        </li>
-      </ul>
+        </p>
+        {perPageControl && (
+          <>
+            <span aria-hidden="true">·</span>
+            {perPageControl}
+          </>
+        )}
+      </div>
     </nav>
   );
 }

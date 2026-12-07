@@ -121,7 +121,13 @@ main > * {
 
 dialog[open] {
   animation: dialog-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  overscroll-behavior: contain;
 }
+
+/* Lock the page behind any open modal dialog, so the wheel or a swipe scrolls only the dialog.
+   The stable gutter keeps the layout from shifting sideways when the page scrollbar hides. */
+html { scrollbar-gutter: stable; }
+html:has(dialog:modal) { overflow: hidden; }
 
 details[open] > div,
 details[open] > nav {

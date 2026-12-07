@@ -48,10 +48,7 @@ export function GuideFaqsEditor({ initial }: { initial: FaqItem[] }) {
     <div className="flex flex-col gap-3">
       <input type="hidden" name="guide_faqs" value={serialized} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="label !mb-0">Questions (FAQ)</p>
-          <p className="muted text-xs">Shown as expandable items on /guide. Empty items are ignored when saving.</p>
-        </div>
+        <p className="muted text-sm">Shown as expandable items at the bottom of /guide. Empty items are ignored when saving.</p>
         <button type="button" onClick={add} className="btn-secondary btn-sm">
           + Add question
         </button>

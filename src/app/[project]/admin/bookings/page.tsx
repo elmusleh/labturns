@@ -412,9 +412,6 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                     }`
                   : ""}
             </p>
-            {showPerPage && (
-              <PageSizeSelect value={perPage} prefKey="bookingsPerPage" id="bookings-per-page" />
-            )}
           </div>
         </div>
 
@@ -566,6 +563,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
               pageSize={paged.pageSize}
               hrefFor={bookingsHref}
               label="Bookings pagination"
+              perPageControl={showPerPage ? <PageSizeSelect value={perPage} prefKey="bookingsPerPage" id="bookings-per-page" /> : undefined}
             />
           </>
         ) : turns.length > 0 ? (
