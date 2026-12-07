@@ -1145,6 +1145,51 @@ $$;
 
 ALTER FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."my_home_dashboard"("p_user_id" "uuid", "p_email" "text") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+  select jsonb_build_object(
+    'staff_project_ids', coalesce((
+      select jsonb_agg(project_id)
+      from public.project_staff
+      where email = lower(p_email)
+    ), '[]'::jsonb),
+    'member_project_ids', coalesce((
+      select jsonb_agg(project_id)
+      from public.project_members
+      where user_id = p_user_id
+    ), '[]'::jsonb),
+    'bookings', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'project_id', b.project_id,
+          'seats', b.seats,
+          'turn_id', b.turn_id,
+          'starts_at', t.starts_at,
+          'ends_at', t.ends_at,
+          'letter', t.letter,
+          'hardware_name', lg.name,
+          'project_slug', p.project_slug,
+          'course_code', p.course_code,
+          'course_name', p.course_name,
+          'timezone', p.timezone
+        )
+        order by t.starts_at asc
+      )
+      from public.bookings b
+      join public.turns t on t.id = b.turn_id
+      join public.kits k on k.id = t.kit_id
+      join public.lab_groups lg on lg.id = k.lab_group_id
+      join public.projects p on p.id = b.project_id
+      where b.user_id = p_user_id
+        and b.status = 'active'
+    ), '[]'::jsonb)
+  );
+$$;
+
+ALTER FUNCTION "public"."my_home_dashboard"("p_user_id" "uuid", "p_email" "text") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."my_roles"("p_project_id" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("is_admin" boolean, "is_platform_admin" boolean)
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -1601,6 +1646,31 @@ end;
 $$;
 
 ALTER FUNCTION "public"."update_booking"("p_booking_id" "uuid", "p_seats" integer, "p_open" boolean) OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "public"."validate_included_group_ids"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+begin
+  if new.included_group_ids is not null and cardinality(new.included_group_ids) > 0 then
+    if exists (
+      select 1
+      from unnest(new.included_group_ids) as g(id)
+      where not exists (
+        select 1
+        from public.lab_groups lg
+        where lg.id = g.id and lg.project_id = new.project_id
+      )
+    ) then
+      raise exception 'included_group_ids must belong to this project'
+        using errcode = '23503';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+ALTER FUNCTION "public"."validate_included_group_ids"() OWNER TO "postgres";
 
 SET default_tablespace = '';
 
@@ -2154,7 +2224,11 @@ CREATE OR REPLACE TRIGGER "projects_regenerate" AFTER UPDATE ON "public"."projec
 
 CREATE OR REPLACE TRIGGER "projects_touch" BEFORE UPDATE ON "public"."projects" FOR EACH ROW EXECUTE FUNCTION "public"."touch_updated_at"();
 
+CREATE OR REPLACE TRIGGER "session_series_validate_included_groups" BEFORE INSERT OR UPDATE OF "included_group_ids" ON "public"."session_series" FOR EACH ROW EXECUTE FUNCTION "public"."validate_included_group_ids"();
+
 CREATE OR REPLACE TRIGGER "sessions_generate_turns" AFTER INSERT OR UPDATE ON "public"."sessions" FOR EACH ROW EXECUTE FUNCTION "public"."sessions_after_change"();
+
+CREATE OR REPLACE TRIGGER "sessions_validate_included_groups" BEFORE INSERT OR UPDATE OF "included_group_ids" ON "public"."sessions" FOR EACH ROW EXECUTE FUNCTION "public"."validate_included_group_ids"();
 
 CREATE OR REPLACE TRIGGER "turns_fill_project" BEFORE INSERT ON "public"."turns" FOR EACH ROW EXECUTE FUNCTION "public"."fill_project_id"();
 
@@ -2460,6 +2534,9 @@ REVOKE ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session
 GRANT ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") TO "authenticated";
 
+REVOKE ALL ON FUNCTION "public"."my_home_dashboard"("p_user_id" "uuid", "p_email" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."my_home_dashboard"("p_user_id" "uuid", "p_email" "text") TO "service_role";
+
 REVOKE ALL ON FUNCTION "public"."my_roles"("p_project_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."my_roles"("p_project_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."my_roles"("p_project_id" "uuid") TO "authenticated";
@@ -2510,6 +2587,8 @@ GRANT ALL ON FUNCTION "public"."touch_updated_at"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."update_booking"("p_booking_id" "uuid", "p_seats" integer, "p_open" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."update_booking"("p_booking_id" "uuid", "p_seats" integer, "p_open" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."update_booking"("p_booking_id" "uuid", "p_seats" integer, "p_open" boolean) TO "authenticated";
+
+GRANT ALL ON FUNCTION "public"."validate_included_group_ids"() TO "service_role";
 
 GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE "public"."bookings" TO "authenticated";
 GRANT ALL ON TABLE "public"."bookings" TO "service_role";

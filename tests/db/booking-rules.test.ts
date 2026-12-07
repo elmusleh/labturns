@@ -497,4 +497,44 @@ run("booking rules (database)", () => {
     expect(hits).toEqual([true, true, true, false]);
     await service.from("rate_limits").delete().eq("key", key);
   });
+
+  it("filters generated turns by included_group_ids and rejects foreign group IDs", async () => {
+    const { data: groups } = await service.from("lab_groups").select("id").eq("project_id", P).order("sort");
+    expect((groups ?? []).length).toBeGreaterThanOrEqual(2);
+    const keepGroupId = groups![0].id;
+    const { data: sess, error: insErr } = await service
+      .from("sessions")
+      .insert({
+        project_id: P,
+        starts_at: "2027-02-10T09:00:00Z",
+        ends_at: "2027-02-10T10:00:00Z",
+        kind: "official",
+        turn_minutes: 60,
+        gap_minutes: 0,
+        included_group_ids: [keepGroupId],
+      })
+      .select("id")
+      .single();
+    expect(insErr).toBeNull();
+    try {
+      const { data: genTurns } = await service
+        .from("turns")
+        .select("id, kits!inner(lab_group_id)")
+        .eq("session_id", sess!.id);
+      expect((genTurns ?? []).length).toBeGreaterThan(0);
+      for (const t of genTurns ?? []) {
+        const kit = t.kits as unknown as { lab_group_id: string };
+        expect(kit.lab_group_id).toBe(keepGroupId);
+      }
+
+      // Cross-project or nonexistent group UUID must be rejected by validate_included_group_ids().
+      const bad = await service
+        .from("sessions")
+        .update({ included_group_ids: ["00000000-0000-0000-0000-000000000001"] })
+        .eq("id", sess!.id);
+      expect(bad.error?.code).toBe("23503");
+    } finally {
+      await service.from("sessions").delete().eq("id", sess!.id);
+    }
+  });
 });

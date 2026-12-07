@@ -473,6 +473,9 @@ isOneToOne: false
 "move_booking":
 { Args: { "p_booking_id": string,"p_group_id": string,"p_letter": string,"p_session_id": string,"p_starts_at": string }; Returns: string
                            },
+"my_home_dashboard":
+{ Args: { "p_email": string,"p_user_id": string }; Returns: Json
+                           },
 "my_roles":
 { Args: { "p_project_id"?: string }; Returns: {
               "is_admin": boolean,"is_platform_admin": boolean

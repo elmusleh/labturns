@@ -77,7 +77,7 @@ export async function applyLabTemplateToProject(
     .eq("id", projectId);
 
   // 2. Insert hardware groups and physical units (before sessions so the DB trigger generates turns automatically).
-  const createdGroups: { id: string; kitIds: string[] }[] = [];
+  const createdGroups: { id: string; name: string; kitIds: string[] }[] = [];
   for (let i = 0; i < template.hardware.length; i++) {
     const g = template.hardware[i];
     const { data: grp } = await admin
@@ -107,8 +107,23 @@ export async function applyLabTemplateToProject(
         .single();
       if (kit) kitIds.push(kit.id);
     }
-    createdGroups.push({ id: grp.id, kitIds });
+    for (const label of g.unavailable_units ?? []) {
+      await admin.from("kits").insert({
+        project_id: projectId,
+        lab_group_id: grp.id,
+        label,
+        available: false,
+      });
+    }
+    createdGroups.push({ id: grp.id, name: g.name, kitIds });
   }
+
+  const groupIdByName = new Map(createdGroups.map((g) => [g.name.toLowerCase(), g.id]));
+  const resolveIncludedGroupIds = (names: string[] | null | undefined): string[] | null => {
+    if (!names?.length) return null;
+    const ids = names.map((n) => groupIdByName.get(n.toLowerCase())).filter((id): id is string => Boolean(id));
+    return ids.length > 0 ? ids : null;
+  };
 
   // 3. Insert standalone relative sessions (turns auto-generate via sessions_generate_turns trigger).
   const createdSessionIds: string[] = [];
@@ -131,6 +146,8 @@ export async function applyLabTemplateToProject(
         max_people: s.max_people,
         turn_minutes: s.turn_minutes ?? lab.turn_minutes,
         gap_minutes: s.gap_minutes,
+        included_group_ids: resolveIncludedGroupIds(s.included_hardware),
+        cancelled: Boolean(s.cancelled),
       })
       .select("id")
       .single();
@@ -161,6 +178,7 @@ export async function applyLabTemplateToProject(
         start_date: startDate,
         ends_type: r.ends_type,
         ends_count: r.ends_type === "count" ? r.ends_count : null,
+        included_group_ids: resolveIncludedGroupIds(r.included_hardware),
         active: true,
       })
       .select("id")

@@ -64,47 +64,98 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   const [user, projects] = await Promise.all([getUser(), listProjects()]);
   const admin = createAdminClient();
   const email = user?.email.toLowerCase() ?? "";
-  const none = Promise.resolve({ data: [] as { project_id: string }[] });
-  const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
-    user ? admin.from("project_staff").select("project_id").eq("email", email) : none,
-    user ? admin.from("project_members").select("project_id").eq("user_id", user.id) : none,
-    user
-      ? admin
+
+  type FlatBooking = {
+    project_id: string;
+    seats: number;
+    turn_id: string;
+    starts_at: string;
+    ends_at: string;
+    letter: string | null;
+    hardware_name: string;
+    project_slug: string;
+    course_code: string;
+    course_name: string;
+    timezone: string;
+  };
+  type DashboardPayload = {
+    staff_project_ids: string[];
+    member_project_ids: string[];
+    bookings: FlatBooking[];
+  };
+
+  let staffIds: string[] = [];
+  let memberIds: string[] = [];
+  let flatBookings: FlatBooking[] = [];
+
+  if (user) {
+    // Single Postgres RPC when migration 20261207000400 is applied; falls back to 3 parallel queries otherwise.
+    const { data: dash, error: dashErr } = await (
+      admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: DashboardPayload | null; error: unknown }> }
+    ).rpc("my_home_dashboard", { p_user_id: user.id, p_email: email });
+    if (!dashErr && dash) {
+      staffIds = dash.staff_project_ids ?? [];
+      memberIds = dash.member_project_ids ?? [];
+      flatBookings = dash.bookings ?? [];
+    } else {
+      const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
+        admin.from("project_staff").select("project_id").eq("email", email),
+        admin.from("project_members").select("project_id").eq("user_id", user.id),
+        admin
           .from("bookings")
           .select(
             "project_id, seats, turn_id, turns!inner(starts_at, ends_at, letter, kits!inner(lab_groups!inner(name))), projects!inner(project_slug, course_code, course_name, timezone)",
           )
           .eq("user_id", user.id)
-          .eq("status", "active")
-      : none,
-  ]);
-  const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
-  const memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
-  const bookedIn = new Set((bookingRows ?? []).map((r) => r.project_id));
+          .eq("status", "active"),
+      ]);
+      staffIds = (staffRows ?? []).map((r) => r.project_id);
+      memberIds = (memberRows ?? []).map((r) => r.project_id);
+      type LegacyBookingRow = {
+        project_id: string;
+        seats: number;
+        turn_id: string;
+        turns: { starts_at: string; ends_at: string; letter: string | null; kits: { lab_groups: { name: string } } };
+        projects: { project_slug: string; course_code: string; course_name: string; timezone: string };
+      };
+      flatBookings = ((bookingRows ?? []) as unknown as LegacyBookingRow[])
+        .filter((b) => Boolean(b.turns && b.projects))
+        .map((b) => ({
+          project_id: b.project_id,
+          seats: b.seats,
+          turn_id: b.turn_id,
+          starts_at: b.turns.starts_at,
+          ends_at: b.turns.ends_at,
+          letter: b.turns.letter,
+          hardware_name: b.turns.kits.lab_groups.name,
+          project_slug: b.projects.project_slug,
+          course_code: b.projects.course_code,
+          course_name: b.projects.course_name,
+          timezone: b.projects.timezone,
+        }));
+    }
+  }
+  const staffOf = new Set(staffIds);
+  const memberOf = new Set(memberIds);
+  const bookedIn = new Set(flatBookings.map((r) => r.project_id));
 
   // Upcoming turns across every lab, soonest first, for the "Your next turns" panel.
-  type BookingRow = {
-    seats: number;
-    turn_id: string;
-    turns: { starts_at: string; ends_at: string; letter: string | null; kits: { lab_groups: { name: string } } };
-    projects: { project_slug: string; course_code: string; course_name: string; timezone: string };
-  };
   const nowMs = requestTime();
-  const nextTurns: NextTurn[] = ((bookingRows ?? []) as unknown as BookingRow[])
-    .filter((b) => b.turns && Date.parse(b.turns.ends_at) > nowMs)
-    .sort((a, b) => a.turns.starts_at.localeCompare(b.turns.starts_at))
+  const nextTurns: NextTurn[] = flatBookings
+    .filter((b) => Date.parse(b.ends_at) > nowMs)
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
     .map((b) => {
-      const hw = b.turns.kits.lab_groups.name;
+      const hw = b.hardware_name;
       return {
         turnId: b.turn_id,
-        startsAt: b.turns.starts_at,
-        endsAt: b.turns.ends_at,
+        startsAt: b.starts_at,
+        endsAt: b.ends_at,
         hardware: hw.includes(" · ") ? hw.slice(0, hw.indexOf(" · ")) : hw,
-        letter: b.turns.letter,
+        letter: b.letter,
         seats: b.seats,
-        labSlug: b.projects.project_slug,
-        labLabel: b.projects.course_code || b.projects.course_name,
-        timezone: b.projects.timezone,
+        labSlug: b.project_slug,
+        labLabel: b.course_code || b.course_name,
+        timezone: b.timezone,
       };
     });
   const canManage = (id: string) => Boolean(user?.isPlatformAdmin) || staffOf.has(id);

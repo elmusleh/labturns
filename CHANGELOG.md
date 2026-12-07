@@ -7,7 +7,19 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 
 ## [2026-12-07]
 
+### Added
+- **Site-wide `/terms` page** (`src/components/TermsNotice.tsx`, `src/app/(platform)/terms/page.tsx`, `src/lib/paths.ts`, `src/components/SiteFrame.tsx`): extracted shared `TermsNotice`, moved `terms` from `LEGACY_PROJECT_PATHS` to `PLATFORM_PATHS`, and linked the platform footer directly to `/terms` (also eliminating a `getProjectSlug()` lookup on platform pages).
+- **Live error reporting endpoint** (`src/app/api/error-report/route.ts`, `src/components/ErrorView.tsx`, `src/app/error.tsx`): client error boundaries send privacy-safe `{ path, digest }` beacons to `/api/error-report` (rate-limited, logged to Vercel Runtime Logs, and optionally forwarded to `ERROR_WEBHOOK_URL`).
+- **Home dashboard RPC & `included_group_ids` SQL guard** (`supabase/migrations/20261207000400_home_dashboard_and_group_guard.sql`, `src/app/(platform)/page.tsx`, `tests/db/booking-rules.test.ts`):
+  - `my_home_dashboard(p_user_id, p_email)` consolidates the signed-in `/` page's 3 queries (`project_staff`, `project_members`, `bookings`) into 1 Postgres round-trip (with automatic fallback if the migration isn't applied yet).
+  - `validate_included_group_ids()` trigger on `sessions` and `session_series` rejects any cross-project or nonexistent `lab_groups` UUID with `23503`.
+- **Playwright accessibility gate** (`tests/e2e/smoke.spec.ts`): updated account-deletion smoke test for `/[project]/me` → `/account#del-account` and added a heading-hierarchy & ARIA landmark check across `/`, `/contact`, `/privacy`, `/terms`, and `/impressum`.
+
 ### Changed
+- **Full-featured Sandbox / Demo & template hardware selection** (`src/lib/sandbox-template.json`, `src/lib/lab-template.ts`, `src/lib/lab-import.ts`, `src/app/[project]/admin/template/route.ts`):
+  - Lab templates now export and import `included_group_ids` (as `included_hardware` group names) on sessions and recurring series, plus optional `unavailable_units` and `cancelled` flags.
+  - Typing `demo` now showcases every LabTurns feature: distinct per-hardware group sizes (`5`, `3`, `8`), an out-of-service maintenance unit (`Cart 3`), a 15-minute handover break between turns, a full slot with room limit for Waitlist ("Notify me"), a hardware-only session, a visit-only session, a cancelled session to test Restore, a recurring weekly series, and 25 sample reservations.
+- **Account deletion rate limit** (`src/app/(platform)/actions.ts`): added a per-user `rate_limit_hit` guard (5 attempts / 15 min) on `deleteMyPlatformAccount` and `invalidateUserRoles()` on account deletion and platform-admin changes.
 - **Performance & request reduction** (`src/lib/auth.ts`, `src/lib/cache.ts`, `src/app/[project]/admin/actions.ts`, `src/app/(platform)/new/actions.ts`, `src/components/Pagination.tsx`, `src/components/AdminNav.tsx`, `src/lib/notify.ts`):
   - Cached user admin/staff role lookups (`loadRoles`) for 60s via `unstable_cache` with instant tag invalidation (`invalidateUserRoles`) on `addAdmin`, `removeAdmin`, and `createProject`, cutting the top production Postgres queries (`is_platform_admin` / `is_admin`).
   - Disabled background prefetching (`prefetch={false}`) on pagination links and admin nav tabs to eliminate unnecessary server renders and DB queries.

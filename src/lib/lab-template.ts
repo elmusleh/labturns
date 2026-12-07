@@ -16,6 +16,8 @@ const hardwareSchema = z.object({
   sort: z.number().int().min(0).max(1000).default(0),
   note: z.string().trim().max(500).nullable().optional().default(null),
   units: z.array(z.string().trim().min(1).max(60)).min(0).max(30),
+  /** Optional out-of-service units (e.g. for maintenance demos in the sandbox). */
+  unavailable_units: z.array(z.string().trim().min(1).max(60)).max(30).optional().default([]),
   /** Students per group on this hardware; older templates leave it out and use the lab value. */
   seats_per_turn: z.number().int().min(1).max(50).nullable().optional().default(null),
 });
@@ -47,6 +49,8 @@ const seriesSchema = z.object({
   start_offset_days: z.number().int().min(0).max(60).optional().default(1),
   ends_type: z.enum(["never", "count"]).optional().default("never"),
   ends_count: z.number().int().min(1).max(50).nullable().optional().default(null),
+  /** Optional hardware group names this series is restricted to (null = all hardware). */
+  included_hardware: z.array(z.string().trim().min(1).max(120)).max(20).nullable().optional().default(null),
 });
 
 const sessionSchema = z.object({
@@ -61,6 +65,10 @@ const sessionSchema = z.object({
   max_people: z.number().int().min(1).max(500).nullable().optional().default(null),
   turn_minutes: z.number().int().min(15).max(240).nullable().optional().default(null),
   gap_minutes: z.number().int().min(0).max(120).optional().default(0),
+  /** Optional hardware group names this session is restricted to (null = all hardware). */
+  included_hardware: z.array(z.string().trim().min(1).max(120)).max(20).nullable().optional().default(null),
+  /** Optional cancelled flag (used by sandbox demo to showcase cancelled/restore UX). */
+  cancelled: z.boolean().optional().default(false),
 });
 
 const sampleReservationSchema = z.object({
@@ -175,6 +183,7 @@ type ExportSeriesInput = {
   ends_type: string;
   ends_count: number | null;
   active: boolean;
+  included_group_ids?: string[] | null;
 };
 type ExportSessionInput = {
   starts_at: string;
@@ -189,6 +198,7 @@ type ExportSessionInput = {
   gap_minutes: number;
   series_id: string | null;
   cancelled: boolean;
+  included_group_ids?: string[] | null;
 };
 
 function trimHHMM(time: string): string {
@@ -223,6 +233,13 @@ export function buildExportTemplate(
         .map((r) => r.data)
     : [];
 
+  const groupNameById = new Map(groups.map((g) => [g.id, g.name]));
+  const mapIncluded = (ids: string[] | null | undefined): string[] | null => {
+    if (!ids?.length) return null;
+    const names = ids.map((id) => groupNameById.get(id)).filter((n): n is string => Boolean(n));
+    return names.length > 0 ? names : null;
+  };
+
   const hardware = groups
     .slice()
     .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name))
@@ -234,6 +251,7 @@ export function buildExportTemplate(
       units: kits
         .filter((k) => k.lab_group_id === g.id && k.available)
         .map((k) => k.label),
+      unavailable_units: [],
     }));
 
   const recurring_series = series
@@ -261,6 +279,7 @@ export function buildExportTemplate(
       start_offset_days: 1,
       ends_type: (s.ends_type === "count" && s.ends_count ? "count" : "never") as "never" | "count",
       ends_count: s.ends_type === "count" ? s.ends_count : null,
+      included_hardware: mapIncluded(s.included_group_ids),
     }));
 
   // Export upcoming standalone (non-series) sessions as relative day offsets so importing them always lands in the future.
@@ -280,6 +299,8 @@ export function buildExportTemplate(
       max_people: s.max_people,
       turn_minutes: s.turn_minutes,
       gap_minutes: s.gap_minutes,
+      included_hardware: mapIncluded(s.included_group_ids),
+      cancelled: false,
     }));
 
   return {

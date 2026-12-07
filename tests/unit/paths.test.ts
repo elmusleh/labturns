@@ -66,7 +66,7 @@ describe("old and misspelt project URLs", () => {
     expect(go("/me/ics")).toBe("/mro-m-1-f26/me/ics");
     expect(go("/admin/settings")).toBe("/mro-m-1-f26/admin/settings");
     expect(go("/now")).toBe("/mro-m-1-f26/now");
-    expect(go("/terms")).toBe("/mro-m-1-f26/terms");
+    expect(go("/terms")).toBeNull(); // site-wide terms of use, not a lab page
     expect(go("/privacy")).toBeNull(); // site-wide privacy notice, not a lab page
     expect(go("/help")).toBe("/mro-m-1-f26/guide");
     expect(go("/book", null)).toBeNull();

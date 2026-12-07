@@ -103,10 +103,39 @@ test("a student signs in, books, frees the seat and deletes the account", async 
   await expect(page.locator("#your-labs").getByRole("link", { name: "Open", exact: true }).first()).toHaveAttribute("href", `/${CODE}`);
   await page.goto(`/${CODE}/me`);
 
-  // GDPR self-service: delete the account via typed confirmation, then signed out.
+  // GDPR self-service: follow the link to My account, delete via typed confirmation, then signed out.
+  await page.getByRole("link", { name: /My account/ }).click();
+  await expect(page).toHaveURL(/\/account/);
   await page.getByRole("button", { name: "Delete my account" }).click();
   await page.getByLabel("Type your email to confirm").fill(email);
   await page.getByRole("button", { name: "Yes, permanently delete" }).click();
-  await expect(page).toHaveURL(new RegExp(`/${CODE}`));
+  await expect(page).toHaveURL(/\/\?ok=account_deleted/);
   await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
+});
+
+test("public platform pages render with clean heading hierarchy and ARIA landmarks", async ({ page }) => {
+  for (const path of ["/", "/contact", "/privacy", "/terms", "/impressum"]) {
+    const res = await page.goto(path, { waitUntil: "domcontentloaded" });
+    expect(res?.status(), `${path} status`).toBe(200);
+    const audit = await page.evaluate(() => {
+      const headings = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6")].map((h) => Number(h.tagName[1]));
+      const skipped: number[] = [];
+      for (let i = 1; i < headings.length; i++) {
+        if (headings[i] > headings[i - 1] + 1) skipped.push(headings[i]);
+      }
+      const brokenLabelledBy = [...document.querySelectorAll("[aria-labelledby]")]
+        .filter((el) => !document.getElementById(el.getAttribute("aria-labelledby") ?? ""))
+        .map((el) => el.getAttribute("aria-labelledby"));
+      return {
+        h1Count: document.querySelectorAll("h1").length,
+        mainCount: document.querySelectorAll("main").length,
+        skipped,
+        brokenLabelledBy,
+      };
+    });
+    expect(audit.h1Count, `${path} h1 count`).toBe(1);
+    expect(audit.mainCount, `${path} main count`).toBe(1);
+    expect(audit.skipped, `${path} skipped heading levels`).toEqual([]);
+    expect(audit.brokenLabelledBy, `${path} broken aria-labelledby`).toEqual([]);
+  }
 });

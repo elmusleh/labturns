@@ -2,13 +2,15 @@
 
 import { redirect } from "next/navigation";
 import { getUser, requirePlatformAdmin, requireUser } from "@/lib/auth";
-import { invalidateProjectCache, invalidateScheduleCache } from "@/lib/cache";
+import { invalidateProjectCache, invalidateScheduleCache, invalidateUserRoles } from "@/lib/cache";
 import { isValidEmail, normaliseEmail } from "@/lib/domain";
+import { env } from "@/lib/env";
 import { isDemoCode, parseProjectCode, projectHref } from "@/lib/paths";
 import { rememberProject } from "@/lib/project";
 import { getProjectByFormerSlug, getProjectBySlug } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { hashKey } from "@/lib/tokens";
 import {
   getClientIp,
   getOpenLabMissCount,
@@ -109,6 +111,12 @@ export async function deleteMyPlatformAccount(f: FormData) {
   const user = await requireUser();
   const admin = createAdminClient();
   const email = user.email.toLowerCase();
+  const { data: allowed } = await admin.rpc("rate_limit_hit", {
+    p_key: `del_account:${hashKey(user.id, env.appSecret())}`,
+    p_limit: 5,
+    p_window_seconds: 900,
+  });
+  if (allowed === false) redirect("/account?error=rate_limited#del-account");
   const typed = String(f.get("confirm") ?? "").trim().toLowerCase();
   if (typed !== email) redirect("/account?error=confirm_code_mismatch#del-account");
 
@@ -143,6 +151,7 @@ export async function deleteMyPlatformAccount(f: FormData) {
   await admin.from("project_staff").delete().eq("email", email);
   const { error } = await admin.auth.admin.deleteUser(user.id);
   if (error) redirect("/account?error=unknown#del-account");
+  invalidateUserRoles(email);
 
   const supabase = await createClient();
   await supabase.auth.signOut();
@@ -156,6 +165,7 @@ export async function addPlatformAdmin(f: FormData) {
   if (!isValidEmail(email)) redirect("/account?error=invalid_email#platform-admins");
   const supabase = await createClient();
   const { error } = await supabase.from("platform_admins").insert({ email, added_by: me.email });
+  if (!error || error.code === "23505") invalidateUserRoles(email);
   redirect(error && error.code !== "23505" ? "/account?error=unknown#platform-admins" : "/account?ok=saved#platform-admins");
 }
 

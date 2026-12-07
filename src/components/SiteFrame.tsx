@@ -7,7 +7,6 @@ import { getUser } from "@/lib/auth";
 import { PLATFORM_NAME, projectLabel, projectShortName } from "@/lib/brand";
 import { getRepoUrl } from "@/lib/legal";
 import { projectHref } from "@/lib/paths";
-import { getProjectSlug } from "@/lib/project";
 import { getPublicSettings } from "@/lib/public";
 
 const COPYRIGHT_YEAR = 2026;
@@ -46,7 +45,6 @@ async function Nav({ slug }: { slug: string | null }) {
 
 /** One quiet line: copyright, last deploy date, and the site-wide legal and contact links. */
 async function Footer({ slug }: { slug: string | null }) {
-  const legal = slug ?? (await getProjectSlug());
   const repoUrl = getRepoUrl();
   const link = "muted no-underline hover:text-accent hover:underline";
   return (
@@ -69,7 +67,7 @@ async function Footer({ slug }: { slug: string | null }) {
         </span>
         <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 md:justify-end">
           <Link className={link} href={slug ? projectHref(slug, "/privacy") : "/privacy"}>Privacy</Link>
-          <Link className={link} href={projectHref(legal, "/terms")}>Terms</Link>
+          <Link className={link} href={slug ? projectHref(slug, "/terms") : "/terms"}>Terms</Link>
           <Link className={link} href="/impressum">Legal notice</Link>
           {/* LabTurns itself (the operator). Each lab's own staff is "Lab contact" in the Account menu. */}
           <Link className={link} href="/contact">Contact</Link>
