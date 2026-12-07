@@ -20,9 +20,10 @@ export function pageWindow(current: number, total: number): (number | "…")[] {
 }
 
 /**
- * Shared list footer for every paginated list: the page buttons centred, with one quiet line under them
- * ("Showing 1–10 of 23 · Show [10] per page"). The per-page control sits here rather than in the top toolbar
- * because people reach for it only after reaching the end of a page.
+ * Shared list footer for every paginated list. Desktop: one row with "Showing 1–10 of 23" on the left, the
+ * page buttons centred, and "Show [10] per page" on the right (the common data-table pattern). Phones: the
+ * three stack in reading order: count, pages, per page. The per-page control sits here rather than in the
+ * top toolbar because people reach for it only after reaching the end of a page.
  * Renders nothing when there is one page and no per-page control.
  */
 export function Pagination({
@@ -40,7 +41,7 @@ export function Pagination({
   label?: string;
   totalItems?: number;
   pageSize?: number;
-  /** Optional <PageSizeSelect>, shown on the summary line. */
+  /** Optional <PageSizeSelect>, shown on the right (below the pages on phones). */
   perPageControl?: ReactNode;
 }) {
   if (totalPages <= 1 && !perPageControl) return null;
@@ -54,9 +55,23 @@ export function Pagination({
   const btnDisabled = "border-line/60 bg-surface-muted text-muted opacity-55 cursor-not-allowed";
 
   return (
-    <nav aria-label={label} className="no-print flex flex-col items-center gap-2.5 pt-2">
+    <nav
+      aria-label={label}
+      className="no-print grid grid-cols-1 items-center justify-items-center gap-3 border-t border-line pt-4 sm:grid-cols-[1fr_auto_1fr]"
+    >
+      <p className="muted order-1 text-xs tabular-nums sm:justify-self-start">
+        {start !== null && end !== null && totalItems !== undefined ? (
+          <>
+            Showing <b className="text-fg">{start}–{end}</b> of <b className="text-fg">{totalItems}</b>
+          </>
+        ) : (
+          <>
+            Page <b className="text-fg">{page}</b> of <b className="text-fg">{totalPages}</b>
+          </>
+        )}
+      </p>
       {totalPages > 1 && (
-        <ul className="flex flex-wrap items-center justify-center gap-1">
+        <ul className="order-2 flex flex-wrap items-center justify-center gap-1">
           <li>
             {page > 1 ? (
               <Link href={hrefFor(page - 1)} aria-label="Previous page" className={`${btnBase} ${btnIdle} gap-1 px-3`}>
@@ -102,25 +117,8 @@ export function Pagination({
           </li>
         </ul>
       )}
-      <div className="muted flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs tabular-nums">
-        <p>
-          {start !== null && end !== null && totalItems !== undefined ? (
-            <>
-              Showing <b className="text-fg">{start}–{end}</b> of <b className="text-fg">{totalItems}</b>
-            </>
-          ) : (
-            <>
-              Page <b className="text-fg">{page}</b> of <b className="text-fg">{totalPages}</b>
-            </>
-          )}
-        </p>
-        {perPageControl && (
-          <>
-            <span aria-hidden="true">·</span>
-            {perPageControl}
-          </>
-        )}
-      </div>
+      {totalPages <= 1 && <span className="order-2 hidden sm:block" aria-hidden="true" />}
+      {perPageControl && <div className="order-3 sm:justify-self-end">{perPageControl}</div>}
     </nav>
   );
 }
