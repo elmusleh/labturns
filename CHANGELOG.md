@@ -7,6 +7,13 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 
 ## [2026-12-07]
 
+### Added
+- **Site-wide privacy notice at `/privacy`** (`src/app/(platform)/privacy/page.tsx`, `src/components/PrivacyNotice.tsx`, `src/app/[project]/privacy/page.tsx`, `src/lib/paths.ts`):
+  - Moved the notice into a shared `PrivacyNotice` component. Outside a lab it links to the legal notice and **Account** instead of a lab's contact and **My bookings** pages, and marks no cleanup mode as active.
+  - `/privacy` is now a platform page (no longer redirected to the default lab). The sign-in page and the footer outside a lab link to it; inside a lab they still link to `/<lab>/privacy`.
+- **Wrong-domain warning on sign-in** (`src/components/LoginEmailField.tsx`, `src/lib/login.ts`): for a domain-restricted lab, an address outside its domains shows a warning when leaving the field (and on every edit after that). It never blocks sign-in, since lab staff may use other addresses.
+- **Sign-in Playwright spec** (`tests/e2e/login.spec.ts`) covering the Sandbox, lab and plain sign-in wording, the domain warning, the header Sign in link, and `/privacy`.
+
 ### Changed
 - **New landing page** (`src/app/(platform)/page.tsx`, `src/components/home/HeroPreview.tsx`, `src/components/home/LandingStory.tsx`, `src/components/LabPager.tsx`, `src/components/RecentProjects.tsx`):
   - Compact hero, **Fair turns on shared lab hardware**, with the lab code box, **Create a lab**, **Try the demo**, and an illustrative schedule card on large screens (hidden on phones). Signed-in users see a minimal **Open or create a lab** card instead (code box and both buttons on one row).
@@ -36,6 +43,8 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
   - Replaced the boxed Sandbox and domain notes inside the sign-in form with one plain line under the **Sign in** heading that fits where you are going (Sandbox lab, creating a lab, a named lab, or a general sign-in).
   - The email field now shows one hint: the lab's accepted domains (`This lab accepts @… email addresses.`) with a matching `you@<domain>` placeholder, or `Any email address works.` with `you@example.com` for open labs and general sign-in.
   - Logged-out **Book** buttons on a lab schedule now pass `?next=<lab>` to sign-in, so the lab's name and domain hint appear.
+  - The header **Sign in** button now returns you to the page you were on (`signInHref()`), so a lab's wording and domains also show when signing in from the header (`src/components/SiteNav.tsx`).
+  - Join links (`/claim/…`) get their own intro line: **Sign in to claim your seat.**
 
 ## [2026-12-06]
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cooldownLeft, loginCopy, RESEND_COOLDOWN_SECONDS } from "@/lib/login";
+import { cooldownLeft, domainWarning, loginCopy, RESEND_COOLDOWN_SECONDS, signInHref } from "@/lib/login";
 
 describe("cooldownLeft", () => {
   const sent = 1_000_000;
@@ -40,9 +40,40 @@ describe("loginCopy", () => {
     expect(c.placeholder).toBe("you@example.com");
     expect(c.hint).toBe("Any email address works.");
   });
+  it("asks teammates to claim their seat on a join link", () => {
+    expect(loginCopy("/claim/abc.def", null, true).intro).toBe("Sign in to claim your seat.");
+  });
   it("shows no hint on a closed-signup deployment without a lab", () => {
     const c = loginCopy("/", null, false);
     expect(c.intro).toMatch(/No password needed/);
     expect(c.hint).toBeNull();
+  });
+});
+
+describe("domainWarning", () => {
+  const domains = ["stud.th-deg.de", "@TH-DEG.de"];
+  it("stays quiet for allowed addresses, any case", () => {
+    expect(domainWarning("Max@Stud.TH-DEG.de ", domains)).toBeNull();
+    expect(domainWarning("prof@th-deg.de", domains)).toBeNull();
+  });
+  it("stays quiet for open labs and incomplete addresses", () => {
+    expect(domainWarning("me@gmail.com", [])).toBeNull();
+    expect(domainWarning("me@", domains)).toBeNull();
+  });
+  it("warns, without blocking, for another domain", () => {
+    expect(domainWarning("Me@Gmail.com", domains)).toBe(
+      "@gmail.com addresses can't book in this lab. You can still sign in, but use one of the addresses above to book.",
+    );
+  });
+});
+
+describe("signInHref", () => {
+  it("returns to the current page after sign-in", () => {
+    expect(signInHref("/mro-m-1-f26/guide")).toBe("/login?next=%2Fmro-m-1-f26%2Fguide");
+    expect(signInHref("/demo")).toBe("/login?next=%2Fdemo");
+  });
+  it("uses plain /login from the home page and the sign-in page", () => {
+    expect(signInHref("/")).toBe("/login");
+    expect(signInHref("/login")).toBe("/login");
   });
 });

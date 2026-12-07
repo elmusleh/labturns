@@ -4,6 +4,7 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Icon, type IconName } from "@/components/Icon";
+import { signInHref } from "@/lib/login";
 import { pathInProject } from "@/lib/paths";
 
 /** Zero-layout-shift inline pending cue while a nav destination loads. */
@@ -185,7 +186,7 @@ export function SiteNav({
             </div>
           </details>
         ) : (
-          <Link href="/login" className="btn btn-sm !gap-1.5">
+          <Link href={signInHref(full)} className="btn btn-sm !gap-1.5">
             <Icon name="login" />
             Sign in
           </Link>

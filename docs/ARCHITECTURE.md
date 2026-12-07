@@ -16,6 +16,7 @@ LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scope
 | `/r/[token]` | Signed one-click manage / free-seat link (used in reminder & notification emails; works without signing in). |
 | `/claim/[token]` | Signed join-group link shared by a team booker so teammates can claim 1 seat independently. |
 | `/impressum` | Platform-level Legal notice (§ 18(2) MStV), populated from `OPERATOR_*` environment variables (`src/lib/legal.ts`). |
+| `/privacy` | Site-wide privacy notice (shared `PrivacyNotice` component, also rendered per lab at `/[project]/privacy`); linked from sign-in and the footer outside a lab. |
 
 ### Lab routes (`src/app/[project]/`)
 | Route | Purpose |

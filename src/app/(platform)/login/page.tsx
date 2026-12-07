@@ -4,15 +4,15 @@ import { redirect } from "next/navigation";
 import { Flash } from "@/components/Flash";
 import { ResendButton } from "@/components/ResendButton";
 import { HumanCheckButton } from "@/components/HumanCheckButton";
+import { LoginEmailField } from "@/components/LoginEmailField";
 import { PasteButton } from "@/components/PasteButton";
 import { SubmitButton } from "@/components/SubmitButton";
 import { getUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { CODE_LIFETIME_MINUTES, cooldownLeft, loginCopy, safeNext } from "@/lib/login";
-import { isValidProjectSlug } from "@/lib/paths";
+import { isValidProjectSlug, projectHref } from "@/lib/paths";
 import { getProjectBySlug } from "@/lib/public";
 import { requestCode, resendCode, startOver, verifyCode } from "./actions";
-import { projectPath } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -31,7 +31,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const targetLab = isValidProjectSlug(firstSeg) ? await getProjectBySlug(firstSeg) : null;
   const lab = targetLab && targetLab.status !== "draft" ? { name: targetLab.course_name, domains: targetLab.allowed_domains } : null;
 
-  const privacyHref = await projectPath("/privacy");
+  const privacyHref = lab && targetLab ? projectHref(targetLab.project_slug, "/privacy") : "/privacy";
   const jar = await cookies();
   const pending = jar.get("labturns_login_email")?.value;
   const step = sp.step === "code" && pending ? "code" : "email";
@@ -50,15 +50,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       {step === "email" ? (
         <form action={requestCode} className="card flex flex-col gap-4">
           <input type="hidden" name="next" value={next} />
-          <div>
-            <label className="label" htmlFor="email">Email address</label>
-            <input
-              id="email" name="email" type="email" required autoComplete="email" inputMode="email"
-              placeholder={copy.placeholder} className="field" defaultValue={pending}
-              aria-describedby={copy.hint ? "email-hint" : undefined}
-            />
-            {copy.hint && <p id="email-hint" className="muted mt-1.5 text-sm">{copy.hint}</p>}
-          </div>
+          <LoginEmailField placeholder={copy.placeholder} hint={copy.hint} domains={lab?.domains ?? []} defaultValue={pending} />
           <HumanCheckButton siteKey={siteKey} pendingLabel="Sending…">Send me a sign-in code</HumanCheckButton>
           <p className="muted text-sm">
             You stay signed in on this device afterwards. We store only your email, your bookings and the labs you open. See{" "}

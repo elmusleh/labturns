@@ -68,7 +68,7 @@ async function Footer({ slug }: { slug: string | null }) {
           )}
         </span>
         <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 md:justify-end">
-          <Link className={link} href={projectHref(legal, "/privacy")}>Privacy</Link>
+          <Link className={link} href={slug ? projectHref(slug, "/privacy") : "/privacy"}>Privacy</Link>
           <Link className={link} href={projectHref(legal, "/terms")}>Terms</Link>
           <Link className={link} href="/impressum">Legal notice</Link>
           <Link className={link} href={projectHref(legal, "/contact")}>Contact</Link>

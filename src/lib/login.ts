@@ -1,5 +1,5 @@
 /** Shared sign-in timing and copy, used by the server actions, the countdown and the sign-in page. */
-import { formatDomainList } from "@/lib/domain";
+import { emailDomain, formatDomainList, isValidEmail, normaliseEmail } from "@/lib/domain";
 
 /** Seconds a student must wait before asking for another sign-in email. Matches Supabase's per-address limit. */
 export const RESEND_COOLDOWN_SECONDS = 60;
@@ -35,12 +35,28 @@ export function loginCopy(next: string, lab: LoginLab | null, openSignup: boolea
       ? "Sign in to open your private Sandbox lab with full student and admin access. It is deleted after 7 days."
       : path === "/new"
         ? "Sign in to create your lab."
-        : lab
-          ? `Sign in to continue to ${lab.name}.`
-          : "No password needed. We'll email you a sign-in code.";
+        : path.startsWith("/claim/")
+          ? "Sign in to claim your seat."
+          : lab
+            ? `Sign in to continue to ${lab.name}.`
+            : "No password needed. We'll email you a sign-in code.";
 
   if (domains.length > 0) {
     return { intro, placeholder: `you@${domains[0]}`, hint: `This lab accepts ${formatDomainList(domains)} email addresses.` };
   }
   return { intro, placeholder: "you@example.com", hint: openSignup ? "Any email address works." : null };
+}
+
+/** Non-blocking warning when a typed address is outside a restricted lab's domains; null while it fits or isn't a full address yet. */
+export function domainWarning(email: string, domains: string[]): string | null {
+  const clean = domains.map((d) => d.replace(/^@/, "").toLowerCase()).filter(Boolean);
+  const e = normaliseEmail(email);
+  if (clean.length === 0 || !isValidEmail(e) || clean.includes(emailDomain(e))) return null;
+  return `@${emailDomain(e)} addresses can't book in this lab. You can still sign in, but use one of the addresses above to book.`;
+}
+
+/** Sign-in link that brings you back to `current` afterwards (plain /login from the home page or /login itself). */
+export function signInHref(current: string): string {
+  const next = safeNext(current);
+  return next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
 }

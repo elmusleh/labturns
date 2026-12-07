@@ -13,7 +13,7 @@ export const RESERVED_SLUGS = [
 ] as const;
 
 /** First path segments that used to be project pages before project URLs; they redirect to the current project. */
-export const LEGACY_PROJECT_PATHS = ["admin", "book", "contact", "guide", "help", "me", "now", "privacy", "schedule", "terms"] as const;
+export const LEGACY_PROJECT_PATHS = ["admin", "book", "contact", "guide", "help", "me", "now", "schedule", "terms"] as const;
 
 /** Fallback when the settings row can't be read (fresh DB); matches the migration's first value. */
 export const DEFAULT_PROJECT_SLUG = "mro-m-1-f26";
@@ -47,7 +47,7 @@ export function pathInProject(pathname: string, slug: string): string {
 }
 
 /** Top-level segments that are platform pages, never a project code; the proxy leaves them alone. */
-export const PLATFORM_PATHS = ["account", "api", "auth", "claim", "demo", "impressum", "login", "new", "r"] as const;
+export const PLATFORM_PATHS = ["account", "api", "auth", "claim", "demo", "impressum", "login", "new", "privacy", "r"] as const;
 
 const LEGACY = new Set<string>(LEGACY_PROJECT_PATHS);
 const PLATFORM = new Set<string>(PLATFORM_PATHS);
