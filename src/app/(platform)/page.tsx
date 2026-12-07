@@ -293,7 +293,6 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
           <p className="muted flex items-center gap-1.5 text-sm">
             <Icon name="calendar" />
             {p.next_session_at ? <>Next session {formatShortDay(p.next_session_at)}</> : "No upcoming sessions"}
-            {hasBookings && <span className="ml-auto text-xs font-semibold text-good">Booked</span>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-line/70 pt-3">
