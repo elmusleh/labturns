@@ -185,16 +185,20 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   const hero = user ? (
     <section aria-labelledby="open-title" className="flex flex-col gap-3">
       {/* Same header pattern as the admin pages: title on the left, the create action on the right. */}
-      <div className="flex flex-col gap-0.5">
-        <div className="flex items-center justify-between gap-3">
-          <h1 id="open-title" className="min-w-0 text-xl font-extrabold sm:text-2xl">Open or create a lab</h1>
-          <Link href={createHref} className="btn btn-sm shrink-0 sm:!min-h-10 sm:!px-4 sm:!text-base">
+      <div className="flex flex-col gap-1">
+        {/* No name here: LabTurns stores email addresses only. */}
+        <p className="eyebrow">Welcome back</p>
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+          <div className="min-w-0">
+            <h1 id="open-title" className="text-3xl font-extrabold">Open or create a lab</h1>
+            <p className="muted mt-1">Join a lab with its code or link, or start your own.</p>
+          </div>
+          <Link href={createHref} className="btn shrink-0">
             <Icon name="plus" />
             Create a lab
           </Link>
         </div>
-        <p className="muted text-sm">Join a lab with its code or link, or start your own.</p>
-        <p className="muted text-sm">
+        <p className="muted mt-1.5 text-sm">
           New here? Type <code className="font-mono text-fg">demo</code> below, or{" "}
           <Link href="/demo" className="link font-semibold">open it directly →</Link>
         </p>
