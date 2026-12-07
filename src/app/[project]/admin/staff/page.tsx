@@ -82,16 +82,24 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
                       <SubmitButton className="btn-secondary btn-sm" pendingLabel="Saving…">Make coordinator</SubmitButton>
                     </form>
                   )}
-                  <EditStaffModal action={updateStaffProfile} email={a.email} title={a.title} room={a.room} titleSuggestions={titleSuggestions} />
-                  {list.length > 1 && (
-                    <Confirm label="Remove" title="Remove staff access?" className="btn-secondary btn-sm">
-                      <p><b>{a.email}</b> will no longer be able to open this lab&apos;s admin pages.</p>
-                      <form action={removeAdmin}>
-                        <input type="hidden" name="email" value={a.email} />
-                        <button className="btn-danger" type="submit">Remove access</button>
-                      </form>
-                    </Confirm>
-                  )}
+                  <EditStaffModal
+                    action={updateStaffProfile}
+                    email={a.email}
+                    title={a.title}
+                    room={a.room}
+                    titleSuggestions={titleSuggestions}
+                    dangerAction={
+                      list.length > 1 ? (
+                        <Confirm label="Remove staff" title="Remove staff access?">
+                          <p><b>{a.email}</b> will no longer be able to open this lab&apos;s admin pages.</p>
+                          <form action={removeAdmin}>
+                            <input type="hidden" name="email" value={a.email} />
+                            <button className="btn-danger" type="submit">Remove access</button>
+                          </form>
+                        </Confirm>
+                      ) : undefined
+                    }
+                  />
                 </div>
               </li>
             );

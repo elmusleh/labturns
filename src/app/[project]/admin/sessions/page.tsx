@@ -7,7 +7,6 @@ import { Confirm } from "@/components/Confirm";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { EditSeriesModal } from "@/components/EditSeriesModal";
 import { Flash } from "@/components/Flash";
-import { SessionHardwareModal } from "@/components/HardwarePicker";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
@@ -44,7 +43,6 @@ import {
   setSeriesActive,
   setSessionCancelled,
   updateSeriesFuture,
-  updateSessionHardware,
   updateSessionRoom,
 } from "../actions";
 import { projectPath, requireProject } from "@/lib/project";
@@ -236,7 +234,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
         actions={
           <>
             <SessionSettingsModal
-              defaults={{ turnMinutes: project.turn_minutes, gapMinutes: project.default_gap_minutes, seats: project.seats_per_turn }}
+              defaults={{ turnMinutes: project.turn_minutes, gapMinutes: project.default_gap_minutes }}
               saveDefaultsAction={saveSessionDefaults}
               types={savedTypes.map((label) => ({
                 label,
@@ -488,13 +486,25 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                     when={`${formatShortDay(s.starts_at, tz)} · ${formatRange(s.starts_at, s.ends_at, tz)}`}
                     types={rowTypes}
                     knownRooms={knownRooms}
+                    hardwareGroups={hardwareGroups}
+                    bookedCounts={bookedCountsBySession.get(s.id) ?? {}}
+                    bookedTotal={booked}
+                    past={past}
+                    defaultTurnMinutes={project.turn_minutes}
+                    defaultGapMinutes={project.default_gap_minutes}
                     initial={{
                       title: s.title ?? "",
                       kind: kindLabel,
+                      day: sessionDay,
+                      start: formatTime(s.starts_at, tz),
+                      end: formatTime(s.ends_at, tz),
+                      turnMinutes: s.turn_minutes,
+                      gapMinutes: s.gap_minutes ?? 0,
                       room: s.room ?? "",
                       maxPeople: s.max_people ? String(s.max_people) : "",
                       contact: s.contact ?? "",
                       note: s.note ?? "",
+                      includedGroupIds: s.included_group_ids,
                     }}
                     dangerActions={
                       <>
@@ -596,16 +606,6 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                       <Link className="btn-secondary btn-sm" href={`${base}/admin/bookings?session=${s.id}`}>
                         Bookings{booked > 0 && <span className="ml-1 rounded-full bg-accent-soft px-1.5 text-xs tabular-nums text-accent">{booked}</span>}
                       </Link>
-                      {!past && hardwareGroups.length > 0 && (
-                        <SessionHardwareModal
-                          action={updateSessionHardware}
-                          sessionId={s.id}
-                          sessionLabel={`${formatShortDay(s.starts_at, tz)} · ${formatRange(s.starts_at, s.ends_at, tz)}`}
-                          groups={hardwareGroups}
-                          includedGroupIds={s.included_group_ids}
-                          bookedCounts={bookedCountsBySession.get(s.id) ?? {}}
-                        />
-                      )}
                       <AddSessionModal
                         contactSuggestions={contactSuggestions}
                         action={addSession}
@@ -613,6 +613,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         defaultTurnMinutes={project.turn_minutes}
                         defaultGapMinutes={project.default_gap_minutes}
                         availableUnits={availableUnits ?? 0}
+                        hardwareGroups={hardwareGroups}
                         rollingLimit={project.schedule_open_sessions_limit}
                         sessionTypes={savedTypes}
                         knownRooms={knownRooms}

@@ -48,7 +48,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       </div>
       <Flash ok={sp.ok} error={sp.error} />
       {step === "email" ? (
-        <form action={requestCode} className="card flex flex-col gap-4">
+        <form action={requestCode} autoComplete="on" className="card flex flex-col gap-4">
           <input type="hidden" name="next" value={next} />
           <LoginEmailField placeholder={copy.placeholder} hint={copy.hint} domains={lab?.domains ?? []} defaultValue={pending} />
           <HumanCheckButton siteKey={siteKey} pendingLabel="Sending…">Send me a sign-in code</HumanCheckButton>

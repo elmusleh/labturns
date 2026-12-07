@@ -202,7 +202,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                 );
                 if (view === "compact") {
                   return (
-                    <li key={g.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                    <li key={g.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
                       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                         <span className="font-semibold">{cleanName}</span>
                         {labsLabel && (
@@ -215,13 +215,13 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                         {` · ${g.seats_per_turn} per group`}
                         {inService > 0 ? ` · ${inService * g.seats_per_turn} per slot` : ""}
                       </span>
-                      {edit}
+                      <div className="self-start sm:self-auto">{edit}</div>
                     </li>
                   );
                 }
                 return (
                   <li key={g.id} className="card flex flex-col gap-3" aria-labelledby={`g-${g.id}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                    <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between sm:gap-x-3">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <h3 id={`g-${g.id}`} className="text-lg font-semibold">{cleanName}</h3>
                         {labsLabel && (

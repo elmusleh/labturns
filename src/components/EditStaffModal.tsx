@@ -1,13 +1,12 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/Icon";
-import { SubmitButton } from "@/components/SubmitButton";
 
 /**
- * Edit one staff member's title and room. Email only, no names: the title and room are what
- * students see (on the Contact page, if the person chose to be listed) and what the session
- * contact picker suggests.
+ * Edit one staff member's title and room, with optional destructive removal in the footer.
+ * Email only, no names: the title and room are what students see (on the Contact page, if the
+ * person chose to be listed) and what the session contact picker suggests.
  */
 export function EditStaffModal({
   action,
@@ -15,15 +14,18 @@ export function EditStaffModal({
   title,
   room,
   titleSuggestions,
+  dangerAction,
 }: {
   action: (formData: FormData) => Promise<void>;
   email: string;
   title: string | null;
   room: string | null;
   titleSuggestions: string[];
+  dangerAction?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const uid = useId();
+  const formId = `${uid}-form`;
   const headingId = `${uid}-heading`;
   const [formKey, setFormKey] = useState(0);
   const field = "field !min-h-10 !py-1.5 text-sm";
@@ -58,8 +60,7 @@ export function EditStaffModal({
         }}
         className="m-auto max-h-[94dvh] w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl ring-1 ring-black/5 backdrop:bg-black/55 backdrop:backdrop-blur-[2px] sm:w-[min(30rem,calc(100vw-3rem))] dark:ring-white/10"
       >
-        <form key={formKey} action={handleAction} className="flex max-h-[92vh] flex-col">
-          <input type="hidden" name="email" value={email} />
+        <div className="flex max-h-[92vh] flex-col">
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 pt-4 pb-3.5">
             <div className="min-w-0 flex-1">
               <h2 id={headingId} className="text-lg font-bold">Edit staff</h2>
@@ -70,7 +71,8 @@ export function EditStaffModal({
             </button>
           </div>
 
-          <div className="flex flex-col gap-3 overflow-y-auto px-5 py-4">
+          <form key={formKey} id={formId} action={handleAction} className="flex flex-col gap-3 overflow-y-auto px-5 py-4">
+            <input type="hidden" name="email" value={email} />
             <div>
               <label className="label text-xs" htmlFor={`${uid}-title`}>Title (optional)</label>
               <input
@@ -96,15 +98,20 @@ export function EditStaffModal({
               Students see the title and room next to this email when the person lists themselves on the Contact page, and when
               they&apos;re picked as a session contact.
             </p>
-          </div>
+          </form>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-5 py-3">
-            <button type="button" className="btn-secondary btn-sm" onClick={() => dialog.current?.close()}>
-              Cancel
-            </button>
-            <SubmitButton className="btn btn-sm" pendingLabel="Saving…">Save</SubmitButton>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-5 py-3">
+            <div className="flex flex-wrap items-center gap-2">{dangerAction}</div>
+            <div className="ml-auto flex items-center gap-2">
+              <button type="button" className="btn-secondary btn-sm" onClick={() => dialog.current?.close()}>
+                Cancel
+              </button>
+              <button type="submit" form={formId} className="btn btn-sm">
+                Save
+              </button>
+            </div>
           </div>
-        </form>
+        </div>
       </dialog>
     </>
   );

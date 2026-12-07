@@ -257,11 +257,13 @@ export function HardwarePickerField({
   groups,
   value,
   onChange,
+  lockedCounts,
   subtitle = "Choose which hardware options students can book in this session.",
 }: {
   groups: HardwareOption[];
   value: string[] | null;
   onChange: (next: string[] | null) => void;
+  lockedCounts?: Record<string, number>;
   subtitle?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -340,6 +342,7 @@ export function HardwarePickerField({
           setMode={setDraftMode}
           selected={draftSelected}
           setSelected={setDraftSelected}
+          lockedCounts={lockedCounts}
           query={query}
           setQuery={setQuery}
           onClose={() => dialog.current?.close()}

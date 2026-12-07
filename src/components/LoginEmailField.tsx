@@ -25,8 +25,18 @@ export function LoginEmailField({ placeholder, hint, domains, defaultValue }: Pr
     <div>
       <label className="label" htmlFor="email">Email address</label>
       <input
-        id="email" name="email" type="email" required autoComplete="email" inputMode="email"
-        placeholder={placeholder} className="field" value={value}
+        id="email"
+        name="email"
+        type="email"
+        required
+        autoComplete="username"
+        inputMode="email"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        placeholder={placeholder}
+        className="field"
+        value={value}
         onChange={(e) => setValue(e.target.value)}
         onBlur={() => setChecked(true)}
         aria-describedby={describedBy}

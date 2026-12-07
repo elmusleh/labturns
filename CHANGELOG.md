@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-DD`).
 
+## [Unreleased]
+
+### Changed
+- **Sign-in autofill for desktop & mobile password managers** (`src/components/LoginEmailField.tsx`, `src/app/(platform)/login/page.tsx`): switched the login email input to `autoComplete="username"` with `type="email"`, `inputMode="email"`, `autoCapitalize="none"`, `autoCorrect="off"`, and `spellCheck={false}` inside an `autoComplete="on"` form so both mobile/desktop password managers and email keyboards recognize it reliably.
+- **Consistent mobile Hardware cards** (`src/app/[project]/admin/hardware/page.tsx`): stacked the hardware summary line (`units in service · students per group · per slot`) cleanly onto its own row on small screens (`< sm`) so cards align consistently regardless of hardware name length.
+- **Cleaner Admin → Staff rows** (`src/app/[project]/admin/staff/page.tsx`, `src/components/EditStaffModal.tsx`): moved **Remove staff** (with confirmation) into the bottom-left footer of **Edit staff**, matching **Edit hardware** and **Edit session**.
+- **Scalable Schedule Filter dropdowns** (`src/components/ScheduleFilterButton.tsx`): converted **Hardware / activity**, **Session type**, and **Room** from chip lists into `<select>` dropdowns so the Filter dialog stays compact as labs add more hardware, rooms, or session types.
+- **Unified Admin → Sessions editing, Session settings & Add session UX** (`src/components/EditSessionModal.tsx`, `src/components/HardwarePicker.tsx`, `src/components/SessionSettingsModal.tsx`, `src/components/AddSessionModal.tsx`, `src/app/[project]/admin/sessions/page.tsx`, `src/app/[project]/admin/actions.ts`):
+  - Merged **Hardware** selection directly into **Edit session** (preserving any hardware with active bookings) and enabled editing **Date, Start, End, Turn length, and Break** inside **Edit session** whenever a session has 0 active bookings (auto-regenerating empty turns); removed the separate **Hardware** button from session cards.
+  - Removed **Students per group** from **Session settings** and added explicit **Whole session / Fixed (min)** and **None / Custom (min)** toggles for session defaults.
+  - Removed the collapsed **Turn & room options** accordion in **Add session** so Turn length (`Default` / `Whole` / `Custom`), Break (`Default` / `None` / `Custom`), Hardware, Room, Room limit, Contact, and Note are all cleanly visible without expanding a hidden section.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added

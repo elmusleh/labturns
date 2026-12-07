@@ -127,25 +127,21 @@ export function ScheduleFilterButton({
           </div>
 
           {options.hardware.length >= 2 && (
-            <div className="flex flex-col gap-2">
-              <span className="label text-xs">Hardware / activity</span>
-              <div className="flex flex-wrap gap-2">
-                {options.hardware.map((h) => {
-                  const on = draft.hw.includes(h.id);
-                  return (
-                    <button
-                      key={h.id}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setDraft((d) => ({ ...d, hw: toggleInList(d.hw, h.id) }))}
-                      className={chipClass(on)}
-                    >
-                      {h.name}
-                      {h.labs ? <span className="ml-1 opacity-75">({h.labs})</span> : null}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="label text-xs" htmlFor={`${titleId}-hw`}>Hardware / activity</label>
+              <select
+                id={`${titleId}-hw`}
+                value={draft.hw[0] ?? ""}
+                onChange={(e) => setDraft((d) => ({ ...d, hw: e.target.value ? [e.target.value] : [] }))}
+                className="field !min-h-10 !py-1.5 text-sm"
+              >
+                <option value="">Any hardware</option>
+                {options.hardware.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name}{h.labs ? ` (${h.labs})` : ""}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
@@ -214,24 +210,21 @@ export function ScheduleFilterButton({
           )}
 
           {options.kinds.length >= 2 && (
-            <div className="flex flex-col gap-2">
-              <span className="label text-xs">Session type</span>
-              <div className="flex flex-wrap gap-1.5">
-                {options.kinds.map((k) => {
-                  const on = draft.kind.includes(k);
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setDraft((d) => ({ ...d, kind: toggleInList(d.kind, k) }))}
-                      className={chipClass(on)}
-                    >
-                      {sessionKindLabel(k) || k}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="label text-xs" htmlFor={`${titleId}-kind`}>Session type</label>
+              <select
+                id={`${titleId}-kind`}
+                value={draft.kind[0] ?? ""}
+                onChange={(e) => setDraft((d) => ({ ...d, kind: e.target.value ? [e.target.value] : [] }))}
+                className="field !min-h-10 !py-1.5 text-sm"
+              >
+                <option value="">Any session type</option>
+                {options.kinds.map((k) => (
+                  <option key={k} value={k}>
+                    {sessionKindLabel(k) || k}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
@@ -259,24 +252,21 @@ export function ScheduleFilterButton({
           )}
 
           {options.rooms.length >= 2 && (
-            <div className="flex flex-col gap-2">
-              <span className="label text-xs">Room</span>
-              <div className="flex flex-wrap gap-1.5">
-                {options.rooms.map((r) => {
-                  const on = draft.room.includes(r);
-                  return (
-                    <button
-                      key={r}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setDraft((d) => ({ ...d, room: toggleInList(d.room, r) }))}
-                      className={chipClass(on)}
-                    >
-                      {r}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="label text-xs" htmlFor={`${titleId}-room`}>Room</label>
+              <select
+                id={`${titleId}-room`}
+                value={draft.room[0] ?? ""}
+                onChange={(e) => setDraft((d) => ({ ...d, room: e.target.value ? [e.target.value] : [] }))}
+                className="field !min-h-10 !py-1.5 text-sm"
+              >
+                <option value="">Any room</option>
+                {options.rooms.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 

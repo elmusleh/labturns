@@ -15,12 +15,10 @@ export type SessionTypeRow = {
 const MAX_TYPES = 20;
 
 export type SessionDefaults = {
-  /** Turn length new sessions start with; null = set it on each session. */
+  /** Turn length new sessions start with; null = whole session (1 turn). */
   turnMinutes: number | null;
   /** Break between turns new sessions start with; null = no break. */
   gapMinutes: number | null;
-  /** Students per group new hardware starts with; null = set it on each hardware type. */
-  seats: number | null;
 };
 
 /**
@@ -47,8 +45,15 @@ export function SessionSettingsModal({
   const headingId = `${uid}-heading`;
   const [confirming, setConfirming] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [formKey, setFormKey] = useState(0);
+  const [turnMode, setTurnMode] = useState<"whole" | "fixed">(defaults.turnMinutes ? "fixed" : "whole");
+  const [turnVal, setTurnVal] = useState(String(defaults.turnMinutes ?? 60));
+  const [gapMode, setGapMode] = useState<"none" | "custom">(defaults.gapMinutes && defaults.gapMinutes > 0 ? "custom" : "none");
+  const [gapVal, setGapVal] = useState(String(defaults.gapMinutes && defaults.gapMinutes > 0 ? defaults.gapMinutes : 15));
   const field = "field !min-h-10 !py-1.5 text-sm tabular-nums";
+  const segBtn = (active: boolean) =>
+    `flex-1 cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    }`;
 
   const saveDefaults = async (formData: FormData) => {
     try {
@@ -61,7 +66,10 @@ export function SessionSettingsModal({
   const open = () => {
     setConfirming(null);
     setDraft("");
-    setFormKey((k) => k + 1); // drop unsaved edits from a previous opening
+    setTurnMode(defaults.turnMinutes ? "fixed" : "whole");
+    setTurnVal(String(defaults.turnMinutes ?? 60));
+    setGapMode(defaults.gapMinutes && defaults.gapMinutes > 0 ? "custom" : "none");
+    setGapVal(String(defaults.gapMinutes && defaults.gapMinutes > 0 ? defaults.gapMinutes : 15));
     dialog.current?.showModal();
   };
 
@@ -85,8 +93,7 @@ export function SessionSettingsModal({
             <div className="min-w-0 flex-1">
               <h2 id={headingId} className="text-lg font-bold">Session settings</h2>
               <p className="muted mt-0.5 text-xs">
-                What new sessions and hardware start with, and the session types to pick from. Every session and hardware type
-                can still be changed on its own.
+                Default turn length, break between turns, and reusable session types for new sessions. Every session can still override them on its own.
               </p>
             </div>
             <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0">
@@ -95,33 +102,72 @@ export function SessionSettingsModal({
           </div>
 
           <div className="flex flex-col gap-5 overflow-y-auto px-5 py-4">
-            <form key={formKey} action={saveDefaults} className="flex flex-col gap-3">
+            <form action={saveDefaults} className="flex flex-col gap-3.5">
               <div>
-                <h3 className="text-sm font-semibold">Defaults</h3>
-                <p className="muted text-xs">Leave a field empty to set it on each session or hardware type instead.</p>
+                <h3 className="text-sm font-semibold">Defaults for new sessions</h3>
+                <p className="muted text-xs">Applied automatically in Add session. Changing a default never changes existing sessions.</p>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="label text-xs" htmlFor={`${uid}-turn`}>Turn length (min)</label>
-                  <input id={`${uid}-turn`} name="turn_minutes" type="number" min={15} max={240} step={5}
-                    defaultValue={defaults.turnMinutes ?? ""} placeholder="Whole session" className={field} />
+              <input type="hidden" name="turn_minutes" value={turnMode === "fixed" ? turnVal : ""} />
+              <input type="hidden" name="default_gap_minutes" value={gapMode === "custom" ? gapVal : ""} />
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div className="flex flex-col gap-2">
+                  <span className="label text-xs">Default turn length</span>
+                  <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Default turn length">
+                    <button type="button" aria-pressed={turnMode === "whole"} onClick={() => setTurnMode("whole")} className={segBtn(turnMode === "whole")}>
+                      Whole session
+                    </button>
+                    <button type="button" aria-pressed={turnMode === "fixed"} onClick={() => setTurnMode("fixed")} className={segBtn(turnMode === "fixed")}>
+                      Fixed (min)
+                    </button>
+                  </div>
+                  {turnMode === "fixed" && (
+                    <div className="flex items-center gap-2">
+                      <label className="sr-only" htmlFor={`${uid}-turn`}>Turn length in minutes</label>
+                      <input
+                        id={`${uid}-turn`}
+                        type="number"
+                        min={15}
+                        max={240}
+                        step={5}
+                        required
+                        value={turnVal}
+                        onChange={(e) => setTurnVal(e.target.value)}
+                        className={field}
+                      />
+                      <span className="muted shrink-0 text-xs">min</span>
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <label className="label text-xs" htmlFor={`${uid}-gap`}>Break between turns (min)</label>
-                  <input id={`${uid}-gap`} name="default_gap_minutes" type="number" min={0} max={120} step={5}
-                    defaultValue={defaults.gapMinutes ?? ""} placeholder="None" className={field} />
-                </div>
-                <div>
-                  <label className="label text-xs" htmlFor={`${uid}-seats`}>Students per group</label>
-                  <input id={`${uid}-seats`} name="seats_per_turn" type="number" min={1} max={50}
-                    defaultValue={defaults.seats ?? ""} placeholder="Ask each time" className={field} />
+
+                <div className="flex flex-col gap-2">
+                  <span className="label text-xs">Default break between turns</span>
+                  <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Default break between turns">
+                    <button type="button" aria-pressed={gapMode === "none"} onClick={() => setGapMode("none")} className={segBtn(gapMode === "none")}>
+                      None
+                    </button>
+                    <button type="button" aria-pressed={gapMode === "custom"} onClick={() => setGapMode("custom")} className={segBtn(gapMode === "custom")}>
+                      Custom (min)
+                    </button>
+                  </div>
+                  {gapMode === "custom" && (
+                    <div className="flex items-center gap-2">
+                      <label className="sr-only" htmlFor={`${uid}-gap`}>Break between turns in minutes</label>
+                      <input
+                        id={`${uid}-gap`}
+                        type="number"
+                        min={5}
+                        max={120}
+                        step={5}
+                        required
+                        value={gapVal}
+                        onChange={(e) => setGapVal(e.target.value)}
+                        className={field}
+                      />
+                      <span className="muted shrink-0 text-xs">min</span>
+                    </div>
+                  )}
                 </div>
               </div>
-              <p className="muted text-xs">
-                Turn length and break fill in <b className="text-fg">Add session</b>. Students per group fills in
-                <b className="text-fg"> Add hardware</b>; each hardware type keeps its own number after that. Changing a default never
-                changes sessions or hardware that already exist.
-              </p>
               <div>
                 <SubmitButton className="btn btn-sm" pendingLabel="Saving…">Save defaults</SubmitButton>
               </div>

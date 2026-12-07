@@ -132,8 +132,19 @@ export function AddSessionModal({
   const [end, setEnd] = useState(initial?.end ?? "12:00");
   const [room, setRoom] = useState(initial?.room ?? "");
   const [note, setNote] = useState(initial?.note ?? "");
-  const [turnMinutes, setTurnMinutes] = useState(initial?.turnMinutes ?? "");
-  const [gapMinutes, setGapMinutes] = useState(initial?.gapMinutes ?? String(defaultGapMinutes ?? 0));
+  const [turnMode, setTurnMode] = useState<"default" | "whole" | "custom">(() =>
+    initial?.turnMinutes ? "custom" : "default",
+  );
+  const [turnMinutes, setTurnMinutes] = useState(initial?.turnMinutes || String(defaultTurnMinutes ?? 60));
+  const [gapMode, setGapMode] = useState<"default" | "none" | "custom">(() => {
+    if (initial?.gapMinutes === undefined) return "default";
+    return Number(initial.gapMinutes) > 0 ? "custom" : "none";
+  });
+  const [gapMinutes, setGapMinutes] = useState(
+    initial?.gapMinutes && Number(initial.gapMinutes) > 0
+      ? initial.gapMinutes
+      : String(defaultGapMinutes && defaultGapMinutes > 0 ? defaultGapMinutes : 15),
+  );
   const [maxPeople, setMaxPeople] = useState(initial?.maxPeople ?? "");
   const [contact, setContact] = useState(initial?.contact ?? "");
   const [includedGroupIds, setIncludedGroupIds] = useState<string[] | null>(initial?.includedGroupIds ?? null);
@@ -152,10 +163,34 @@ export function AddSessionModal({
   const addingCustomType = selectedType === ADD_NEW_TYPE;
   const effectiveKind = addingCustomType ? customType.trim() : selectedType;
   const sessionMinutes = Math.max(0, (Date.parse(`2000-01-01T${end}:00Z`) - Date.parse(`2000-01-01T${start}:00Z`)) / 60_000) || 0;
-  // No turn length here and no lab default: the whole session is one turn (the database does the same).
-  const effectiveTurnMin = Number(turnMinutes) >= 15 ? Number(turnMinutes) : defaultTurnMinutes ?? Math.max(15, sessionMinutes);
-  const effectiveGapMin = Math.max(0, Number(gapMinutes) || 0);
+  const wholeSessionMin = Math.max(15, Math.min(240, Math.round(sessionMinutes) || 60));
+  const effectiveTurnMin =
+    turnMode === "whole"
+      ? Math.max(15, sessionMinutes)
+      : turnMode === "custom"
+        ? Number(turnMinutes) >= 15
+          ? Number(turnMinutes)
+          : defaultTurnMinutes ?? Math.max(15, sessionMinutes)
+        : defaultTurnMinutes ?? Math.max(15, sessionMinutes);
+  const submittedTurnMinutes =
+    turnMode === "default"
+      ? ""
+      : turnMode === "whole"
+        ? defaultTurnMinutes
+          ? String(wholeSessionMin)
+          : ""
+        : turnMinutes;
+  const effectiveGapMin =
+    gapMode === "none"
+      ? 0
+      : gapMode === "custom"
+        ? Math.max(0, Number(gapMinutes) || 0)
+        : Math.max(0, defaultGapMinutes ?? 0);
   const effectiveMaxPeople = Number(maxPeople) >= 1 ? Number(maxPeople) : null;
+  const segBtn = (active: boolean) =>
+    `flex-1 cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    }`;
 
   const open = () => {
     setTitle(initial?.title ?? "");
@@ -166,8 +201,14 @@ export function AddSessionModal({
     setEnd(initial?.end ?? "12:00");
     setRoom(initial?.room ?? "");
     setNote(initial?.note ?? "");
-    setTurnMinutes(initial?.turnMinutes ?? "");
-    setGapMinutes(initial?.gapMinutes ?? String(defaultGapMinutes ?? 0));
+    setTurnMode(initial?.turnMinutes ? "custom" : "default");
+    setTurnMinutes(initial?.turnMinutes || String(defaultTurnMinutes ?? 60));
+    setGapMode(initial?.gapMinutes === undefined ? "default" : Number(initial.gapMinutes) > 0 ? "custom" : "none");
+    setGapMinutes(
+      initial?.gapMinutes && Number(initial.gapMinutes) > 0
+        ? initial.gapMinutes
+        : String(defaultGapMinutes && defaultGapMinutes > 0 ? defaultGapMinutes : 15),
+    );
     setMaxPeople(initial?.maxPeople ?? "");
     setContact(initial?.contact ?? "");
     setIncludedGroupIds(initial?.includedGroupIds ?? null);
@@ -610,24 +651,151 @@ export function AddSessionModal({
               )}
             </div>
 
-            {/* Section 4: Room / Location (empty by default) & Description */}
+            {/* Section 4: Turns & breaks (always visible, explicit default vs custom) */}
             <div className="flex flex-col gap-3.5 border-t border-line pt-4">
-              <div>
-                <label className="label text-xs" htmlFor={`${uid}-room`}>Room / location (optional)</label>
-                <input
-                  id={`${uid}-room`}
-                  name="room"
-                  list={knownRooms.length > 0 ? roomListId : undefined}
-                  value={room}
-                  onChange={(e) => setRoom(e.target.value)}
-                  maxLength={80}
-                  placeholder="e.g. Room C120, Robotics Lab"
-                  className="field text-sm"
+              <input type="hidden" name="turn_minutes" value={submittedTurnMinutes} />
+              <input type="hidden" name="gap_minutes" value={String(effectiveGapMin)} />
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div className="flex flex-col gap-2">
+                  <span className="label text-xs">Turn length</span>
+                  <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Turn length">
+                    <button type="button" aria-pressed={turnMode === "default"} onClick={() => setTurnMode("default")} className={segBtn(turnMode === "default")}>
+                      {defaultTurnMinutes ? `Default (${defaultTurnMinutes}m)` : "Whole session"}
+                    </button>
+                    {defaultTurnMinutes && (
+                      <button type="button" aria-pressed={turnMode === "whole"} onClick={() => setTurnMode("whole")} className={segBtn(turnMode === "whole")}>
+                        Whole
+                      </button>
+                    )}
+                    <button type="button" aria-pressed={turnMode === "custom"} onClick={() => setTurnMode("custom")} className={segBtn(turnMode === "custom")}>
+                      Custom
+                    </button>
+                  </div>
+                  {turnMode === "custom" && (
+                    <div className="flex items-center gap-2">
+                      <label className="sr-only" htmlFor={`${uid}-tm`}>Custom turn length in minutes</label>
+                      <input
+                        id={`${uid}-tm`}
+                        type="number"
+                        min={15}
+                        max={240}
+                        step={5}
+                        required
+                        value={turnMinutes}
+                        onChange={(e) => setTurnMinutes(e.target.value)}
+                        className="field !min-h-10 !py-1.5 text-sm tabular-nums"
+                      />
+                      <span className="muted shrink-0 text-xs">min</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <span className="label text-xs">Break between turns</span>
+                  <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Break between turns">
+                    <button type="button" aria-pressed={gapMode === "default"} onClick={() => setGapMode("default")} className={segBtn(gapMode === "default")}>
+                      {defaultGapMinutes && defaultGapMinutes > 0 ? `Default (${defaultGapMinutes}m)` : "None"}
+                    </button>
+                    {defaultGapMinutes && defaultGapMinutes > 0 && (
+                      <button type="button" aria-pressed={gapMode === "none"} onClick={() => setGapMode("none")} className={segBtn(gapMode === "none")}>
+                        None
+                      </button>
+                    )}
+                    <button type="button" aria-pressed={gapMode === "custom"} onClick={() => setGapMode("custom")} className={segBtn(gapMode === "custom")}>
+                      Custom
+                    </button>
+                  </div>
+                  {gapMode === "custom" && (
+                    <div className="flex items-center gap-2">
+                      <label className="sr-only" htmlFor={`${uid}-gap`}>Custom break in minutes</label>
+                      <input
+                        id={`${uid}-gap`}
+                        type="number"
+                        min={5}
+                        max={120}
+                        step={5}
+                        required
+                        value={gapMinutes}
+                        onChange={(e) => setGapMinutes(e.target.value)}
+                        className="field !min-h-10 !py-1.5 text-sm tabular-nums"
+                      />
+                      <span className="muted shrink-0 text-xs">min</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Section 5: Hardware selection */}
+            {hardwareGroups.length > 0 && (
+              <div className="border-t border-line pt-4">
+                <HardwarePickerField
+                  groups={hardwareGroups}
+                  value={includedGroupIds}
+                  onChange={setIncludedGroupIds}
+                  subtitle={repeating
+                    ? "Choose which hardware options are available across this recurring schedule."
+                    : "Choose which hardware options students can book in this session."}
                 />
-                {knownRooms.length > 0 && (
-                  <datalist id={roomListId}>
-                    {knownRooms.map((r) => (
-                      <option key={r} value={r} />
+              </div>
+            )}
+
+            {/* Section 6: Room, Room limit, Contact & Description (all visible, no hidden accordion) */}
+            <div className="flex flex-col gap-3.5 border-t border-line pt-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-room`}>Room / location (optional)</label>
+                  <input
+                    id={`${uid}-room`}
+                    name="room"
+                    list={knownRooms.length > 0 ? roomListId : undefined}
+                    value={room}
+                    onChange={(e) => setRoom(e.target.value)}
+                    maxLength={80}
+                    placeholder="e.g. Room C120, Robotics Lab"
+                    className="field !min-h-10 !py-1.5 text-sm"
+                  />
+                  {knownRooms.length > 0 && (
+                    <datalist id={roomListId}>
+                      {knownRooms.map((r) => (
+                        <option key={r} value={r} />
+                      ))}
+                    </datalist>
+                  )}
+                </div>
+
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-mp`}>Room limit (people at once)</label>
+                  <input
+                    id={`${uid}-mp`}
+                    name="max_people"
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={maxPeople}
+                    onChange={(e) => setMaxPeople(e.target.value)}
+                    placeholder="No limit"
+                    className="field !min-h-10 !py-1.5 text-sm tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="label text-xs" htmlFor={`${uid}-contact`}>Contact on the day (optional)</label>
+                <input
+                  id={`${uid}-contact`}
+                  name="contact"
+                  maxLength={160}
+                  value={contact}
+                  onChange={(e) => setContact(e.target.value)}
+                  list={contactSuggestions.length > 0 ? `${uid}-contacts` : undefined}
+                  placeholder="Pick a staff member or type an email"
+                  className="field !min-h-10 !py-1.5 text-sm"
+                />
+                {contactSuggestions.length > 0 && (
+                  <datalist id={`${uid}-contacts`}>
+                    {contactSuggestions.map((c) => (
+                      <option key={c} value={c} />
                     ))}
                   </datalist>
                 )}
@@ -647,99 +815,6 @@ export function AddSessionModal({
                 />
               </div>
             </div>
-
-            {/* Section 4b: Hardware selection */}
-            {hardwareGroups.length > 0 && (
-              <HardwarePickerField
-                groups={hardwareGroups}
-                value={includedGroupIds}
-                onChange={setIncludedGroupIds}
-                subtitle={repeating
-                  ? "Choose which hardware options are available across this recurring schedule."
-                  : "Choose which hardware options students can book in this session."}
-              />
-            )}
-
-            {/* Section 5: Collapsible Turn & Room Options */}
-            <details className="rounded-xl border border-line bg-surface-muted/40 px-4 py-3" open={defaultTurnMinutes === null}>
-              <summary className="cursor-pointer text-xs font-semibold text-fg select-none">
-                Turn &amp; room options{" "}
-                <span className="muted font-normal">
-                  · {effectiveTurnMin} min turns · {effectiveGapMin} min break
-                  {effectiveMaxPeople ? ` · max ${effectiveMaxPeople} people` : " · no room limit"}
-                </span>
-              </summary>
-              <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="label text-xs" htmlFor={`${uid}-tm`}>Turn length (min)</label>
-                  <input
-                    id={`${uid}-tm`}
-                    name="turn_minutes"
-                    type="number"
-                    min={15}
-                    max={240}
-                    step={5}
-                    value={turnMinutes}
-                    onChange={(e) => setTurnMinutes(e.target.value)}
-                    placeholder={defaultTurnMinutes ? `${defaultTurnMinutes} (lab default)` : "Whole session"}
-                    className="field !min-h-10 !py-1.5 text-sm"
-                  />
-                  <p className="muted mt-1 text-xs">
-                    {defaultTurnMinutes
-                      ? "Empty uses the lab default from Session settings."
-                      : "No lab default is set. Empty makes the whole session one turn."}
-                  </p>
-                </div>
-                <div>
-                  <label className="label text-xs" htmlFor={`${uid}-gap`}>Break between turns (min)</label>
-                  <input
-                    id={`${uid}-gap`}
-                    name="gap_minutes"
-                    type="number"
-                    min={0}
-                    max={120}
-                    step={5}
-                    value={gapMinutes}
-                    onChange={(e) => setGapMinutes(e.target.value)}
-                    className="field !min-h-10 !py-1.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="label text-xs" htmlFor={`${uid}-mp`}>Room limit (optional)</label>
-                  <input
-                    id={`${uid}-mp`}
-                    name="max_people"
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={maxPeople}
-                    onChange={(e) => setMaxPeople(e.target.value)}
-                    placeholder="no limit"
-                    className="field !min-h-10 !py-1.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="label text-xs" htmlFor={`${uid}-contact`}>Room contact (optional)</label>
-                  <input
-                    id={`${uid}-contact`}
-                    name="contact"
-                    maxLength={160}
-                    value={contact}
-                    onChange={(e) => setContact(e.target.value)}
-                    list={contactSuggestions.length > 0 ? `${uid}-contacts` : undefined}
-                    placeholder="Pick a staff member or type an email"
-                    className="field !min-h-10 !py-1.5 text-sm"
-                  />
-                  {contactSuggestions.length > 0 && (
-                  <datalist id={`${uid}-contacts`}>
-                    {contactSuggestions.map((c) => (
-                      <option key={c} value={c} />
-                    ))}
-                  </datalist>
-                )}
-                </div>
-              </div>
-            </details>
           </div>
 
           {/* Sticky Footer */}

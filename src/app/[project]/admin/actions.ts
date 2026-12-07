@@ -203,20 +203,19 @@ function optionalInt(v: FormDataEntryValue | null, min: number, max: number): nu
 }
 
 /**
- * Session settings dialog: what new sessions and new hardware start with. Each value may be left
- * empty, in which case every session (turn length) or hardware type (students per group) sets its own.
+ * Session settings dialog: what new sessions start with (turn length and break between turns).
+ * Each value may be left empty ("Whole session" / "None"), and can still be overridden per session.
  */
 export async function saveSessionDefaults(f: FormData) {
   const { base, project } = await adminContext();
   const back = `${base}/admin/sessions`;
   const turn = optionalInt(f.get("turn_minutes"), 15, 240);
   const gap = optionalInt(f.get("default_gap_minutes"), 0, 120);
-  const seats = optionalInt(f.get("seats_per_turn"), 1, 50);
-  if (turn === undefined || gap === undefined || seats === undefined) go(back, "error", "unknown");
+  if (turn === undefined || gap === undefined) go(back, "error", "unknown");
   const supabase = await createClient();
   const { error } = await supabase
     .from("projects")
-    .update({ turn_minutes: turn!, default_gap_minutes: gap!, seats_per_turn: seats! })
+    .update({ turn_minutes: turn!, default_gap_minutes: gap! })
     .eq("id", project.id);
   if (error) go(back, "error", "unknown");
   invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs] });
@@ -661,7 +660,10 @@ function peopleLimit(v: string): number | null {
   return v.trim() && Number.isInteger(n) && n >= 1 && n <= 500 ? n : null;
 }
 
-/** Change a session's title, type, room text, room limit (people at the same time), contact, and note. */
+/**
+ * Update a session's details (title, type, room, room limit, contact, note, hardware)
+ * and — when the session has 0 active bookings — its date, start/end times, turn length, and break.
+ */
 export async function updateSessionRoom(f: FormData) {
   const { base, project } = await adminContext();
   const parsed = z
@@ -673,6 +675,13 @@ export async function updateSessionRoom(f: FormData) {
       max_people: z.string().default(""),
       contact: z.string().max(160).default(""),
       note: z.string().max(500).default(""),
+      hardware_mode: z.enum(["all", "custom"]).optional(),
+      included_group_ids: z.string().optional(),
+      day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      start: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+      end: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+      turn_minutes: z.string().optional(),
+      gap_minutes: z.string().optional(),
     })
     .safeParse(Object.fromEntries(f));
   if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
@@ -686,6 +695,58 @@ export async function updateSessionRoom(f: FormData) {
     .eq("project_id", project.id)
     .maybeSingle();
   const oldRoom = prev?.room?.trim() || null;
+
+  // Inspect active bookings so we preserve booked hardware and only allow schedule edits when unbooked.
+  const { data: activeRows } = await supabase
+    .from("bookings")
+    .select("turns!inner(session_id, kits!inner(lab_group_id))")
+    .eq("project_id", project.id)
+    .eq("status", "active")
+    .eq("turns.session_id", d.sessionId);
+  const activeCount = activeRows?.length ?? 0;
+
+  let hardwarePatch: { included_group_ids: string[] | null } | Record<string, never> = {};
+  if (d.hardware_mode !== undefined) {
+    const hwRes = await resolveIncludedGroupIds(supabase, project.id, d.hardware_mode, d.included_group_ids);
+    if (!hwRes.ok) return go(`${base}/admin/sessions`, "error", hwRes.error);
+    let nextIncluded = hwRes.value;
+    if (nextIncluded) {
+      const merged = new Set(nextIncluded);
+      for (const row of activeRows ?? []) {
+        const turn = row.turns as unknown as { kits?: { lab_group_id?: string } } | null;
+        const gid = turn?.kits?.lab_group_id;
+        if (gid) merged.add(gid);
+      }
+      const { count: totalGroups } = await supabase
+        .from("lab_groups")
+        .select("id", { count: "exact", head: true })
+        .eq("project_id", project.id);
+      nextIncluded = totalGroups && merged.size >= totalGroups ? null : [...merged];
+    }
+    hardwarePatch = { included_group_ids: nextIncluded };
+  }
+
+  let schedulePatch: { starts_at?: string; ends_at?: string; turn_minutes?: number | null; gap_minutes?: number } = {};
+  if (activeCount === 0 && d.day && d.start && d.end) {
+    const starts = berlinInstant(d.day, d.start, project.timezone);
+    const ends = berlinInstant(d.day, d.end, project.timezone);
+    if (ends <= starts) go(`${base}/admin/sessions`, "error", "session_times");
+    const retentionErr = validateSessionAgainstRetention({
+      retentionMode: project.retention_mode,
+      deleteAfter: project.delete_after,
+      day: d.day,
+      repeatEnabled: false,
+      endsType: "never",
+      endsOn: null,
+    });
+    if (retentionErr) go(`${base}/admin/sessions`, "error", retentionErr);
+    const minutes = d.turn_minutes ? Number(d.turn_minutes) : null;
+    const turnMinutes = minutes && minutes >= 15 && minutes <= 240 ? minutes : null;
+    const parsedGap = d.gap_minutes !== undefined ? Number(d.gap_minutes) : 0;
+    const gapMinutes = Number.isInteger(parsedGap) && parsedGap >= 0 && parsedGap <= 120 ? parsedGap : 0;
+    schedulePatch = { starts_at: starts, ends_at: ends, turn_minutes: turnMinutes, gap_minutes: gapMinutes };
+  }
+
   const { error } = await supabase
     .from("sessions")
     .update({
@@ -695,6 +756,8 @@ export async function updateSessionRoom(f: FormData) {
       max_people: peopleLimit(d.max_people),
       contact: d.contact.trim() || null,
       note: d.note.trim() || null,
+      ...hardwarePatch,
+      ...schedulePatch,
     })
     .eq("id", d.sessionId)
     .eq("project_id", project.id);
