@@ -3,6 +3,8 @@ export type HardwareOption = {
   name: string;
   labs: string | null;
   units: number;
+  /** Students per group on this hardware type. */
+  seats: number;
 };
 
 export type HardwareSummary = {
@@ -13,6 +15,8 @@ export type HardwareSummary = {
   tooltip: string;
   selectedCount: number;
   totalUnits: number;
+  /** Students who fit in one time slot: each unit in service holds one group of its hardware's size. */
+  totalSeats: number;
 };
 
 /**
@@ -66,6 +70,7 @@ export function summarizeHardwareSelection(
   const normalized = normalizeIncludedGroupIds(includedIds, allGroups);
   if (!normalized) {
     const totalUnits = allGroups.reduce((sum, g) => sum + g.units, 0);
+    const totalSeats = allGroups.reduce((sum, g) => sum + g.units * g.seats, 0);
     return {
       isCustom: false,
       label: "All hardware",
@@ -74,12 +79,14 @@ export function summarizeHardwareSelection(
         : "All hardware",
       selectedCount: allGroups.length,
       totalUnits,
+      totalSeats,
     };
   }
 
   const pickedSet = new Set(normalized);
   const picked = allGroups.filter((g) => pickedSet.has(g.id));
   const totalUnits = picked.reduce((sum, g) => sum + g.units, 0);
+  const totalSeats = picked.reduce((sum, g) => sum + g.units * g.seats, 0);
   const fullNames = picked.map((g) => (g.labs ? `${g.name} (${g.labs})` : g.name)).join(", ");
 
   let label: string;
@@ -97,5 +104,6 @@ export function summarizeHardwareSelection(
     tooltip: fullNames,
     selectedCount: picked.length,
     totalUnits,
+    totalSeats,
   };
 }

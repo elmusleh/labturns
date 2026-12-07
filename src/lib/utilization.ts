@@ -38,6 +38,8 @@ export type AnonymousTurnInput = {
   seatsTaken: number;
   /** Optional room cap for the session (caps total slot capacity when lower than total bench seats). */
   sessionMaxPeople?: number | null;
+  /** Students one group of this hardware holds; falls back to the `seatsPerTurn` argument. */
+  capacity?: number;
 };
 
 function pct(booked: number, capacity: number): number {
@@ -165,6 +167,8 @@ export function summarizeUtilizationFromTurns(
     endsAt: string;
     sessionMaxPeople: number | null;
     inServiceUnits: number;
+    /** Sum of the group sizes of the units in service. */
+    seatsOffered: number;
     seatsTaken: number;
   };
   const slotMap = new Map<string, SlotAcc>();
@@ -177,9 +181,14 @@ export function summarizeUtilizationFromTurns(
       endsAt: t.endsAt,
       sessionMaxPeople: t.sessionMaxPeople ?? null,
       inServiceUnits: 0,
+      seatsOffered: 0,
       seatsTaken: 0,
     };
-    if (t.kitAvailable) slot.inServiceUnits += 1;
+    const groupSize = t.capacity ?? seatsPerTurn;
+    if (t.kitAvailable) {
+      slot.inServiceUnits += 1;
+      slot.seatsOffered += groupSize;
+    }
     slot.seatsTaken += t.seatsTaken;
     slotMap.set(slotKey, slot);
 
@@ -188,7 +197,7 @@ export function summarizeUtilizationFromTurns(
       const entry = hwMap.get(hwName) ?? { turnsBooked: 0, turnsOffered: 0, seatsBooked: 0, seatsCapacity: 0 };
       if (t.kitAvailable) {
         entry.turnsOffered += 1;
-        entry.seatsCapacity += seatsPerTurn;
+        entry.seatsCapacity += groupSize;
       }
       if (t.seatsTaken > 0) {
         entry.turnsBooked += 1;
@@ -204,7 +213,7 @@ export function summarizeUtilizationFromTurns(
   let seatsCapacity = 0;
 
   for (const slot of slotMap.values()) {
-    const rawCap = slot.inServiceUnits * seatsPerTurn;
+    const rawCap = slot.seatsOffered;
     const cap = slot.sessionMaxPeople !== null ? Math.min(slot.sessionMaxPeople, rawCap) : rawCap;
     totalSlots += 1;
     seatsBooked += slot.seatsTaken;

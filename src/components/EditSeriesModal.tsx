@@ -28,7 +28,6 @@ type Props = {
   sessionTypes: string[];
   knownRooms: string[];
   hardwareGroups?: HardwareOption[];
-  defaultSeatsPerTurn?: number;
 };
 
 /**
@@ -42,7 +41,6 @@ export function EditSeriesModal({
   sessionTypes,
   knownRooms,
   hardwareGroups = [],
-  defaultSeatsPerTurn = 5,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -256,7 +254,6 @@ export function EditSeriesModal({
             {hardwareGroups.length > 0 && (
               <HardwarePickerField
                 groups={hardwareGroups}
-                seatsPerTurn={defaultSeatsPerTurn}
                 value={includedGroupIds}
                 onChange={setIncludedGroupIds}
                 subtitle="Choose which hardware options are available in this recurring schedule."

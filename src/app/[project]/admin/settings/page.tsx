@@ -49,7 +49,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-3xl font-extrabold">Settings</h1>
-        <p className="muted">Global defaults and public text for the site. Individual sessions can override turn length, break, and room limit under Sessions.</p>
+        <p className="muted">How this lab runs and the text people see. Turn length, break and students per group are set under Sessions → Session settings and on each hardware type.</p>
       </div>
       <Flash ok={sp.ok} error={sp.error} />
 
@@ -82,9 +82,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
               hint={`Course code + term, e.g. “${suggestProjectSlug(s.course_code || "rob-101", s.term_label || "Fall 2026")}”. Every page lives under ${env.siteUrl().replace(/^https?:\/\//, "")}/${s.project_slug}/… . Renaming keeps the old code as a redirect, but print new QR codes.`} />
             <Field id="allowed_domains" label="Allowed email domains (optional, comma-separated)" defaultValue={s.allowed_domains.join(", ")} required={false} maxLength={1000}
               hint="Leave empty to allow any email address. Add domains like university.edu, stud.university.edu to restrict booking to your organisation." />
-            <Field id="seats_per_turn" label="Default seats per group" type="number" min={1} max={20} defaultValue={String(s.seats_per_turn)} />
-            <Field id="turn_minutes" label="Default turn length (minutes)" type="number" min={15} max={240} step={5} defaultValue={String(s.turn_minutes)}
-              hint="Used when a session leaves turn length empty." />
             <div>
               <label className="label" htmlFor="timezone">Lab timezone</label>
               <select id="timezone" name="timezone" className="field" defaultValue={currentTz}>

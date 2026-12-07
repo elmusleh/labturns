@@ -23,13 +23,16 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
   const headingId = `${uid}-heading`;
   const field = "field !min-h-10 !py-1.5 text-sm";
   const [units, setUnits] = useState(String(initial.inService));
+  const [seatsText, setSeatsText] = useState(String(seatsPerTurn));
   const [formKey, setFormKey] = useState(0);
 
   const count = Math.max(0, Math.min(50, Math.trunc(Number(units) || 0)));
+  const seats = Math.max(1, Math.min(50, Math.trunc(Number(seatsText) || seatsPerTurn)));
   const step = (d: number) => setUnits(String(Math.max(0, Math.min(50, count + d))));
 
   const open = () => {
     setUnits(String(initial.inService));
+    setSeatsText(String(seatsPerTurn));
     setFormKey((k) => k + 1); // reset any unsaved edits from a previous opening
     dialog.current?.showModal();
   };
@@ -44,9 +47,9 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
 
   const consequence =
     count === initial.inService
-      ? `Up to ${count * seatsPerTurn} students per time slot (${count} ${count === 1 ? "group" : "groups"} of ${seatsPerTurn}).`
+      ? `Up to ${count * seats} students per time slot (${count} ${count === 1 ? "group" : "groups"} of ${seats}).`
       : count > initial.inService
-        ? `Adds ${count - initial.inService} ${count - initial.inService === 1 ? "unit" : "units"}: up to ${count * seatsPerTurn} students per time slot. People waiting for a spot are notified.`
+        ? `Adds ${count - initial.inService} ${count - initial.inService === 1 ? "unit" : "units"}: up to ${count * seats} students per time slot. People waiting for a spot are notified.`
         : count === 0
           ? "Pauses this hardware: students can't book it, its details are kept. To remove it for good, use Delete hardware."
           : `Parks ${initial.inService - count} ${initial.inService - count === 1 ? "unit" : "units"} without upcoming bookings. Existing bookings are never cancelled.`;
@@ -70,7 +73,7 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 pt-4 pb-3.5">
             <div className="min-w-0 flex-1">
               <h2 id={headingId} className="text-lg font-bold">Edit hardware</h2>
-              <p className="muted mt-0.5 text-xs">Each unit in service is one bench group of up to {seatsPerTurn} students per time slot.</p>
+              <p className="muted mt-0.5 text-xs">Each unit in service is one group per time slot. Set how many students share a unit here.</p>
             </div>
             <button
               type="button"
@@ -91,6 +94,24 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
             <div>
               <label className="label text-xs" htmlFor={`${uid}-labs`}>Used for (optional, shown on the booking form)</label>
               <input id={`${uid}-labs`} name="labs" maxLength={40} defaultValue={initial.labs} placeholder="e.g. Labs 1–2" className={field} />
+            </div>
+
+            <div>
+              <label className="label text-xs" htmlFor={`${uid}-seats`}>Students per group</label>
+              <input
+                id={`${uid}-seats`}
+                name="seats_per_turn"
+                type="number"
+                min={1}
+                max={50}
+                required
+                value={seatsText}
+                onChange={(e) => setSeatsText(e.target.value)}
+                className={`${field} !w-24 tabular-nums`}
+              />
+              <p className="muted mt-1 text-xs">
+                How many students share one unit in a time slot. Lowering it never cancels bookings already made.
+              </p>
             </div>
 
             <div>

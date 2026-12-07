@@ -73,8 +73,6 @@ export async function saveSettings(f: FormData) {
       description: z.string().max(500).default(""),
       institution_name: z.string().max(160).default(""),
       allowed_domains: z.string().max(1000).default(""),
-      seats_per_turn: z.coerce.number().int().min(1).max(20),
-      turn_minutes: z.coerce.number().int().min(15).max(240),
       timezone: z.string().trim().min(1).max(60).refine(isValidTimeZone).default("Europe/Berlin"),
       retention_mode: z.enum(["semester", "rolling"]).default("semester"),
       rolling_retention_days: z.coerce.number().int().min(1).max(365).default(30),
@@ -156,8 +154,6 @@ export async function saveSettings(f: FormData) {
       previous_project_slugs: [...previous],
       institution_name: d.institution_name.trim(),
       allowed_domains: domains,
-      seats_per_turn: d.seats_per_turn,
-      turn_minutes: d.turn_minutes,
       timezone: d.timezone,
       retention_mode: d.retention_mode,
       rolling_retention_days: d.rolling_retention_days,
@@ -198,6 +194,35 @@ export async function saveSettings(f: FormData) {
   go(`${projectHref(d.project_slug)}/admin/settings`, "ok", "saved");
 }
 
+/** "" → null (no default); otherwise a whole number in range, else undefined (invalid). */
+function optionalInt(v: FormDataEntryValue | null, min: number, max: number): number | null | undefined {
+  const raw = String(v ?? "").trim();
+  if (raw === "") return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= min && n <= max ? n : undefined;
+}
+
+/**
+ * Session settings dialog: what new sessions and new hardware start with. Each value may be left
+ * empty, in which case every session (turn length) or hardware type (students per group) sets its own.
+ */
+export async function saveSessionDefaults(f: FormData) {
+  const { base, project } = await adminContext();
+  const back = `${base}/admin/sessions`;
+  const turn = optionalInt(f.get("turn_minutes"), 15, 240);
+  const gap = optionalInt(f.get("default_gap_minutes"), 0, 120);
+  const seats = optionalInt(f.get("seats_per_turn"), 1, 50);
+  if (turn === undefined || gap === undefined || seats === undefined) go(back, "error", "unknown");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("projects")
+    .update({ turn_minutes: turn!, default_gap_minutes: gap!, seats_per_turn: seats! })
+    .eq("id", project.id);
+  if (error) go(back, "error", "unknown");
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs] });
+  go(back, "ok", "saved");
+}
+
 /** Coordinator contact, edited on the Staff page with its own Save button. */
 export async function saveContact(f: FormData) {
   const { base, project } = await adminContext();
@@ -218,6 +243,13 @@ export async function saveContact(f: FormData) {
 }
 
 // ---------------------------------------------------------------- hardware
+/** "Students per group" from a hardware form (1–50), else the fallback; null when neither is usable. */
+function groupSeats(f: FormData, fallback: number | null): number | null {
+  const n = Number(f.get("seats_per_turn"));
+  if (Number.isInteger(n) && n >= 1 && n <= 50) return n;
+  return fallback && fallback >= 1 && fallback <= 50 ? fallback : null;
+}
+
 export async function addLabGroup(f: FormData) {
   const { base, project } = await adminContext();
   const rawName = text(f, "name");
@@ -225,10 +257,12 @@ export async function addLabGroup(f: FormData) {
   const labsLabel = text(f, "labs");
   const fullName = labsLabel ? `${rawName} · ${labsLabel}` : rawName!;
   const units = Math.max(0, Math.min(50, Math.trunc(Number(f.get("units") ?? 0) || 0)));
+  const seats = groupSeats(f, project.seats_per_turn);
+  if (!seats) go(`${base}/admin/hardware`, "error", "unknown");
   const supabase = await createClient();
   const { data: created, error } = await supabase
     .from("lab_groups")
-    .insert({ project_id: project.id, name: fullName, note: text(f, "note"), sort: Number(f.get("sort") ?? 0) || 0 })
+    .insert({ project_id: project.id, name: fullName, note: text(f, "note"), sort: Number(f.get("sort") ?? 0) || 0, seats_per_turn: seats! })
     .select("id")
     .single();
   if (error || !created) go(`${base}/admin/hardware`, "error", "unknown");
@@ -249,10 +283,11 @@ export async function updateLabGroup(f: FormData) {
   if (!id.success || !rawName) go(`${base}/admin/hardware`, "error", "unknown");
   const labsLabel = text(f, "labs");
   const fullName = labsLabel ? `${rawName} · ${labsLabel}` : rawName!;
+  const seats = groupSeats(f, null);
   const supabase = await createClient();
   const { error } = await supabase
     .from("lab_groups")
-    .update({ name: fullName, note: text(f, "note") })
+    .update({ name: fullName, note: text(f, "note"), ...(seats ? { seats_per_turn: seats } : {}) })
     .eq("id", id.data!)
     .eq("project_id", project.id);
   if (error) go(`${base}/admin/hardware`, "error", "unknown");
@@ -951,7 +986,7 @@ export async function adminReserve(f: FormData) {
       sessionId: uuid,
       startsAt: z.string().min(1),
       hardwareId: uuid,
-      seats: z.coerce.number().int().min(1).max(20),
+      seats: z.coerce.number().int().min(1).max(50),
       email: z.string().max(254).default(""),
     })
     .safeParse(Object.fromEntries(f));
@@ -967,7 +1002,7 @@ export async function adminReserve(f: FormData) {
     supabase.from("sessions").select("room").eq("id", d.sessionId).eq("project_id", project.id).single(),
     supabase
       .from("turns")
-      .select("id, starts_at, ends_at, letter, kit:kits!inner(label, available, lab_group_id, lab_group:lab_groups(name, note)), bookings(seats, status, open_to_join, kind)")
+      .select("id, starts_at, ends_at, letter, kit:kits!inner(label, available, lab_group_id, lab_group:lab_groups(name, note, seats_per_turn)), bookings(seats, status, open_to_join, kind)")
       .eq("project_id", project.id)
       .eq("session_id", d.sessionId)
       .eq("kits.lab_group_id", d.hardwareId)
@@ -975,13 +1010,12 @@ export async function adminReserve(f: FormData) {
       .gt("ends_at", new Date().toISOString())
       .order("starts_at"),
   ]);
-  const cap = project.seats_per_turn;
   type Candidate = {
     id: string;
     starts_at: string;
     ends_at: string;
     letter: string | null;
-    kit: { label: string; lab_group: { name: string; note: string | null } | null };
+    kit: { label: string; lab_group: { name: string; note: string | null; seats_per_turn: number } | null };
     bookings: { seats: number; status: string; open_to_join: boolean; kind: string }[];
   };
   const candidates = ((turnsData ?? []) as unknown as Candidate[]).filter(
@@ -996,7 +1030,8 @@ export async function adminReserve(f: FormData) {
       const closed = active.some((b) => !b.open_to_join && b.kind !== "solo");
       return { t, taken, closed };
     })
-    .filter((x) => !x.closed && x.taken + d.seats <= cap)
+    // Each hardware type has its own group size.
+    .filter((x) => !x.closed && x.taken + d.seats <= (x.t.kit.lab_group?.seats_per_turn ?? 0))
     .sort((a, b) => a.t.starts_at.localeCompare(b.t.starts_at) || (a.taken === 0 ? 0 : 1) - (b.taken === 0 ? 0 : 1));
 
   const picked = ranked[0]?.t;

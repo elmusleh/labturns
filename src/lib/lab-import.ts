@@ -53,6 +53,7 @@ export async function applyLabTemplateToProject(
       description: lab.description,
       seats_per_turn: lab.seats_per_turn,
       turn_minutes: lab.turn_minutes,
+      default_gap_minutes: lab.default_gap_minutes,
       timezone: lab.timezone,
       max_upcoming_bookings: lab.max_upcoming_bookings,
       max_bookings_per_hardware: lab.max_bookings_per_hardware,
@@ -86,6 +87,7 @@ export async function applyLabTemplateToProject(
         name: g.name,
         sort: g.sort || i + 1,
         note: g.note,
+        seats_per_turn: g.seats_per_turn ?? lab.seats_per_turn ?? 5,
       })
       .select("id")
       .single();
@@ -192,7 +194,7 @@ export async function applyLabTemplateToProject(
       await supabase.rpc("admin_reserve", {
         p_turn_id: turnId,
         p_lab_id: null as unknown as string,
-        p_seats: Math.min(res.seats, lab.seats_per_turn),
+        p_seats: Math.min(res.seats, template.hardware[res.hardware_index]?.seats_per_turn ?? lab.seats_per_turn ?? 5),
         p_open: true,
         p_note: res.note,
       });

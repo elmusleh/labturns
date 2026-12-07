@@ -23,7 +23,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/[project]/admin/tem
     { data: sessions },
   ] = await Promise.all([
     admin.from("projects").select("*").eq("id", p.id).single(),
-    admin.from("lab_groups").select("id, name, sort, note").eq("project_id", p.id).order("sort"),
+    admin.from("lab_groups").select("id, name, sort, note, seats_per_turn").eq("project_id", p.id).order("sort"),
     admin.from("kits").select("lab_group_id, label, available").eq("project_id", p.id).order("label"),
     admin
       .from("session_series")

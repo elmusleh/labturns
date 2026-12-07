@@ -16,6 +16,8 @@ const hardwareSchema = z.object({
   sort: z.number().int().min(0).max(1000).default(0),
   note: z.string().trim().max(500).nullable().optional().default(null),
   units: z.array(z.string().trim().min(1).max(60)).min(0).max(30),
+  /** Students per group on this hardware; older templates leave it out and use the lab value. */
+  seats_per_turn: z.number().int().min(1).max(50).nullable().optional().default(null),
 });
 
 const seriesSchema = z.object({
@@ -78,8 +80,9 @@ export const labTemplateSchema = z.object({
     course_code: z.string().trim().max(24).optional().default(""),
     term_label: z.string().trim().max(60).optional().default(""),
     description: z.string().trim().max(500).optional().default(""),
-    seats_per_turn: z.number().int().min(1).max(20).optional().default(5),
-    turn_minutes: z.number().int().min(15).max(240).optional().default(60),
+    seats_per_turn: z.number().int().min(1).max(50).nullable().optional().default(5),
+    turn_minutes: z.number().int().min(15).max(240).nullable().optional().default(60),
+    default_gap_minutes: z.number().int().min(0).max(120).nullable().optional().default(null),
     timezone: z.string().trim().max(60).optional().default("Europe/Berlin").transform((v) => safeTimeZone(v)),
     max_upcoming_bookings: z.number().int().min(1).max(50).nullable().optional().default(null),
     max_bookings_per_hardware: z.number().int().min(1).max(20).nullable().optional().default(null),
@@ -130,8 +133,9 @@ type ExportProjectInput = {
   course_code: string | null;
   term_label: string | null;
   description: string | null;
-  seats_per_turn: number;
-  turn_minutes: number;
+  seats_per_turn: number | null;
+  turn_minutes: number | null;
+  default_gap_minutes?: number | null;
   timezone: string;
   max_upcoming_bookings: number | null;
   max_bookings_per_hardware?: number | null;
@@ -151,7 +155,7 @@ type ExportProjectInput = {
   contact_note: string | null;
 };
 
-type ExportGroupInput = { id: string; name: string; sort: number; note: string | null };
+type ExportGroupInput = { id: string; name: string; sort: number; note: string | null; seats_per_turn: number };
 type ExportKitInput = { lab_group_id: string; label: string; available: boolean };
 type ExportSeriesInput = {
   title: string | null;
@@ -226,6 +230,7 @@ export function buildExportTemplate(
       name: g.name,
       sort: g.sort,
       note: g.note,
+      seats_per_turn: g.seats_per_turn,
       units: kits
         .filter((k) => k.lab_group_id === g.id && k.available)
         .map((k) => k.label),
@@ -287,6 +292,7 @@ export function buildExportTemplate(
       description: project.description ?? "",
       seats_per_turn: project.seats_per_turn,
       turn_minutes: project.turn_minutes,
+      default_gap_minutes: project.default_gap_minutes ?? null,
       timezone: project.timezone,
       max_upcoming_bookings: project.max_upcoming_bookings,
       max_bookings_per_hardware: project.max_bookings_per_hardware ?? null,

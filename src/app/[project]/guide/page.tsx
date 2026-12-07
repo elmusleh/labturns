@@ -67,7 +67,7 @@ export default async function GuidePage() {
   const admin = createAdminClient();
   const [s, { data: hwRows }, { data: sessionRows }] = await Promise.all([
     getPublicSettings(),
-    admin.from("lab_groups").select("id, name, sort, kits(id, available)").eq("project_id", project.id).order("sort"),
+    admin.from("lab_groups").select("id, name, sort, seats_per_turn, kits(id, available)").eq("project_id", project.id).order("sort"),
     admin
       .from("sessions")
       .select("starts_at, ends_at, kind, room")
@@ -76,12 +76,11 @@ export default async function GuidePage() {
       .order("starts_at"),
   ]);
 
-  const max = s?.seats_per_turn ?? 5;
   const activeHw = (hwRows ?? [])
     .map((g) => {
       const units = ((g.kits as { available: boolean }[] | null) ?? []).filter((k) => k.available).length;
       const { name, labs } = splitGroupName(g.name);
-      return { id: g.id, name, labs, units };
+      return { id: g.id, name, labs, units, seats: g.seats_per_turn };
     })
     .filter((h) => h.units > 0);
 
@@ -157,7 +156,7 @@ export default async function GuidePage() {
               <li key={h.id} className="card flex flex-col gap-1">
                 <div className="flex items-baseline justify-between gap-2">
                   <b className="text-base">{h.name}</b>
-                  <span className="muted text-xs">{h.units} {h.units === 1 ? "unit" : "units"} · up to {h.units * max} people</span>
+                  <span className="muted text-xs">{h.units} {h.units === 1 ? "unit" : "units"} · {h.seats} per group · up to {h.units * h.seats} people</span>
                 </div>
                 {h.labs && <p className="muted text-sm">Used for: {h.labs}</p>}
               </li>

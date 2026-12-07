@@ -73,7 +73,8 @@ begin
   v_turn := make_interval(mins => coalesce(
     v_session.turn_minutes,
     (select p.turn_minutes from public.projects p where p.id = v_session.project_id),
-    60));
+    -- No session or lab turn length: the whole session is one turn.
+    greatest(15, (extract(epoch from v_session.ends_at - v_session.starts_at) / 60)::int)));
   v_gap := make_interval(mins => v_session.gap_minutes);
 
   -- Drop turns that have no active bookings, then rebuild. Booked turns are kept.
@@ -106,6 +107,13 @@ end;
 $$;
 
 ALTER FUNCTION "public"."_generate_turns"("p_session_id" "uuid") OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "public"."_group_capacity"("p_lab_group_id" "uuid") RETURNS integer
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$ select g.seats_per_turn::int from public.lab_groups g where g.id = p_lab_group_id $$;
+
+ALTER FUNCTION "public"."_group_capacity"("p_lab_group_id" "uuid") OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."_index_letter"("p_index" integer) RETURNS "text"
     LANGUAGE "sql" IMMUTABLE
@@ -210,6 +218,19 @@ $$;
 
 ALTER FUNCTION "public"."_slot_letter_offset"("p_session_id" "uuid", "p_starts_at" timestamp with time zone) OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."_turn_capacity"("p_turn_id" "uuid") RETURNS integer
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select g.seats_per_turn::int
+  from public.turns t
+  join public.kits k on k.id = t.kit_id
+  join public.lab_groups g on g.id = k.lab_group_id
+  where t.id = p_turn_id
+$$;
+
+ALTER FUNCTION "public"."_turn_capacity"("p_turn_id" "uuid") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."_turn_load"("p_turn_id" "uuid", "p_exclude" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("taken" integer, "closed" boolean)
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -285,7 +306,7 @@ begin
   -- One letter decision per session at a time.
   perform pg_advisory_xact_lock(hashtextextended(v_new_turn.session_id::text, 1));
 
-  select p.seats_per_turn into v_cap from public.projects p where p.id = v_src.project_id;
+  v_cap := public._group_capacity(v_new_turn.lab_group_id);
   select * into v_load from public._turn_load(p_target_turn_id);
   if v_load.taken + v_src.seats > v_cap then
     raise exception 'not_enough_seats' using errcode = 'P0001';
@@ -330,7 +351,7 @@ begin
   if p_lab_id is not null and not exists (select 1 from public.labs l where l.id = p_lab_id and l.lab_group_id = v_turn.lab_group_id) then
     raise exception 'lab_mismatch' using errcode = 'P0001';
   end if;
-  select p.seats_per_turn into v_cap from public.projects p where p.id = v_turn.project_id;
+  v_cap := public._group_capacity(v_turn.lab_group_id);
   select * into v_load from public._turn_load(p_turn_id);
   if p_seats < 1 or v_load.taken + p_seats > v_cap then
     raise exception 'not_enough_seats' using errcode = 'P0001';
@@ -352,7 +373,7 @@ CREATE OR REPLACE FUNCTION "public"."availability"("p_lab_id" "uuid", "p_from" t
   with lab as (
     select l.lab_group_id, l.project_id from public.labs l where l.id = p_lab_id
   ), cap as (
-    select p.seats_per_turn::int as n from public.projects p where p.id = (select project_id from lab)
+    select public._group_capacity((select lab_group_id from lab)) as n
   )
   select
     t.id, se.id, se.kind, se.room, se.note,
@@ -547,9 +568,11 @@ begin
   if not v_turn.available then raise exception 'kit_unavailable' using errcode = 'P0001'; end if;
   if v_turn.ends_at <= now() then raise exception 'turn_ended' using errcode = 'P0001'; end if;
 
-  select p.seats_per_turn, p.max_upcoming_bookings, p.max_bookings_per_hardware, p.booking_window_days
-    into v_cap, v_limit, v_hw_limit, v_window
+  select p.max_upcoming_bookings, p.max_bookings_per_hardware, p.booking_window_days
+    into v_limit, v_hw_limit, v_window
   from public.projects p where p.id = v_turn.project_id;
+  -- Group size belongs to the hardware type (a robot bench may seat 3, a lab visit 20).
+  v_cap := public._group_capacity(v_turn.lab_group_id);
 
   if v_window is not null and v_turn.starts_at > now() + make_interval(days => v_window) then
     raise exception 'booking_too_early' using errcode = 'P0001';
@@ -735,7 +758,7 @@ begin
   ),
   supply as (
     select k.lab_group_id,
-           sum(greatest(st.seats_per_turn - coalesce(agg.taken, 0), 0)
+           sum(greatest(public._group_capacity(k.lab_group_id) - coalesce(agg.taken, 0), 0)
                * case when coalesce(agg.closed, false) then 0 else 1 end)::int as seats_left
     from public.turns t
     join public.kits k on k.id = t.kit_id and k.available
@@ -930,8 +953,8 @@ begin
     using v_id, p_slug, p_course_name, p_course_code, p_term_label, v_email, p_copy_from;
 
     for v_group in select * from public.lab_groups g where g.project_id = p_copy_from order by g.sort loop
-      insert into public.lab_groups (project_id, name, sort, note)
-      values (v_id, v_group.name, v_group.sort, v_group.note)
+      insert into public.lab_groups (project_id, name, sort, note, seats_per_turn)
+      values (v_id, v_group.name, v_group.sort, v_group.note, v_group.seats_per_turn)
       returning id into v_new_group;
       insert into public.labs (project_id, lab_group_id, code, title, sort, active, note)
       select v_id, v_new_group, l.code, l.title, l.sort, l.active, l.note
@@ -1191,7 +1214,7 @@ CREATE OR REPLACE FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_
     AS $$
   select se.id, se.kind, se.room, se.note, g.name, g.sort, k.label, k.available,
          t.starts_at, t.ends_at,
-         (select p.seats_per_turn::int from public.projects p where p.id = p_project_id),
+         g.seats_per_turn::int,
          coalesce(agg.taken, 0)::int,
          coalesce(agg.closed, false),
          t.id, g.id, se.max_people::int, se.starts_at, se.ends_at, t.letter, se.contact, se.title
@@ -1526,7 +1549,7 @@ begin
   select t.starts_at, t.ends_at, t.session_id into v_turn from public.turns t where t.id = v_b.turn_id for update;
   if v_turn.ends_at <= now() then raise exception 'turn_ended' using errcode = 'P0001'; end if;
 
-  select p.seats_per_turn into v_cap from public.projects p where p.id = v_b.project_id;
+  v_cap := public._turn_capacity(v_b.turn_id);
   if p_seats is null or p_seats < 1 or p_seats > v_cap then
     raise exception 'invalid_seats' using errcode = 'P0001';
   end if;
@@ -1615,13 +1638,17 @@ CREATE TABLE IF NOT EXISTS "public"."lab_groups" (
     "sort" integer DEFAULT 0 NOT NULL,
     "note" "text",
     "project_id" "uuid" NOT NULL,
+    "seats_per_turn" smallint DEFAULT 5 NOT NULL,
     CONSTRAINT "lab_groups_name_check" CHECK ((("char_length"("name") >= 1) AND ("char_length"("name") <= 60))),
-    CONSTRAINT "lab_groups_note_check" CHECK (("char_length"("note") <= 300))
+    CONSTRAINT "lab_groups_note_check" CHECK (("char_length"("note") <= 300)),
+    CONSTRAINT "lab_groups_seats_per_turn_check" CHECK ((("seats_per_turn" >= 1) AND ("seats_per_turn" <= 50)))
 );
 
 ALTER TABLE "public"."lab_groups" OWNER TO "postgres";
 
 COMMENT ON TABLE "public"."lab_groups" IS 'Labs that share the same hardware, e.g. "Labs 1â€“2".';
+
+COMMENT ON COLUMN "public"."lab_groups"."seats_per_turn" IS 'How many students share one unit of this hardware in a time slot (one group).';
 
 CREATE TABLE IF NOT EXISTS "public"."labs" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
@@ -1679,8 +1706,8 @@ CREATE TABLE IF NOT EXISTS "public"."projects" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "course_name" "text" NOT NULL,
     "allowed_domains" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
-    "seats_per_turn" smallint DEFAULT 5 NOT NULL,
-    "turn_minutes" smallint DEFAULT 60 NOT NULL,
+    "seats_per_turn" smallint DEFAULT 5,
+    "turn_minutes" smallint DEFAULT 60,
     "timezone" "text" DEFAULT 'Europe/Berlin'::"text" NOT NULL,
     "last_regular_day" "date",
     "delete_after" "date" NOT NULL,
@@ -1727,6 +1754,8 @@ Done early?: Finished ahead of time? Free the remaining time under My bookings â
     "rolling_retention_days" integer DEFAULT 30 NOT NULL,
     "purge_warning_sent_for" "date",
     "max_bookings_per_hardware" smallint,
+    "default_gap_minutes" smallint,
+    CONSTRAINT "projects_default_gap_minutes_check" CHECK ((("default_gap_minutes" IS NULL) OR (("default_gap_minutes" >= 0) AND ("default_gap_minutes" <= 120)))),
     CONSTRAINT "projects_delete_project_after_check" CHECK ((("delete_project_after" IS NULL) OR ("delete_project_after" >= "delete_after"))),
     CONSTRAINT "projects_description_check" CHECK (("char_length"("description") <= 500)),
     CONSTRAINT "projects_max_bookings_per_hardware_check" CHECK ((("max_bookings_per_hardware" IS NULL) OR (("max_bookings_per_hardware" >= 1) AND ("max_bookings_per_hardware" <= 20)))),
@@ -1742,7 +1771,7 @@ Done early?: Finished ahead of time? Free the remaining time under My bookings â
     CONSTRAINT "settings_lecturer_name_check" CHECK (("char_length"("lecturer_name") <= 160)),
     CONSTRAINT "settings_max_upcoming_bookings_check" CHECK ((("max_upcoming_bookings" >= 1) AND ("max_upcoming_bookings" <= 50))),
     CONSTRAINT "settings_project_slug_format" CHECK (((("char_length"("project_slug") >= 3) AND ("char_length"("project_slug") <= 40)) AND ("project_slug" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::"text") AND ("project_slug" <> ALL (ARRAY['admin'::"text", 'api'::"text", 'app'::"text", 'auth'::"text", 'book'::"text", 'claim'::"text", 'contact'::"text", 'guide'::"text", 'help'::"text", 'login'::"text", 'logout'::"text", 'me'::"text", 'new'::"text", 'now'::"text", 'privacy'::"text", 'project'::"text", 'projects'::"text", 'schedule'::"text", 'settings'::"text", 'signout'::"text", 'static'::"text", 'terms'::"text", 'www'::"text", 'favicon.ico'::"text", 'robots.txt'::"text", 'sitemap.xml'::"text"])))),
-    CONSTRAINT "settings_seats_per_turn_check" CHECK ((("seats_per_turn" >= 1) AND ("seats_per_turn" <= 20))),
+    CONSTRAINT "settings_seats_per_turn_check" CHECK ((("seats_per_turn" IS NULL) OR (("seats_per_turn" >= 1) AND ("seats_per_turn" <= 50)))),
     CONSTRAINT "settings_supervisory_authority_check" CHECK (("char_length"("supervisory_authority") <= 200)),
     CONSTRAINT "settings_term_label_check" CHECK (("char_length"("term_label") <= 60)),
     CONSTRAINT "settings_turn_minutes_check" CHECK ((("turn_minutes" >= 15) AND ("turn_minutes" <= 240)))
@@ -1751,6 +1780,10 @@ Done early?: Finished ahead of time? Free the remaining time under My bookings â
 ALTER TABLE "public"."projects" OWNER TO "postgres";
 
 COMMENT ON TABLE "public"."projects" IS 'One row per project (a course run or lab), e.g. MRO-M-1 Fall 2026/2027. URL code = project_slug.';
+
+COMMENT ON COLUMN "public"."projects"."seats_per_turn" IS 'Default students per group for new hardware (null: ask every time).';
+
+COMMENT ON COLUMN "public"."projects"."turn_minutes" IS 'Default turn length for new sessions (null: set it per session).';
 
 COMMENT ON COLUMN "public"."projects"."status" IS 'draft = only staff see it; open = bookable; closed = visible, not bookable; archived = hidden from the home page.';
 
@@ -1769,6 +1802,8 @@ COMMENT ON COLUMN "public"."projects"."rolling_retention_days" IS 'In rolling re
 COMMENT ON COLUMN "public"."projects"."purge_warning_sent_for" IS 'The delete_after date for which the 14-day pre-purge coordinator warning email was already sent.';
 
 COMMENT ON COLUMN "public"."projects"."max_bookings_per_hardware" IS 'Optional cap on upcoming active bookings one student may hold for the same hardware type (lab_group); null = no per-hardware cap.';
+
+COMMENT ON COLUMN "public"."projects"."default_gap_minutes" IS 'Default break between turns for new sessions (null: none).';
 
 CREATE TABLE IF NOT EXISTS "public"."rate_limits" (
     "key" "text" NOT NULL,
@@ -2269,6 +2304,9 @@ GRANT ALL ON FUNCTION "public"."_assign_letter"("p_turn_id" "uuid") TO "service_
 REVOKE ALL ON FUNCTION "public"."_generate_turns"("p_session_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."_generate_turns"("p_session_id" "uuid") TO "service_role";
 
+REVOKE ALL ON FUNCTION "public"."_group_capacity"("p_lab_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."_group_capacity"("p_lab_group_id" "uuid") TO "service_role";
+
 REVOKE ALL ON FUNCTION "public"."_index_letter"("p_index" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."_index_letter"("p_index" integer) TO "service_role";
 
@@ -2286,6 +2324,9 @@ GRANT ALL ON FUNCTION "public"."_room_check"("p_session_id" "uuid", "p_start" ti
 
 REVOKE ALL ON FUNCTION "public"."_slot_letter_offset"("p_session_id" "uuid", "p_starts_at" timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."_slot_letter_offset"("p_session_id" "uuid", "p_starts_at" timestamp with time zone) TO "service_role";
+
+REVOKE ALL ON FUNCTION "public"."_turn_capacity"("p_turn_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."_turn_capacity"("p_turn_id" "uuid") TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."_turn_load"("p_turn_id" "uuid", "p_exclude" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."_turn_load"("p_turn_id" "uuid", "p_exclude" "uuid") TO "service_role";

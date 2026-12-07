@@ -6,7 +6,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { joinWaitlist } from "@/app/[project]/book/actions";
 import { notifyScopeStatus, type NotifySessionOption } from "@/lib/waitlist";
 
-export type NotifyHardware = { id: string; name: string };
+/** A hardware type someone can wait for, with its group size. */
+export type NotifyHardware = { id: string; name: string; seats?: number };
 
 /**
  * Precision waitlist ("Notify me") modal:
@@ -113,6 +114,8 @@ export function NotifyMeButton({
                 onChange={(e) => {
                   setSelectedHw(e.target.value);
                   setSelectedSlot("");
+                  const size = hardware.find((h) => h.id === e.target.value)?.seats;
+                  if (size && minSeats > size) setMinSeats(size);
                 }}
                 required
               >
@@ -131,7 +134,7 @@ export function NotifyMeButton({
                 onChange={(e) => setMinSeats(Number(e.target.value))}
                 required
               >
-                {Array.from({ length: Math.max(1, seatsPerTurn) }, (_, i) => i + 1).map((n) => (
+                {Array.from({ length: Math.max(1, hardware.find((h) => h.id === selectedHw)?.seats ?? seatsPerTurn) }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={n}>
                     {n === 1 ? "1 — just me" : `${n} seats together`}
                   </option>

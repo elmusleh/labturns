@@ -152,6 +152,34 @@ run("booking rules (database)", () => {
     expect((await service.from("bookings").select("kind").eq("id", r.data!).single()).data?.kind).toBe("solo");
   });
 
+  it("sizes each group by its own hardware type, not the lab", async () => {
+    const t = await makeUser("hwseats");
+    const { data: robotGroup } = await service
+      .from("lab_groups")
+      .select("id, seats_per_turn")
+      .eq("project_id", P)
+      .like("name", "Tumbller%")
+      .single();
+    const before = robotGroup!.seats_per_turn;
+    await service.from("lab_groups").update({ seats_per_turn: 2 }).eq("id", robotGroup!.id);
+    try {
+      const turn = turnsRobot[2];
+      const tooBig = await t.client.rpc("book_turn", { p_turn_id: turn, p_lab_id: labs.L3, p_kind: "team", p_seats: 3, p_open: true });
+      expect(tooBig.error?.message).toBe("invalid_seats");
+      const fits = await t.client.rpc("book_turn", { p_turn_id: turn, p_lab_id: labs.L3, p_kind: "team", p_seats: 2, p_open: true });
+      expect(fits.error).toBeNull();
+      expect((await t.client.rpc("update_booking", { p_booking_id: fits.data!, p_seats: 3, p_open: true })).error?.message).toBe("invalid_seats");
+      // Students see the hardware's own group size.
+      const anon = createClient<Database>(keys!.url, keys!.publishable, { auth: { persistSession: false } });
+      const { data: rows } = await anon.rpc("public_schedule", { p_project_id: P, p_to: new Date(Date.now() + 180 * 864e5).toISOString() });
+      expect(rows!.find((r) => r.turn_id === turn)?.seats_total).toBe(2);
+      expect(rows!.find((r) => r.lab_group_id !== robotGroup!.id)?.seats_total).not.toBe(2);
+      await t.client.rpc("cancel_booking", { p_booking_id: fits.data! });
+    } finally {
+      await service.from("lab_groups").update({ seats_per_turn: before }).eq("id", robotGroup!.id);
+    }
+  });
+
   it("never overbooks under concurrent clicks", async () => {
     const racers = await Promise.all(Array.from({ length: 7 }, (_, i) => makeUser(`race${i}`)));
     const turn = turnsRobot[0];

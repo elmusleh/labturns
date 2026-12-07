@@ -38,6 +38,33 @@ describe("helpers", () => {
   });
 });
 
+describe("buildSlot with different group sizes per hardware", () => {
+  // Carts seat 5, robots seat 3. One cart is booked by 2 (group A); one cart and one robot are free.
+  const mixed = buildSlot(
+    [
+      row({ turn_id: "c1", kit_label: "Cart 1", letter: "A", seats_taken: 2 }),
+      row({ turn_id: "c2", kit_label: "Cart 2" }),
+      row({ turn_id: "r1", kit_label: "Tumbller 1", seats_total: 3, ...robot }),
+    ],
+    now,
+    null,
+  );
+  const cart = mixed.hardware.find((h) => h.groupId === "cart")!;
+  const bot = mixed.hardware.find((h) => h.groupId === "robot")!;
+
+  it("adds up each unit's own size", () => {
+    expect(cart.seats).toBe(5);
+    expect(bot.seats).toBe(3);
+    expect(mixed.capacity).toBe(5 + 5 + 3);
+  });
+  it("lets a team of 4 start a cart group but not a robot group", () => {
+    const empty = mixed.groups.find((g) => !g.turnId)!;
+    expect(pickDefaultGroup(mixed.groups, cart, 4)?.turnId).toBeNull();
+    expect(pickDefaultGroup(mixed.groups, bot, 4)).toBeUndefined();
+    expect(pickDefaultGroup(mixed.groups, bot, 3)?.letter).toBe(empty.letter);
+  });
+});
+
 describe("buildSlot", () => {
   // 3 carts (one out of service) + 2 robots; Cart 2 is group B (4 booked, open); Tumbller 1 is group A (closed).
   const rows = [

@@ -44,13 +44,15 @@ type Props = {
 export function BookForm({ sessionId, at, hardware, groups, preselect, preselectHw, preselectSeats, ret, move }: Props) {
   const pre = groups.find((g) => g.letter === preselect);
   const validPreHw = preselectHw && hardware.some((h) => h.groupId === preselectHw && h.units > 0) ? preselectHw : undefined;
-  const maxGroupCap = Math.max(...groups.map((g) => g.total), 5);
-  const initialSeats = move?.seats ?? (preselectSeats ? Math.min(Math.max(preselectSeats, 1), maxGroupCap) : 1);
+  // Largest group at this time (before hardware is chosen); afterwards the chosen hardware's own size.
+  const anyGroupCap = Math.max(1, ...hardware.filter((h) => h.units > 0).map((h) => h.seats), ...groups.map((g) => g.total));
+  const initialSeats = move?.seats ?? (preselectSeats ? Math.min(Math.max(preselectSeats, 1), anyGroupCap) : 1);
   const [hwId, setHwId] = useState(pre?.hardwareId ?? move?.hardwareId ?? validPreHw ?? "");
   const [seats, setSeats] = useState(initialSeats);
   const [picked, setPicked] = useState(preselect ?? "");
 
   const hw = hardware.find((h) => h.groupId === hwId);
+  const maxGroupCap = hw ? hw.seats : anyGroupCap;
   const need = move?.seats ?? seats;
   const group = hw ? pickDefaultGroup(groups, hw, need, picked) : undefined;
   const fragmented = hw && !group ? fragmentedSeatsInfo(groups, hw, need) : null;
@@ -86,6 +88,8 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
           onChange={(e) => {
             setHwId(e.target.value);
             setPicked("");
+            const size = hardware.find((h) => h.groupId === e.target.value)?.seats;
+            if (size && seats > size) setSeats(size);
           }}
         >
           <option value="" disabled>Choose hardware…</option>
@@ -156,7 +160,7 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
             {group && (
               <p className="muted mt-2 text-xs">
                 Group {group.letter} has {group.free} free {group.free === 1 ? "place" : "places"}
-                {group.taken > 0 ? ` (${group.taken} already booked)` : " (empty bench)"}. Teammates can also book group {group.letter} themselves; it is full at {group.total}.
+                {group.taken > 0 ? ` (${group.taken} already booked)` : " (empty bench)"}. Teammates can also book group {group.letter} themselves; it is full at {group.turnId ? group.total : hw.seats}.
               </p>
             )}
             {!group && fragmented && (

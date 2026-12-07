@@ -37,7 +37,7 @@ type TurnWithBookings = {
   starts_at: string;
   ends_at: string;
   letter: string | null;
-  kit: { id: string; label: string; lab_group_id: string; available: boolean; lab_group: { name: string } | null } | null;
+  kit: { id: string; label: string; lab_group_id: string; available: boolean; lab_group: { name: string; seats_per_turn: number } | null } | null;
   bookings: { id: string; kind: string; seats: number; open_to_join: boolean; status: string; user_id: string | null; admin_note: string | null }[];
 };
 
@@ -62,7 +62,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       .select("id, starts_at, ends_at, kind, cancelled, max_people")
       .eq("project_id", settings.id)
       .order("starts_at"),
-    supabase.from("lab_groups").select("id, name, kits(id, available)").eq("project_id", settings.id).order("sort"),
+    supabase.from("lab_groups").select("id, name, seats_per_turn, kits(id, available)").eq("project_id", settings.id).order("sort"),
   ]);
 
   const tz = settings.timezone;
@@ -100,7 +100,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       ? supabase
           .from("turns")
           .select(
-            "id, session_id, starts_at, ends_at, letter, kit:kits(id, label, lab_group_id, available, lab_group:lab_groups(name)), bookings(id, kind, seats, open_to_join, status, user_id, admin_note)",
+            "id, session_id, starts_at, ends_at, letter, kit:kits(id, label, lab_group_id, available, lab_group:lab_groups(name, seats_per_turn)), bookings(id, kind, seats, open_to_join, status, user_id, admin_note)",
           )
           .eq("project_id", settings.id)
           .in("session_id", targetSessionIds)
@@ -130,7 +130,8 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       emailOf = new Map((emails ?? []).map((e) => [e.user_id, e.email]));
     }
   }
-  const cap = settings.seats_per_turn;
+  // Group size belongs to each hardware type.
+  const capOf = (t: TurnWithBookings) => t.kit?.lab_group?.seats_per_turn ?? settings.seats_per_turn ?? 5;
   const exportScope = isAll || (singleSession && new Date(singleSession.ends_at) <= now) ? "all" : "upcoming";
 
   const utilization = summarizeUtilizationFromTurns(
@@ -142,8 +143,9 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       kitAvailable: Boolean(t.kit?.available),
       seatsTaken: t.bookings.filter((b) => b.status === "active").reduce((n, b) => n + b.seats, 0),
       sessionMaxPeople: sessionById.get(t.session_id)?.max_people ?? null,
+      capacity: capOf(t),
     })),
-    cap,
+    settings.seats_per_turn ?? 5,
     tz,
   );
 
@@ -181,7 +183,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
         .sort((a, b) => a.at.localeCompare(b.at))
         .map((sl) => ({ at: sl.at, label: formatRange(sl.at, sl.end, tz) })),
     }));
-  const reserveHardware = activeHardware.map((g) => ({ id: g.id, name: splitGroupName(g.name).name }));
+  const reserveHardware = activeHardware.map((g) => ({ id: g.id, name: splitGroupName(g.name).name, seats: g.seats_per_turn }));
 
   type Slot = (typeof timeSlots)[number];
   // Filter choices come from the bookings in the selected session(s).
@@ -223,7 +225,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
           const otherTaken = other.bookings
             .filter((ob) => ob.status === "active")
             .reduce((n, ob) => n + ob.seats, 0);
-          return { other, otherTaken, otherFree: Math.max(cap - otherTaken, 0) };
+          return { other, otherTaken, otherFree: Math.max(capOf(other) - otherTaken, 0) };
         })
         .filter((x) => x.otherFree >= b.seats);
       const startedTargets = sameHwTurns
@@ -232,14 +234,14 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       for (const x of startedTargets) {
         moveOptions.push({
           turnId: x.other.id,
-          label: `Group ${x.other.letter ?? "?"} (${x.otherTaken}/${cap} booked · ${x.otherFree} free)`,
+          label: `Group ${x.other.letter ?? "?"} (${x.otherTaken}/${capOf(x.other)} booked · ${x.otherFree} free)`,
         });
       }
       const emptyTarget = sameHwTurns.find((x) => x.otherTaken === 0);
       if (emptyTarget) {
         moveOptions.push({
           turnId: emptyTarget.other.id,
-          label: `Empty bench (0/${cap} booked · starts a new group)`,
+          label: `Empty bench (0/${capOf(emptyTarget.other)} booked · starts a new group)`,
         });
       }
     }
@@ -309,7 +311,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     .map((slot) => {
       const slotSession = sessionById.get(slot.sessionId);
       const inService = slot.turns.filter((t) => t.kit?.available);
-      const totalCap = inService.length * cap;
+      const totalCap = inService.reduce((n, t) => n + capOf(t), 0);
       const bookedTurns = slot.turns
         .filter((t) => hwFilter.length === 0 || hwFilter.includes(t.kit?.lab_group_id ?? ""))
         .map((t) => ({ t, active: t.bookings.filter((b) => b.status === "active" && (kindFilter.length === 0 || kindFilter.includes(b.kind))) }))
@@ -379,7 +381,6 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
             sessions={reserveSessions}
             defaultSessionId={singleSession && !singleSession.cancelled ? singleSession.id : undefined}
             hardware={reserveHardware}
-            seatsPerTurn={cap}
           />
           <a className="btn-secondary btn-sm" href={`${base}/admin/export?format=xlsx&scope=${exportScope}`}>
             Excel (.xlsx)
@@ -647,7 +648,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                               <b>{hw}</b>
                               {!t.kit?.available && <span className="text-xs font-semibold text-bad">unit out of service</span>}
                             </div>
-                            <Seats total={cap} taken={taken} closed={false} />
+                            <Seats total={capOf(t)} taken={taken} closed={false} />
                           </div>
                           <ul className="flex flex-col gap-1.5 text-sm">
                             {active.map((b) => {

@@ -38,6 +38,8 @@ export type HardwareAtTime = {
   units: number;
   /** Units nobody has booked yet: each can start a new group. */
   unitsFree: number;
+  /** Students one group of this hardware holds. */
+  seats: number;
 };
 
 /**
@@ -109,18 +111,24 @@ export const timeKey = (sessionId: string, at: string) => `${sessionId}|${new Da
 
 const shortWord = (name: string) => name.split(" ").pop()!.toLowerCase();
 
+/** Size of an empty group: the largest hardware type that still has a free unit (else the largest overall). */
+function emptyCapacity(hardware: HardwareAtTime[], rows: ScheduleRow[]): number {
+  const withFree = hardware.filter((h) => h.unitsFree > 0).map((h) => h.seats);
+  if (withFree.length) return Math.max(...withFree);
+  return Math.max(1, ...rows.map((r) => r.seats_total));
+}
+
 /** Builds one time slot from the rows of all units at that time. */
 export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number | null, letterOffset = 0): TimeSlot {
   const first = rows[0];
   const started = new Date(first.starts_at).getTime() <= nowMs;
   const ended = new Date(first.ends_at).getTime() <= nowMs;
   const inService = rows.filter((r) => r.kit_available);
-  const seatsPerGroup = first.seats_total;
 
   const hardware = new Map<string, HardwareAtTime>();
   for (const r of rows) {
     const { name, labs } = splitGroupName(r.lab_group);
-    const h = hardware.get(r.lab_group_id) ?? { groupId: r.lab_group_id, name, short: shortWord(name), labs, sort: r.lab_group_sort, units: 0, unitsFree: 0 };
+    const h = hardware.get(r.lab_group_id) ?? { groupId: r.lab_group_id, name, short: shortWord(name), labs, sort: r.lab_group_sort, units: 0, unitsFree: 0, seats: r.seats_total };
     if (r.kit_available) {
       h.units += 1;
       if (!r.letter && r.seats_taken === 0) h.unitsFree += 1;
@@ -130,6 +138,8 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
 
   const booked = new Map(rows.filter((r) => r.letter).map((r) => [r.letter!, r]));
   const anyFreeUnit = [...hardware.values()].some((h) => h.unitsFree > 0);
+  // An empty group has no hardware yet: it can hold as many as the largest hardware type with a free unit.
+  const emptyGroupSize = emptyCapacity([...hardware.values()], rows);
   const baseLetters = Array.from({ length: inService.length }, (_, i) => unitLetter(letterOffset + i));
   // Keep any already-booked group visible even if unit counts changed later.
   const extraLetters = [...booked.keys()].filter((l) => !baseLetters.includes(l)).sort();
@@ -140,7 +150,7 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
     if (!r) {
       return {
         letter, turnId: null, hardwareId: null, hardware: null, short: null, kit: null,
-        total: seatsPerGroup, taken: 0, closed: false, free: ended || !anyFreeUnit ? 0 : seatsPerGroup,
+        total: emptyGroupSize, taken: 0, closed: false, free: ended || !anyFreeUnit ? 0 : emptyGroupSize,
       };
     }
     const { name } = splitGroupName(r.lab_group);
@@ -160,7 +170,9 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
   }
 
   const taken = rows.reduce((n, r) => n + r.seats_taken, 0);
-  const seats = groups.length * seatsPerGroup;
+  // Capacity is the sum of every group's real size: booked groups keep theirs, empty ones use a free unit's.
+  const freeUnitSizes = inService.filter((r) => !r.letter && r.seats_taken === 0).map((r) => r.seats_total);
+  const seats = groups.filter((g) => g.turnId).reduce((n, g) => n + g.total, 0) + freeUnitSizes.reduce((n, v) => n + v, 0);
   const capacity = maxPeople !== null ? Math.min(maxPeople, seats) : seats;
   const free = Math.min(groups.reduce((n, g) => n + g.free, 0), Math.max(capacity - taken, 0));
   return {
@@ -214,7 +226,8 @@ export function withoutBooking(t: TimeSlot, turnId: string, seats: number): Time
   const groups = t.groups.map((g) => {
     if (g.letter !== own.letter) return g;
     if (emptied) {
-      return { ...g, turnId: null, hardwareId: null, hardware: null, short: null, kit: null, taken: 0, closed: false, free: t.ended ? 0 : g.total };
+      const size = Math.max(g.total, ...hardware.filter((h) => h.unitsFree > 0).map((h) => h.seats));
+      return { ...g, turnId: null, hardwareId: null, hardware: null, short: null, kit: null, total: size, taken: 0, closed: false, free: t.ended ? 0 : size };
     }
     return { ...g, taken, free: t.ended || g.closed ? 0 : g.total - taken };
   });
@@ -236,7 +249,9 @@ export function withoutBooking(t: TimeSlot, turnId: string, seats: number): Time
 export function groupBlocker(g: Group, hw: HardwareAtTime, seats = 1): string | null {
   if (!g.turnId) {
     if (hw.unitsFree === 0) return `no free ${hw.short} left`;
-    return g.free >= seats ? null : "full";
+    if (g.free === 0) return "full";
+    // Starting a group on this hardware: the team must fit its group size.
+    return hw.seats >= seats ? null : `${hw.short} fits ${hw.seats}`;
   }
   if (g.hardwareId !== hw.groupId) return `uses the ${g.short}`;
   if (g.free === 0) return "full";

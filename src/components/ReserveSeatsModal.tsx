@@ -13,6 +13,8 @@ export type ReserveSessionOption = {
 export type ReserveHardwareOption = {
   id: string;
   name: string;
+  /** Students one group of this hardware holds. */
+  seats: number;
 };
 
 type Props = {
@@ -21,7 +23,6 @@ type Props = {
   sessions: ReserveSessionOption[];
   defaultSessionId?: string;
   hardware: ReserveHardwareOption[];
-  seatsPerTurn: number;
 };
 
 /**
@@ -34,7 +35,6 @@ export function ReserveSeatsModal({
   sessions,
   defaultSessionId,
   hardware,
-  seatsPerTurn,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const uid = useId();
@@ -52,6 +52,8 @@ export function ReserveSeatsModal({
 
   const canReserve = sessions.length > 0 && hardware.length > 0;
   const activeSession = sessions.find((s) => s.id === sessionId) ?? sessions[0];
+  // The choice of students follows the chosen hardware's group size.
+  const maxSeats = Math.max(1, hardware.find((h) => h.id === hardwareId)?.seats ?? 1);
 
   const open = () => {
     setSessionId(initialSessionId);
@@ -153,7 +155,11 @@ export function ReserveSeatsModal({
                   id={`${uid}-hw`}
                   name="hardwareId"
                   value={hardwareId}
-                  onChange={(e) => setHardwareId(e.target.value)}
+                  onChange={(e) => {
+                    setHardwareId(e.target.value);
+                    const next = hardware.find((h) => h.id === e.target.value)?.seats ?? 1;
+                    if (Number(seats) > next) setSeats(String(next));
+                  }}
                   className="field !min-h-10 !py-1.5 text-sm"
                 >
                   {hardware.map((h) => (
@@ -172,7 +178,7 @@ export function ReserveSeatsModal({
                   onChange={(e) => setSeats(e.target.value)}
                   className="field !min-h-10 !py-1.5 text-sm tabular-nums"
                 >
-                  {Array.from({ length: seatsPerTurn }, (_, i) => i + 1).map((n) => (
+                  {Array.from({ length: maxSeats }, (_, i) => i + 1).map((n) => (
                     <option key={n} value={n}>
                       {n}
                     </option>

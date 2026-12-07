@@ -13,7 +13,7 @@ import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { EditSessionModal } from "@/components/EditSessionModal";
 import { Pagination } from "@/components/Pagination";
 import { SessionsControls } from "@/components/SessionsControls";
-import { SessionTypesModal } from "@/components/SessionTypesModal";
+import { SessionSettingsModal } from "@/components/SessionSettingsModal";
 import { env } from "@/lib/env";
 import {
   ADMIN_PREFS_COOKIE,
@@ -39,6 +39,7 @@ import {
   deleteSeries,
   deleteSession,
   removeSessionType,
+  saveSessionDefaults,
   setSeriesActive,
   setSessionCancelled,
   updateSeriesFuture,
@@ -73,7 +74,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const [{ data: sessions }, { data: seriesRows }, { data: groupRows }, { data: kitRows }] = await Promise.all([
     supabase.from("sessions").select("*").eq("project_id", project.id).order("starts_at"),
     supabase.from("session_series").select("*").eq("project_id", project.id).order("created_at", { ascending: false }),
-    supabase.from("lab_groups").select("id, name, sort").eq("project_id", project.id).order("sort"),
+    supabase.from("lab_groups").select("id, name, sort, seats_per_turn").eq("project_id", project.id).order("sort"),
     supabase.from("kits").select("id, lab_group_id, available").eq("project_id", project.id).eq("available", true),
   ]);
 
@@ -83,7 +84,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   }
   const hardwareGroups: HardwareOption[] = (groupRows ?? []).map((g) => {
     const { name, labs } = splitGroupName(g.name);
-    return { id: g.id, name, labs, units: unitsByGroup.get(g.id) ?? 0 };
+    return { id: g.id, name, labs, units: unitsByGroup.get(g.id) ?? 0, seats: g.seats_per_turn };
   });
   const availableUnits = (kitRows ?? []).length;
 
@@ -204,7 +205,9 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SessionTypesModal
+          <SessionSettingsModal
+            defaults={{ turnMinutes: project.turn_minutes, gapMinutes: project.default_gap_minutes, seats: project.seats_per_turn }}
+            saveDefaultsAction={saveSessionDefaults}
             types={savedTypes.map((label) => ({
               label,
               badgeClass: sessionKindBadgeClass(label, savedTypes),
@@ -217,7 +220,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
             action={addSession}
             defaultDate={today}
             defaultTurnMinutes={project.turn_minutes}
-            defaultSeatsPerTurn={project.seats_per_turn}
+            defaultGapMinutes={project.default_gap_minutes}
             availableUnits={availableUnits}
             hardwareGroups={hardwareGroups}
             rollingLimit={project.schedule_open_sessions_limit}
@@ -320,7 +323,6 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         sessionTypes={savedTypes}
                         knownRooms={knownRooms}
                         hardwareGroups={hardwareGroups}
-                        defaultSeatsPerTurn={project.seats_per_turn}
                       />
                       {!completed && (
                         <form action={setSeriesActive}>
@@ -566,7 +568,6 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           sessionId={s.id}
                           sessionLabel={`${formatShortDay(s.starts_at, tz)} · ${formatRange(s.starts_at, s.ends_at, tz)}`}
                           groups={hardwareGroups}
-                          seatsPerTurn={project.seats_per_turn}
                           includedGroupIds={s.included_group_ids}
                           bookedCounts={bookedCountsBySession.get(s.id) ?? {}}
                         />
@@ -575,7 +576,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         action={addSession}
                         defaultDate={duplicateDay}
                         defaultTurnMinutes={project.turn_minutes}
-                        defaultSeatsPerTurn={project.seats_per_turn}
+                        defaultGapMinutes={project.default_gap_minutes}
                         availableUnits={availableUnits ?? 0}
                         rollingLimit={project.schedule_open_sessions_limit}
                         sessionTypes={savedTypes}

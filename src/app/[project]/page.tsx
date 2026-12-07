@@ -85,22 +85,23 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   const domainAllowed = !user || isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const loginHref = `/login?next=${encodeURIComponent(base)}`;
   const notifyHardware = (() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { name: string; seats: number }>();
     for (const d of upcoming) {
       for (const s of d.slots) {
         for (const h of s.hardware) {
-          if (h.units > 0 && !map.has(h.groupId)) map.set(h.groupId, h.name);
+          if (h.units > 0 && !map.has(h.groupId)) map.set(h.groupId, { name: h.name, seats: h.seats });
         }
       }
     }
-    return [...map.entries()].map(([id, name]) => ({ id, name }));
+    return [...map.entries()].map(([id, v]) => ({ id, name: v.name, seats: v.seats }));
   })();
   const { sessions: notifySessions } = buildNotifyCatalog(
     upcoming,
     notifyHardware.map((h) => h.id),
     tz,
   );
-  const seatsPerTurn = settings?.seats_per_turn ?? 5;
+  // Fallback for Notify me when a hardware type's size is unknown: the largest group in the schedule.
+  const seatsPerTurn = Math.max(1, ...notifyHardware.map((h) => h.seats));
 
   return (
     <div className="flex flex-col gap-6">

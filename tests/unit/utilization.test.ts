@@ -37,8 +37,8 @@ describe("utilization summary (anonymous)", () => {
           started: false,
           ended: false,
           hardware: [
-            { groupId: "h1", name: "Pendulum cart", short: "cart", labs: null, sort: 1, units: 2, unitsFree: 0 },
-            { groupId: "h2", name: "Robot arm", short: "arm", labs: null, sort: 2, units: 1, unitsFree: 1 },
+            { groupId: "h1", name: "Pendulum cart", short: "cart", labs: null, sort: 1, units: 2, unitsFree: 0, seats: 5 },
+            { groupId: "h2", name: "Robot arm", short: "arm", labs: null, sort: 2, units: 1, unitsFree: 1, seats: 5 },
           ],
           groups: [
             { letter: "A", turnId: "t1", hardwareId: "h1", hardware: "Pendulum cart", short: "cart", kit: "Cart 1", total: 5, taken: 5, closed: false, free: 0 },
@@ -56,8 +56,8 @@ describe("utilization summary (anonymous)", () => {
           started: false,
           ended: false,
           hardware: [
-            { groupId: "h1", name: "Pendulum cart", short: "cart", labs: null, sort: 1, units: 2, unitsFree: 0 },
-            { groupId: "h2", name: "Robot arm", short: "arm", labs: null, sort: 2, units: 1, unitsFree: 0 },
+            { groupId: "h1", name: "Pendulum cart", short: "cart", labs: null, sort: 1, units: 2, unitsFree: 0, seats: 5 },
+            { groupId: "h2", name: "Robot arm", short: "arm", labs: null, sort: 2, units: 1, unitsFree: 0, seats: 5 },
           ],
           groups: [
             { letter: "A", turnId: "t3", hardwareId: "h1", hardware: "Pendulum cart", short: "cart", kit: "Cart 1", total: 5, taken: 5, closed: false, free: 0 },
@@ -96,6 +96,21 @@ describe("utilization summary (anonymous)", () => {
       seatsCapacity: 15,
       fillRatePct: 67,
     });
+  });
+
+  it("uses each hardware type's own group size", () => {
+    const base = { sessionId: "s1", startsAt: "2026-12-09T09:00:00Z", endsAt: "2026-12-09T10:00:00Z", kitAvailable: true };
+    const summary = summarizeUtilizationFromTurns(
+      [
+        { ...base, hardware: "Robot", seatsTaken: 3, capacity: 3 },
+        { ...base, hardware: "Robot", seatsTaken: 0, capacity: 3 },
+        { ...base, hardware: "Lab visit", seatsTaken: 5, capacity: 20 },
+      ],
+      5,
+    );
+    expect(summary.seatsCapacity).toBe(26);
+    expect(summary.byHardware.find((h) => h.hardware === "Robot")).toMatchObject({ seatsCapacity: 6, seatsBooked: 3 });
+    expect(summary.byHardware.find((h) => h.hardware === "Lab visit")).toMatchObject({ seatsCapacity: 20, seatsBooked: 5 });
   });
 
   it("aggregates from anonymous turn rows and respects session room limits and custom timezones", () => {

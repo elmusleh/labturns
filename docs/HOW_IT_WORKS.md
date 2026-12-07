@@ -38,7 +38,7 @@ Lab (e.g. /control-lab-f26)
 
 ## 3. Flexible turns: teams and solo students on the same bench
 
-Instead of forcing teams to lock half-empty kits (which wastes scarce hardware), **bench groups stay open until full** (`seats_per_turn`, e.g. 5 seats). Both full teams and solo students share the exact same schedule cleanly:
+Instead of forcing teams to lock half-empty kits (which wastes scarce hardware), **bench groups stay open until full** (each hardware type sets its own group size, e.g. 5 at a pendulum cart, 3 at a robot). Both full teams and solo students share the exact same schedule cleanly:
 
 ```text
 Time turn: 09:45 – 11:15   (5 seats per bench)

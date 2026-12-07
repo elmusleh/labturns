@@ -6,14 +6,15 @@ import { SubmitButton } from "@/components/SubmitButton";
 
 type Props = {
   action: (formData: FormData) => Promise<void>;
-  seatsPerTurn: number;
+  /** Students per group new hardware starts with (from Session settings); null = the admin types it. */
+  defaultSeats: number | null;
 };
 
 /**
  * Modal for adding a new hardware type and its initial physical units.
  * Matches AddSessionModal's <dialog> design and keyboard/backdrop behavior.
  */
-export function AddHardwareModal({ action, seatsPerTurn }: Props) {
+export function AddHardwareModal({ action, defaultSeats }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const uid = useId();
@@ -23,14 +24,17 @@ export function AddHardwareModal({ action, seatsPerTurn }: Props) {
   const [labs, setLabs] = useState("");
   const [units, setUnits] = useState("1");
   const [note, setNote] = useState("");
+  const [seats, setSeats] = useState(defaultSeats ? String(defaultSeats) : "");
 
   const unitCount = Math.max(0, Math.min(50, Math.trunc(Number(units) || 0)));
+  const seatCount = Math.max(0, Math.min(50, Math.trunc(Number(seats) || 0)));
 
   const open = () => {
     setName("");
     setLabs("");
     setUnits("1");
     setNote("");
+    setSeats(defaultSeats ? String(defaultSeats) : "");
     dialog.current?.showModal();
     window.requestAnimationFrame(() => nameInput.current?.focus());
   };
@@ -63,7 +67,7 @@ export function AddHardwareModal({ action, seatsPerTurn }: Props) {
             <div className="min-w-0 flex-1">
               <h2 id={headingId} className="text-lg font-bold">Add hardware</h2>
               <p className="muted mt-0.5 text-xs">
-                Each unit in service creates one bench group of up to {seatsPerTurn} students per turn.
+                Each unit in service is one group per time slot; choose how many students share a unit.
               </p>
             </div>
             <button
@@ -92,7 +96,7 @@ export function AddHardwareModal({ action, seatsPerTurn }: Props) {
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_7.5rem]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_7.5rem_7.5rem]">
               <div>
                 <label className="label text-xs" htmlFor={`${uid}-labs`}>Used for (optional)</label>
                 <input
@@ -103,6 +107,21 @@ export function AddHardwareModal({ action, seatsPerTurn }: Props) {
                   onChange={(e) => setLabs(e.target.value)}
                   placeholder="e.g. Labs 4–5"
                   className="field !min-h-10 !py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="label text-xs" htmlFor={`${uid}-seats`}>Students / group</label>
+                <input
+                  id={`${uid}-seats`}
+                  name="seats_per_turn"
+                  type="number"
+                  min={1}
+                  max={50}
+                  required
+                  value={seats}
+                  onChange={(e) => setSeats(e.target.value)}
+                  placeholder="e.g. 5"
+                  className="field !min-h-10 !py-1.5 text-sm tabular-nums"
                 />
               </div>
               <div>
@@ -123,7 +142,7 @@ export function AddHardwareModal({ action, seatsPerTurn }: Props) {
 
             <p className="muted -mt-2 text-xs tabular-nums">
               {unitCount > 0
-                ? `Creates ${unitCount} ${unitCount === 1 ? "unit" : "units"} · up to ${unitCount * seatsPerTurn} places per turn.`
+                ? `Creates ${unitCount} ${unitCount === 1 ? "unit" : "units"}${seatCount ? ` · up to ${unitCount * seatCount} students per time slot` : ""}.`
                 : "Starts with 0 units — you can add units anytime."}
             </p>
 
@@ -150,7 +169,7 @@ export function AddHardwareModal({ action, seatsPerTurn }: Props) {
             >
               Cancel
             </button>
-            <SubmitButton className="btn btn-sm" disabled={!name.trim()} pendingLabel="Adding…">
+            <SubmitButton className="btn btn-sm" disabled={!name.trim() || seatCount < 1} pendingLabel="Adding…">
               Add hardware
             </SubmitButton>
           </div>

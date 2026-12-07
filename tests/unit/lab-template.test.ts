@@ -56,8 +56,8 @@ describe("lab template export & import", () => {
         contact_note: "Room B2.14",
       },
       [
-        { id: "g1", name: "Robot · Labs 1–2", sort: 1, note: "Check battery" },
-        { id: "g2", name: "Lab visit · No hardware", sort: 2, note: null },
+        { id: "g1", name: "Robot · Labs 1–2", sort: 1, note: "Check battery", seats_per_turn: 3 },
+        { id: "g2", name: "Lab visit · No hardware", sort: 2, note: null, seats_per_turn: 20 },
       ],
       [
         { lab_group_id: "g1", label: "Robot 1", available: true },
@@ -126,6 +126,7 @@ describe("lab template export & import", () => {
 
     expect(parsed.template.lab.max_bookings_per_hardware).toBe(1);
     expect(parsed.template.hardware[0].units).toEqual(["Robot 1"]);
+    expect(parsed.template.hardware.map((h) => h.seats_per_turn)).toEqual([3, 20]);
     expect(parsed.template.recurring_series[0].start_time).toBe("09:45");
     expect(parsed.template.sessions).toHaveLength(1);
     expect(parsed.template.sessions[0].offset_days).toBe(3);

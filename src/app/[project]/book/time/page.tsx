@@ -183,7 +183,7 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
             <div className="max-w-xs">
               <label className="label" htmlFor="wait-seats">Seats needed</label>
               <select id="wait-seats" name="minSeats" defaultValue={1} className="field">
-                {Array.from({ length: Math.max(1, settings?.seats_per_turn ?? 5) }, (_, i) => i + 1).map((n) => (
+                {Array.from({ length: Math.max(1, ...t.hardware.filter((h) => h.units > 0).map((h) => h.seats)) }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={n}>{n === 1 ? "1 — just me" : `${n} seats together`}</option>
                 ))}
               </select>

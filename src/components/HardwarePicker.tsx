@@ -13,7 +13,6 @@ type DialogBodyProps = {
   title: string;
   subtitle?: string;
   groups: HardwareOption[];
-  seatsPerTurn: number;
   mode: "all" | "custom";
   setMode: (m: "all" | "custom") => void;
   selected: Set<string>;
@@ -30,7 +29,6 @@ function HardwarePickerBody({
   title,
   subtitle,
   groups,
-  seatsPerTurn,
   mode,
   setMode,
   selected,
@@ -56,7 +54,7 @@ function HardwarePickerBody({
     [groups, mode, selected],
   );
   const totalUnits = effectiveGroups.reduce((sum, g) => sum + g.units, 0);
-  const totalSeats = totalUnits * seatsPerTurn;
+  const totalSeats = effectiveGroups.reduce((sum, g) => sum + g.units * g.seats, 0);
 
   const toggle = (id: string) => {
     if ((lockedCounts[id] ?? 0) > 0 && selected.has(id)) return;
@@ -257,13 +255,11 @@ function HardwarePickerBody({
  */
 export function HardwarePickerField({
   groups,
-  seatsPerTurn,
   value,
   onChange,
   subtitle = "Choose which hardware options students can book in this session.",
 }: {
   groups: HardwareOption[];
-  seatsPerTurn: number;
   value: string[] | null;
   onChange: (next: string[] | null) => void;
   subtitle?: string;
@@ -340,7 +336,6 @@ export function HardwarePickerField({
           title="Hardware for this session"
           subtitle={subtitle}
           groups={groups}
-          seatsPerTurn={seatsPerTurn}
           mode={draftMode}
           setMode={setDraftMode}
           selected={draftSelected}
@@ -377,7 +372,6 @@ export function SessionHardwareModal({
   sessionId,
   sessionLabel,
   groups,
-  seatsPerTurn,
   includedGroupIds,
   bookedCounts,
 }: {
@@ -385,7 +379,6 @@ export function SessionHardwareModal({
   sessionId: string;
   sessionLabel: string;
   groups: HardwareOption[];
-  seatsPerTurn: number;
   includedGroupIds: string[] | null;
   bookedCounts: Record<string, number>;
 }) {
@@ -456,7 +449,6 @@ export function SessionHardwareModal({
             title="Session hardware"
             subtitle={sessionLabel}
             groups={groups}
-            seatsPerTurn={seatsPerTurn}
             mode={draftMode}
             setMode={setDraftMode}
             selected={draftSelected}

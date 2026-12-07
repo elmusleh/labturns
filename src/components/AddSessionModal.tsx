@@ -60,9 +60,12 @@ export type SessionDraft = {
 type Props = {
   action: (formData: FormData) => Promise<void>;
   defaultDate: string;
-  defaultTurnMinutes: number;
-  defaultSeatsPerTurn: number;
-  availableUnits: number;
+  /** Lab default turn length; null = every session sets its own. */
+  defaultTurnMinutes: number | null;
+  /** Lab default break between turns; null = no break. */
+  defaultGapMinutes?: number | null;
+  /** Units in service across all hardware (kept for callers; capacity now comes from each hardware type). */
+  availableUnits?: number;
   hardwareGroups?: HardwareOption[];
   rollingLimit: number | null;
   sessionTypes: string[];
@@ -88,8 +91,7 @@ export function AddSessionModal({
   action,
   defaultDate,
   defaultTurnMinutes,
-  defaultSeatsPerTurn,
-  availableUnits,
+  defaultGapMinutes = null,
   hardwareGroups = [],
   rollingLimit,
   sessionTypes,
@@ -128,7 +130,7 @@ export function AddSessionModal({
   const [room, setRoom] = useState(initial?.room ?? "");
   const [note, setNote] = useState(initial?.note ?? "");
   const [turnMinutes, setTurnMinutes] = useState(initial?.turnMinutes ?? "");
-  const [gapMinutes, setGapMinutes] = useState(initial?.gapMinutes ?? "0");
+  const [gapMinutes, setGapMinutes] = useState(initial?.gapMinutes ?? String(defaultGapMinutes ?? 0));
   const [maxPeople, setMaxPeople] = useState(initial?.maxPeople ?? "");
   const [contact, setContact] = useState(initial?.contact ?? "");
   const [includedGroupIds, setIncludedGroupIds] = useState<string[] | null>(initial?.includedGroupIds ?? null);
@@ -146,7 +148,9 @@ export function AddSessionModal({
   const repeating = repeatMode !== "none";
   const addingCustomType = selectedType === ADD_NEW_TYPE;
   const effectiveKind = addingCustomType ? customType.trim() : selectedType;
-  const effectiveTurnMin = Number(turnMinutes) >= 15 ? Number(turnMinutes) : defaultTurnMinutes;
+  const sessionMinutes = Math.max(0, (Date.parse(`2000-01-01T${end}:00Z`) - Date.parse(`2000-01-01T${start}:00Z`)) / 60_000) || 0;
+  // No turn length here and no lab default: the whole session is one turn (the database does the same).
+  const effectiveTurnMin = Number(turnMinutes) >= 15 ? Number(turnMinutes) : defaultTurnMinutes ?? Math.max(15, sessionMinutes);
   const effectiveGapMin = Math.max(0, Number(gapMinutes) || 0);
   const effectiveMaxPeople = Number(maxPeople) >= 1 ? Number(maxPeople) : null;
 
@@ -160,7 +164,7 @@ export function AddSessionModal({
     setRoom(initial?.room ?? "");
     setNote(initial?.note ?? "");
     setTurnMinutes(initial?.turnMinutes ?? "");
-    setGapMinutes(initial?.gapMinutes ?? "0");
+    setGapMinutes(initial?.gapMinutes ?? String(defaultGapMinutes ?? 0));
     setMaxPeople(initial?.maxPeople ?? "");
     setContact(initial?.contact ?? "");
     setIncludedGroupIds(initial?.includedGroupIds ?? null);
@@ -229,12 +233,14 @@ export function AddSessionModal({
     () => estimateTurnCount(start, end, effectiveTurnMin, effectiveGapMin),
     [start, end, effectiveTurnMin, effectiveGapMin],
   );
-  const effectiveUnits = useMemo(
-    () => (hardwareGroups.length > 0 ? summarizeHardwareSelection(includedGroupIds, hardwareGroups).totalUnits : availableUnits),
-    [hardwareGroups, includedGroupIds, availableUnits],
+  const selection = useMemo(
+    () => (hardwareGroups.length > 0 ? summarizeHardwareSelection(includedGroupIds, hardwareGroups) : null),
+    [hardwareGroups, includedGroupIds],
   );
-  const perTurnCap = effectiveUnits > 0
-    ? (effectiveMaxPeople ? Math.min(effectiveMaxPeople, effectiveUnits * defaultSeatsPerTurn) : effectiveUnits * defaultSeatsPerTurn)
+  // Each unit seats its own hardware type's group size.
+  const seatsPerSlot = selection?.totalSeats ?? 0;
+  const perTurnCap = seatsPerSlot > 0
+    ? (effectiveMaxPeople ? Math.min(effectiveMaxPeople, seatsPerSlot) : seatsPerSlot)
     : effectiveMaxPeople;
 
   const freq: RecurrenceFreq = repeatMode === "none" ? "weekly" : repeatMode;
@@ -643,7 +649,6 @@ export function AddSessionModal({
             {hardwareGroups.length > 0 && (
               <HardwarePickerField
                 groups={hardwareGroups}
-                seatsPerTurn={defaultSeatsPerTurn}
                 value={includedGroupIds}
                 onChange={setIncludedGroupIds}
                 subtitle={repeating
@@ -653,7 +658,7 @@ export function AddSessionModal({
             )}
 
             {/* Section 5: Collapsible Turn & Room Options */}
-            <details className="rounded-xl border border-line bg-surface-muted/40 px-4 py-3">
+            <details className="rounded-xl border border-line bg-surface-muted/40 px-4 py-3" open={defaultTurnMinutes === null}>
               <summary className="cursor-pointer text-xs font-semibold text-fg select-none">
                 Turn &amp; room options{" "}
                 <span className="muted font-normal">
@@ -673,9 +678,14 @@ export function AddSessionModal({
                     step={5}
                     value={turnMinutes}
                     onChange={(e) => setTurnMinutes(e.target.value)}
-                    placeholder={String(defaultTurnMinutes)}
+                    placeholder={defaultTurnMinutes ? `${defaultTurnMinutes} (lab default)` : "Whole session"}
                     className="field !min-h-10 !py-1.5 text-sm"
                   />
+                  <p className="muted mt-1 text-xs">
+                    {defaultTurnMinutes
+                      ? "Empty uses the lab default from Session settings."
+                      : "No lab default is set. Empty makes the whole session one turn."}
+                  </p>
                 </div>
                 <div>
                   <label className="label text-xs" htmlFor={`${uid}-gap`}>Break between turns (min)</label>

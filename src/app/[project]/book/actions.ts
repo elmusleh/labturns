@@ -169,7 +169,12 @@ export async function joinWaitlist(formData: FormData) {
   }
   const supabase = await createClient();
   // The hardware type (and session) must be this project's.
-  const { count: ownHardware } = await supabase.from("lab_groups").select("id", { count: "exact", head: true }).eq("id", parsed.data.hardwareId).eq("project_id", project.id);
+  const { data: ownHardware } = await supabase
+    .from("lab_groups")
+    .select("seats_per_turn")
+    .eq("id", parsed.data.hardwareId)
+    .eq("project_id", project.id)
+    .maybeSingle();
   if (!ownHardware) redirect(back(ret, { error: "unknown" }));
 
   const sessionId = parsed.data.sessionId === "any" ? null : parsed.data.sessionId;
@@ -180,7 +185,8 @@ export async function joinWaitlist(formData: FormData) {
     const ms = Date.parse(parsed.data.slotAt);
     if (!Number.isNaN(ms)) slotStartsAt = new Date(ms).toISOString();
   }
-  const minSeats = Math.max(1, Math.min(project.seats_per_turn || 5, parsed.data.minSeats));
+  // Never wait for more seats than one group of this hardware holds.
+  const minSeats = Math.max(1, Math.min(ownHardware!.seats_per_turn, parsed.data.minSeats));
 
   // Alerts only make sense for something that is actually full: refuse when seats are free or the hardware isn't offered.
   if (sessionId) {
