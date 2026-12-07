@@ -7,14 +7,12 @@ import { writeAdminPrefsCookie } from "@/components/PageSizeSelect";
 import type { AdminView, AdminViewKey } from "@/lib/admin-prefs";
 
 export type FilterOption = { value: string; label: string };
-/** One group of chips in the Filter dialog; its choices live in the URL as `?<key>=a,b`. */
-/** `single`: picking one choice replaces the previous one (e.g. one session). */
-export type FilterSection = { key: string; label: string; options: FilterOption[]; single?: boolean };
+/** One dropdown in the Filter dialog ("Any" + options); its choice lives in the URL as `?<key>=value`. */
+export type FilterSection = { key: string; label: string; options: FilterOption[] };
 /** Optional free-text search in the Filter dialog; lives in the URL as `?<key>=text`. */
 export type FilterSearch = { key: string; label: string; placeholder?: string; value: string };
 type Active = Record<string, string[]>;
 
-const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const count = (a: Active) => Object.values(a).reduce((n, l) => n + l.length, 0);
 
 /** Same address with the given filter values (page reset to 1), keeping every other parameter. */
@@ -37,14 +35,10 @@ function useFilterHref(anchor?: string) {
   };
 }
 
-const chip = (on: boolean) =>
-  `min-h-9 cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-    on ? "border-accent bg-accent text-accent-fg" : "border-line-strong bg-surface text-fg hover:border-accent hover:bg-surface-muted"
-  }`;
 
 /**
- * Toolbar "Filter" button for admin lists, matching the public schedule's Filter. Sections with fewer
- * than two choices are left out; the button hides itself when nothing is left to filter by.
+ * Toolbar "Filter" button for admin lists, matching the public schedule's Filter. Each group is a dropdown
+ * ("Any" + choices); groups with no choices are left out, and the button hides when nothing is left.
  */
 export function AdminFilterButton({
   title,
@@ -63,7 +57,7 @@ export function AdminFilterButton({
   const href = useFilterHref(anchor);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const usable = sections.filter((s) => s.options.length >= 2);
+  const usable = sections.filter((s) => s.options.length >= 1);
   const [draft, setDraft] = useState<Active>(active);
   const [text, setText] = useState(search?.value ?? "");
   if (usable.length === 0 && !search) return null;
@@ -109,7 +103,7 @@ export function AdminFilterButton({
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 id={titleId} className="text-xl font-semibold">{title}</h2>
-              <p className="muted mt-0.5 text-sm">Pick any combination. Filters stay in the address, so you can bookmark or share them.</p>
+              <p className="muted mt-0.5 text-sm">Combine any of these. Filters stay in the address, so you can bookmark or share them.</p>
             </div>
             <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0">
               ×
@@ -136,34 +130,25 @@ export function AdminFilterButton({
             </div>
           )}
 
-          {usable.map((section) => (
-            <div key={section.key} className="flex flex-col gap-2">
-              <span className="label text-xs">{section.label}</span>
-              <div className="flex flex-wrap gap-1.5">
-                {section.options.map((o) => {
-                  const on = (draft[section.key] ?? []).includes(o.value);
-                  return (
-                    <button
-                      key={o.value}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() =>
-                        setDraft((d) => ({
-                          ...d,
-                          [section.key]: section.single
-                            ? (d[section.key] ?? []).includes(o.value) ? [] : [o.value]
-                            : toggle(d[section.key] ?? [], o.value),
-                        }))
-                      }
-                      className={chip(on)}
-                    >
-                      {o.label}
-                    </button>
-                  );
-                })}
+          {/* One dropdown per group: predictable and fine for any number of options. */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {usable.map((section) => (
+              <div key={section.key} className={`flex flex-col gap-1.5 ${section.options.some((o) => o.label.length > 24) ? "sm:col-span-2" : ""}`}>
+                <label className="label text-xs" htmlFor={`${titleId}-${section.key}`}>{section.label}</label>
+                <select
+                  id={`${titleId}-${section.key}`}
+                  value={(draft[section.key] ?? [])[0] ?? ""}
+                  onChange={(e) => setDraft((d) => ({ ...d, [section.key]: e.target.value ? [e.target.value] : [] }))}
+                  className="field !min-h-10 !py-1.5 text-sm"
+                >
+                  <option value="">Any</option>
+                  {section.options.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
             {count(draft) > 0 || text ? (

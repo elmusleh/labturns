@@ -4,7 +4,7 @@
 -- add them with `npm run admin:add -- <email>` (platform admin + staff of the default project).
 
 insert into public.projects (id, status, is_default, course_name, allowed_domains, seats_per_turn, turn_minutes, timezone, last_regular_day, delete_after, coordinator_email, submission_date, term_label, course_code, project_slug, institution_name, lecturer_name, dpo_contact, supervisory_authority)
-values ('00000000-0000-4000-8000-000000000001', 'open', true, 'Advanced Methods in Control Engineering (MRO-M-1)', '{stud.th-deg.de,th-deg.de}', 5, 60, 'Europe/Berlin', '2027-01-13', '2027-02-28', 'mohammad.el-musleh@stud.th-deg.de', '2027-01-22', 'Fall 2026/2027', 'MRO-M-1', 'mro-m-1-f26', 'Deggendorf Institute of Technology (THD)', 'Prof. Dr. Dmitrii Dobriborsci', 'THD''s data protection officer (see the privacy page on th-deg.de)', 'the Bavarian data protection authority (BayLfD)')
+values ('00000000-0000-4000-8000-000000000001', 'open', true, 'Advanced Methods in Control Engineering (MRO-M-1)', '{stud.th-deg.de,th-deg.de}', 5, 60, 'Europe/Berlin', '2027-01-13', '2027-02-28', 'coordinator@example.edu', '2027-01-22', 'Fall 2026/2027', 'MRO-M-1', 'mro-m-1-f26', 'Deggendorf Institute of Technology (THD)', 'Prof. Dr. Dmitrii Dobriborsci', 'THD''s data protection officer (see the privacy page on th-deg.de)', 'the Bavarian data protection authority (BayLfD)')
 on conflict (id) do nothing;
 
 insert into public.lab_groups (project_id, name, sort, note) values

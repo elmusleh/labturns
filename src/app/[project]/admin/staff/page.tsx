@@ -10,7 +10,7 @@ import { requireAdmin } from "@/lib/auth";
 import { STAFF_TITLE_SUGGESTIONS } from "@/lib/staff";
 import { projectPath, requireProject } from "@/lib/project";
 import { createClient } from "@/lib/supabase/server";
-import { addAdmin, removeAdmin, saveContact, setMyContactVisibility, updateStaffProfile } from "../actions";
+import { addAdmin, removeAdmin, saveContact, setCoordinator, setMyContactVisibility, updateStaffProfile } from "../actions";
 
 export const metadata: Metadata = { title: "Staff" };
 
@@ -20,6 +20,8 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
   const { data: admins } = await supabase.from("project_staff").select("*").eq("project_id", project.id).order("added_at");
   const list = admins ?? [];
   const myEmail = me.email.toLowerCase();
+  const coordinator = project.coordinator_email?.toLowerCase() ?? null;
+  const coordinatorIsStaff = Boolean(coordinator && list.some((a) => a.email === coordinator));
   // Titles already used in this lab first, then common ones.
   const titleSuggestions = [...new Set([...list.map((a) => a.title).filter((t): t is string => Boolean(t)), ...STAFF_TITLE_SUGGESTIONS])];
 
@@ -60,6 +62,9 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
                       <span className="muted">No title</span>
                     )}
                     {a.room && <span className="muted">· {a.room}</span>}
+                    {a.email === coordinator && (
+                      <span className="rounded bg-accent px-2 py-0.5 font-semibold text-accent-fg">Coordinator</span>
+                    )}
                     {a.show_on_contact && (
                       <span className="rounded bg-good-bg px-2 py-0.5 font-semibold text-good">On Lab contact</span>
                     )}
@@ -72,6 +77,12 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
                       <SubmitButton className="btn-secondary btn-sm" pendingLabel="Saving…">
                         {a.show_on_contact ? "Hide me from Lab contact" : "Show me on Lab contact"}
                       </SubmitButton>
+                    </form>
+                  )}
+                  {a.email !== coordinator && (
+                    <form action={setCoordinator}>
+                      <input type="hidden" name="email" value={a.email} />
+                      <SubmitButton className="btn-secondary btn-sm" pendingLabel="Saving…">Make coordinator</SubmitButton>
                     </form>
                   )}
                   <EditStaffModal action={updateStaffProfile} email={a.email} title={a.title} room={a.room} titleSuggestions={titleSuggestions} />
@@ -109,7 +120,14 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
         <p className="muted text-sm">What students see under Lab contact. Emails to students reply to the coordinator.</p>
         <dl className="card grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
           <dt className="muted font-semibold">Coordinator</dt>
-          <dd className="min-w-0 break-all">{project.coordinator_email ?? <span className="muted">Not set</span>}</dd>
+          <dd className="min-w-0 break-all">
+            {project.coordinator_email ?? <span className="muted">Not set: use Make coordinator on a staff row</span>}
+            {project.coordinator_email && !coordinatorIsStaff && (
+              <span className="mt-1 block text-xs font-semibold text-warn">
+                Not one of this lab&apos;s staff. Use Make coordinator on a staff row, or Edit to change it.
+              </span>
+            )}
+          </dd>
           <dt className="muted font-semibold">Note</dt>
           <dd className="min-w-0 whitespace-pre-line">{project.contact_note ?? <span className="muted">None</span>}</dd>
           <dt className="muted font-semibold">Listed staff</dt>

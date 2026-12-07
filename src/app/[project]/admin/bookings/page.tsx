@@ -91,7 +91,10 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
 
   const targetSessionIds = singleSession ? [singleSession.id] : scopeSessions.map((s) => s.id);
 
-  const query = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
+  // Student email search (older ?q= links search the same way).
+  const rawEmail = typeof sp.email === "string" ? sp.email : typeof sp.q === "string" ? sp.q : "";
+  const query = rawEmail.trim().toLowerCase();
+  const groupFilter = parseMultiParam(sp.group);
   const view = adminView(prefs, "bookingsView");
   const hwFilter = parseMultiParam(sp.hw);
   const kindFilter = parseMultiParam(sp.kind, ["solo", "team", "reserved"]);
@@ -198,6 +201,9 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     if (t.kit?.lab_group_id) bookedHardware.set(t.kit.lab_group_id, splitGroupName(t.kit.lab_group?.name ?? "Hardware").name);
     for (const b of active) bookedKinds.add(b.kind);
   }
+  const bookedLetters = [...new Set(turns.filter((t) => t.letter && t.bookings.some((b) => b.status === "active")).map((t) => t.letter!))].sort(
+    (a, b) => a.length - b.length || a.localeCompare(b),
+  );
   const KIND_LABEL: Record<string, string> = { solo: "Solo", team: "Team", reserved: "Reserved by staff" };
   const filterSections: FilterSection[] = [
     {
@@ -205,6 +211,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       label: "Hardware",
       options: [...bookedHardware].sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label })),
     },
+    { key: "group", label: "Group", options: bookedLetters.map((l) => ({ value: l, label: `Group ${l}` })) },
     {
       key: "kind",
       label: "Booking type",
@@ -213,16 +220,15 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   ];
   filterSections.unshift({
     key: "session",
-    label: "One session",
-    single: true,
+    label: "Session",
     options: scopeSessions.map((x) => ({ value: x.id, label: sessionOptionLabel(x) })),
   });
-  const activeFilters = { session: singleSession ? [singleSession.id] : [], hw: hwFilter, kind: kindFilter };
+  const activeFilters = { session: singleSession ? [singleSession.id] : [], hw: hwFilter, group: groupFilter, kind: kindFilter };
   const searchFilter = {
-    key: "q",
-    label: "Search by email, hardware, group, or day",
-    placeholder: "e.g. student@university.edu, pendulum, or A",
-    value: typeof sp.q === "string" ? sp.q.trim() : "",
+    key: "email",
+    label: "Student email",
+    placeholder: "Part of an email, e.g. j.doe",
+    value: rawEmail.trim(),
   };
   const filterQs = Object.entries(activeFilters)
     .filter(([k, v]) => k !== "session" && v.length)
@@ -331,14 +337,13 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
         .filter((t) => hwFilter.length === 0 || hwFilter.includes(t.kit?.lab_group_id ?? ""))
         .map((t) => ({ t, active: t.bookings.filter((b) => b.status === "active" && (kindFilter.length === 0 || kindFilter.includes(b.kind))) }))
         .filter((x) => x.active.length > 0)
+        .filter((x) => groupFilter.length === 0 || groupFilter.includes(x.t.letter ?? ""))
         .filter((x) => {
           if (!query) return true;
-          const letter = (x.t.letter ?? "").toLowerCase();
-          const hw = splitGroupName(x.t.kit?.lab_group?.name ?? "").name.toLowerCase();
-          const dayStr = formatShortDay(slot.at, tz).toLowerCase();
+          // Matches a student's email, or the note on a staff reservation.
           const emailsMatch = x.active.some((b) => (b.user_id ? (emailOf.get(b.user_id) ?? "").toLowerCase().includes(query) : false));
           const notesMatch = x.active.some((b) => (b.admin_note ?? "").toLowerCase().includes(query));
-          return letter === query || `group ${letter}` === query || hw.includes(query) || dayStr.includes(query) || emailsMatch || notesMatch;
+          return emailsMatch || notesMatch;
         })
         .sort((a, b) => (a.t.letter ?? "ZZ").localeCompare(b.t.letter ?? "ZZ"));
 
@@ -372,14 +377,14 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     const qs = new URLSearchParams();
     qs.set("when", when);
     if (singleSession) qs.set("session", singleSession.id);
-    if (query) qs.set("q", query);
+    if (query) qs.set("email", query);
     for (const [key, values] of Object.entries(activeFilters)) if (key !== "session" && values.length) qs.set(key, values.join(","));
     if (perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage) qs.set("perPage", String(perPage));
     if (p > 1) qs.set("page", String(p));
     return `${base}/admin/bookings?${qs.toString()}#all-bookings`;
   };
 
-  const ret = `${base}/admin/bookings?when=${when}${singleSession ? `&session=${singleSession.id}` : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}${filterQs}${paged.page > 1 ? `&page=${paged.page}` : ""}`;
+  const ret = `${base}/admin/bookings?when=${when}${singleSession ? `&session=${singleSession.id}` : ""}${query ? `&email=${encodeURIComponent(query)}` : ""}${filterQs}${paged.page > 1 ? `&page=${paged.page}` : ""}`;
 
   return (
     <div className="flex flex-col gap-6">
@@ -689,11 +694,11 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
             </span>
             <div className="max-w-md">
               <p className="font-semibold">
-                {query ? `No bookings matching “${query}”` : "No active bookings yet"}
+                {query || groupFilter.length || hwFilter.length || kindFilter.length ? "No bookings match these filters" : "No active bookings yet"}
               </p>
               <p className="muted mt-1 text-sm">
-                {query
-                  ? "Try clearing the filter or switching the session scope above."
+                {query || groupFilter.length || hwFilter.length || kindFilter.length
+                  ? "Remove a filter above, or switch between Upcoming, All and Past."
                   : "Student bookings appear here automatically, or click Reserve seats above to add one manually."}
               </p>
             </div>

@@ -1178,7 +1178,7 @@ begin
     raise exception 'staff_identity_fixed' using errcode = 'P0001';
   end if;
   if new.show_on_contact is distinct from old.show_on_contact
-     and coalesce(auth.role(), '') <> 'service_role'
+     and coalesce(auth.jwt() ->> 'role', '') = 'authenticated'
      and new.email <> lower(coalesce(auth.jwt() ->> 'email', '')) then
     raise exception 'only_self_can_publish' using errcode = 'P0001';
   end if;

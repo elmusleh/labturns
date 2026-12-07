@@ -1114,6 +1114,24 @@ export async function updateStaffProfile(f: FormData) {
   go(`${base}/admin/staff`, "ok", "saved");
 }
 
+/** Make one of this lab's staff its coordinator (shown on Lab contact; emails to students reply to them). */
+export async function setCoordinator(f: FormData) {
+  const { base, project } = await adminContext();
+  const email = normaliseEmail(String(f.get("email") ?? ""));
+  const supabase = await createClient();
+  const { count } = await supabase
+    .from("project_staff")
+    .select("email", { count: "exact", head: true })
+    .eq("project_id", project.id)
+    .eq("email", email);
+  if (!count) go(`${base}/admin/staff`, "error", "unknown");
+  const { error } = await supabase.from("projects").update({ coordinator_email: email }).eq("id", project.id);
+  if (error) go(`${base}/admin/staff`, "error", "unknown");
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs] });
+  revalidatePath(projectHref(project.project_slug), "layout");
+  go(`${base}/admin/staff`, "ok", "saved");
+}
+
 /** Show or hide yourself on the public Contact page; only the person can do this (checked in Postgres). */
 export async function setMyContactVisibility(f: FormData) {
   const { base, project, me } = await adminContext();
