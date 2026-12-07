@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-DD`).
 
+## [Unreleased]
+
+### Fixed
+- **Strict webhook hostname matching (CodeQL `#2–#7`)** (`src/lib/quota.ts`, `src/app/api/status/route.ts`, `tests/unit/quota.test.ts`): replaced `.includes(...)` substring checks on Discord/Slack webhook URLs with exact hostname/subdomain matching via shared `detectWebhookKind()`.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added

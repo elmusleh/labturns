@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildWebhookRequest, computeQuotaStatus, nextUtcReset, utcDayString } from "@/lib/quota";
+import { buildWebhookRequest, computeQuotaStatus, detectWebhookKind, nextUtcReset, utcDayString } from "@/lib/quota";
 
 describe("email quota helpers", () => {
   const fixedNow = new Date("2026-12-06T14:45:00.000Z");
@@ -62,5 +62,16 @@ describe("email quota helpers", () => {
 
     const generic = buildWebhookRequest("https://ops.example.org/hook", "Alert", ["Line 1"]);
     expect(JSON.parse(generic.body)).toMatchObject({ title: "Alert", lines: ["Line 1"] });
+  });
+
+  it("matches webhook hostnames strictly without substring spoofing", () => {
+    expect(detectWebhookKind(undefined)).toBe("none");
+    expect(detectWebhookKind("https://discord.com/api/webhooks/1/a")).toBe("discord");
+    expect(detectWebhookKind("https://canary.discord.com/api/webhooks/1/a")).toBe("discord");
+    expect(detectWebhookKind("https://discordapp.com/api/webhooks/1/a")).toBe("discord");
+    expect(detectWebhookKind("https://hooks.slack.com/services/T/B/X")).toBe("slack");
+    expect(detectWebhookKind("https://ntfy.sh/topic")).toBe("ntfy");
+    expect(detectWebhookKind("https://evil-discord.com.attacker.test/hook")).toBe("custom");
+    expect(detectWebhookKind("https://hooks.slack.com.attacker.test/hook")).toBe("custom");
   });
 });

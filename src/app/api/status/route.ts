@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
 import { getTodayEmailQuota, sendWebhookAlert } from "@/lib/email/quota-server";
 import { checkHumanCheck } from "@/lib/health";
+import { detectWebhookKind } from "@/lib/quota";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -14,19 +15,6 @@ function authorised(request: NextRequest): boolean {
   const given = Buffer.from(request.headers.get("authorization") ?? "");
   const expected = Buffer.from(`Bearer ${secret}`);
   return given.length === expected.length && timingSafeEqual(given, expected);
-}
-
-function detectWebhookKind(url: string | undefined): "ntfy" | "discord" | "slack" | "custom" | "none" {
-  if (!url) return "none";
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (host === "ntfy.sh" || host.startsWith("ntfy.")) return "ntfy";
-    if (host.includes("discord.com") || host.includes("discordapp.com")) return "discord";
-    if (host.includes("hooks.slack.com")) return "slack";
-    return "custom";
-  } catch {
-    return "custom";
-  }
 }
 
 /**

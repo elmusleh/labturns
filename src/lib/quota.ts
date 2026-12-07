@@ -101,6 +101,25 @@ export function computeQuotaStatus(
 /**
  * Formats an alert payload compatible with Discord, Slack, ntfy, or generic JSON webhooks.
  */
+function isHostOrSubdomain(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+export type WebhookKind = "ntfy" | "discord" | "slack" | "custom" | "none";
+
+export function detectWebhookKind(url: string | undefined): WebhookKind {
+  if (!url) return "none";
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host === "ntfy.sh" || host.startsWith("ntfy.")) return "ntfy";
+    if (isHostOrSubdomain(host, "discord.com") || isHostOrSubdomain(host, "discordapp.com")) return "discord";
+    if (isHostOrSubdomain(host, "hooks.slack.com")) return "slack";
+    return "custom";
+  } catch {
+    return "custom";
+  }
+}
+
 export function buildWebhookRequest(
   url: string,
   title: string,
@@ -109,25 +128,20 @@ export function buildWebhookRequest(
 ): { headers: Record<string, string>; body: string } {
   const authHeader: Record<string, string> = bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {};
   const plain = `${title}\n${lines.join("\n")}`;
-  let host = "";
-  try {
-    host = new URL(url).hostname.toLowerCase();
-  } catch {
-    host = "";
-  }
-  if (host === "ntfy.sh" || host.startsWith("ntfy.")) {
+  const kind = detectWebhookKind(url);
+  if (kind === "ntfy") {
     return {
       headers: { "Content-Type": "text/plain; charset=utf-8", Title: title, Priority: "high", ...authHeader },
       body: lines.join("\n"),
     };
   }
-  if (host.includes("discord.com") || host.includes("discordapp.com")) {
+  if (kind === "discord") {
     return {
       headers: { "Content-Type": "application/json", ...authHeader },
       body: JSON.stringify({ content: `**${title}**\n${lines.join("\n")}` }),
     };
   }
-  if (host.includes("hooks.slack.com")) {
+  if (kind === "slack") {
     return {
       headers: { "Content-Type": "application/json", ...authHeader },
       body: JSON.stringify({ text: `*${title}*\n${lines.join("\n")}` }),
