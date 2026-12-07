@@ -23,7 +23,7 @@ LabTurns separates **platform-level** pages (no lab in the URL) from **lab-scope
 |---|---|
 | `/[project]` | Public schedule grid (days, hardware groups, live free seat counts, waitlist "Notify me" button). |
 | `/[project]/book`, `/book/time`, `/book/turn/[id]` | Booking flow, seat count updates, self-move, and teammate join-group QR/link modal. |
-| `/[project]/me`, `/me/ics`, `/me/booking/[id]/ics` | Student's upcoming bookings, waitlist subscriptions, `.ics` calendar downloads, auto-delete countdown, and self-service account deletion. |
+| `/[project]/me`, `/me/ics`, `/me/booking/[id]/ics`, `/api/cal/[token]` | Student's upcoming bookings, 1-click Google/Outlook/Apple calendar links, signed `webcal://` auto-sync feed, waitlist subscriptions, and lab data-retention schedule (with link to `/account#del-account` for account deletion). |
 | `/[project]/guide`, `/contact`, `/privacy`, `/terms` | Lab guide, coordinator contact (WhatsApp/phone/email), GDPR privacy notice, and terms of use. |
 | `/[project]/admin/*` | Lab administration: **Bookings** (all upcoming/all sessions, search, collapsible zero-PII utilization summary, manual reserve, move/cancel, CSV & `.xlsx` export), **Sessions** (add/duplicate, recurring schedules with bulk-edit across upcoming sessions, 1-click copy day link, custom session types, edit room/limits, cancel/delete), **Hardware** (groups, units, out-of-service toggle), **Settings** (rules, timezone, per-hardware booking cap, status `Draft`/`Live`/`Paused`, retention dates, allowed domains, `.json` template export), and **Staff** (add/remove admins + Danger zone delete lab). |
 

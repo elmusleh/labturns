@@ -6,6 +6,7 @@ import * as tpl from "@/lib/email/templates";
 import { signToken } from "@/lib/tokens";
 import { berlinDay, formatDay, formatRange, formatShortDay } from "@/lib/time";
 import { projectLabel, projectShortName } from "@/lib/brand";
+import { googleCalendarUrl } from "@/lib/ics";
 import { groupDays, type ScheduleRow } from "@/lib/schedule";
 import { filterEligibleWaitlist, isOfferedInSlot, maxFreeSeatsForHardware } from "@/lib/waitlist";
 
@@ -360,7 +361,16 @@ export async function sendReminders(from: Date, to: Date): Promise<number> {
   for (const b of rows) {
     const addr = emails.get(b.user_id!);
     if (!addr || !b.turn) continue;
-    if (await sendEmail(forProject(tpl.reminder(addr, turnInfo(b), manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project))) {
+    const info = turnInfo(b);
+    const mUrl = manageUrl(b.id, b.turn.ends_at);
+    const gUrl = googleCalendarUrl({
+      start: b.turn.starts_at,
+      end: b.turn.ends_at,
+      summary: `${projectShortName(b.turn.session?.project) || "Lab"}: ${info.lab} (${info.kit})`,
+      location: info.room,
+      description: `Manage booking: ${mUrl}`,
+    });
+    if (await sendEmail(forProject(tpl.reminder(addr, info, mUrl, gUrl), b.turn.session?.project))) {
       remindedIds.push(b.id);
     }
   }

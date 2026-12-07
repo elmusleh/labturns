@@ -31,3 +31,29 @@ export function verifyToken(token: string, secret: string, now = Date.now()): Ac
 export function hashKey(value: string, secret: string): string {
   return createHmac("sha256", secret).update(value).digest("hex").slice(0, 32);
 }
+
+export type CalendarFeedToken = { u: string; p: string; exp: number };
+
+/** Signed token for a student's read-only webcal:// calendar subscription feed (no login cookie needed). */
+export function signCalendarFeedToken(userId: string, projectId: string, secret: string, ttlDays = 180, now = Date.now()): string {
+  const payload: CalendarFeedToken = { u: userId, p: projectId, exp: now + ttlDays * 86_400_000 };
+  const body = b64url(Buffer.from(JSON.stringify(payload)));
+  const sig = b64url(createHmac("sha256", secret).update(`cal:${body}`).digest());
+  return `${body}.${sig}`;
+}
+
+export function verifyCalendarFeedToken(token: string, secret: string, now = Date.now()): CalendarFeedToken | null {
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  const expected = createHmac("sha256", secret).update(`cal:${body}`).digest();
+  const given = Buffer.from(sig, "base64url");
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as CalendarFeedToken;
+    if (typeof payload.u !== "string" || typeof payload.p !== "string" || typeof payload.exp !== "number") return null;
+    if (payload.exp < now) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}

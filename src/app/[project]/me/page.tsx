@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AddToCalendar } from "@/components/AddToCalendar";
 import { BackLink } from "@/components/BackLink";
 import { Flash } from "@/components/Flash";
 import { StaffCancelledBanner } from "@/components/StaffCancelledBanner";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
+import { projectShortName } from "@/lib/brand";
 import { env } from "@/lib/env";
+import { googleCalendarUrl, outlookCalendarUrl } from "@/lib/ics";
 import { deletionCountdown, formatRetentionDate } from "@/lib/legal";
 import { projectHref } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 import { berlinDay, formatDay, formatRange, formatShortDay, formatTime, relativeTurn } from "@/lib/time";
+import { signCalendarFeedToken } from "@/lib/tokens";
 import { leaveWaitlist } from "../book/actions";
 import { getMyAllBookings, manageHref, type MyBooking } from "../book/data";
 import { requireProject } from "@/lib/project";
@@ -21,8 +25,29 @@ function requestTime(): number {
   return new Date().getTime();
 }
 
-function BookingCard({ b, nowMs, base, tz }: { b: MyBooking; nowMs: number; base: string; tz?: string | null }) {
+function BookingCard({
+  b,
+  nowMs,
+  base,
+  tz,
+  labShort,
+  siteUrl,
+}: {
+  b: MyBooking;
+  nowMs: number;
+  base: string;
+  tz?: string | null;
+  labShort: string;
+  siteUrl: string;
+}) {
   const rel = relativeTurn(b.starts_at, b.ends_at, nowMs, tz);
+  const calEvent = {
+    start: b.starts_at,
+    end: b.ends_at,
+    summary: `${labShort || "Lab"}: Group ${b.letter ?? ""} · ${b.hardware} (${b.kit})`.trim(),
+    location: b.room,
+    description: `Booked for ${b.seats} ${b.seats === 1 ? "person" : "people"}. Manage booking: ${siteUrl}${base}/book/turn/${b.turnId}`,
+  };
   return (
     <li className="card flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-4">
@@ -41,9 +66,16 @@ function BookingCard({ b, nowMs, base, tz }: { b: MyBooking; nowMs: number; base
           </p>
         </div>
       </div>
-      <Link className="btn btn-sm" href={manageHref(base, b)} aria-label={`Manage booking: group ${b.letter ?? ""}, ${formatDay(b.starts_at, tz)}`}>
-        Manage
-      </Link>
+      <div className="flex flex-wrap items-center gap-2">
+        <AddToCalendar
+          googleUrl={googleCalendarUrl(calEvent)}
+          outlookUrl={outlookCalendarUrl(calEvent)}
+          icsHref={`${base}/me/booking/${b.id}/ics`}
+        />
+        <Link className="btn btn-sm" href={manageHref(base, b)} aria-label={`Manage booking: group ${b.letter ?? ""}, ${formatDay(b.starts_at, tz)}`}>
+          Manage
+        </Link>
+      </div>
     </li>
   );
 }
@@ -68,6 +100,11 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
       .gt("turns.ends_at", nowIso),
   ]);
 
+  const siteUrl = env.siteUrl().replace(/\/+$/, "");
+  const labShort = projectShortName(project);
+  const feedToken = signCalendarFeedToken(user.id, project.id, env.appSecret());
+  const webcalHref = `${siteUrl.replace(/^https?:\/\//i, "webcal://")}/api/cal/${feedToken}.ics`;
+
   return (
     <div className="flex max-w-3xl flex-col gap-6">
       <BackLink href={base} label="Back to schedule" />
@@ -79,7 +116,10 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {upcoming.length > 0 && (
-            <a className="btn-secondary btn-sm" href={`${base}/me/ics`}>Add all to calendar</a>
+            <>
+              <a className="btn-secondary btn-sm" href={webcalHref}>Subscribe (auto-sync)</a>
+              <a className="btn-secondary btn-sm" href={`${base}/me/ics`}>Download .ics</a>
+            </>
           )}
           <Link className="btn btn-sm" href={base}>Book another time</Link>
         </div>
@@ -110,7 +150,11 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
             <Link className="btn" href={base}>See free times</Link>
           </div>
         ) : (
-          <ul className="flex flex-col gap-3">{upcoming.map((b) => <BookingCard key={b.id} b={b} nowMs={nowMs} base={base} tz={tz} />)}</ul>
+          <ul className="flex flex-col gap-3">
+            {upcoming.map((b) => (
+              <BookingCard key={b.id} b={b} nowMs={nowMs} base={base} tz={tz} labShort={labShort} siteUrl={siteUrl} />
+            ))}
+          </ul>
         )}
       </section>
 

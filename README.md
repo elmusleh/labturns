@@ -2,7 +2,7 @@
 
 A lightweight, open-source web app for scheduling shared university lab hardware and equipment turns. Students can see which hardware units are free and reserve a seat alone or for a team — while walk-in access remains possible.
 
-> **Try it live:** Visit [labturns.mawqiei.net/demo](https://labturns.mawqiei.net/demo) (or enter `demo` on the home page) to launch a private sandbox lab with pre-seeded hardware, recurring schedules, and full Student + Admin access.
+> **Try it live:** Visit [labturns.mawqiei.net/demo](https://labturns.mawqiei.net/demo) (or enter `demo` on the home page) to launch a private sandbox lab showcasing every feature — distinct per-hardware group sizes, out-of-service units, break gaps, visit-only & hardware-only sessions, waitlist alerts, cancelled-session restore, recurring schedules, and full Student + Admin access.
 >
 > Curious why this exists alongside Moodle, LibreBooking, Cal.com, or NEMO? Read [**Why LabTurns?**](docs/WHY_LABTURNS.md) and [**How LabTurns Works**](docs/HOW_IT_WORKS.md).
 
@@ -20,13 +20,14 @@ A lightweight, open-source web app for scheduling shared university lab hardware
 ## Key features
 
 - **Passwordless email sign-in:** 6-digit one-time code (plus magic link) with optional per-lab allowed email domains (or open access) and Cloudflare Turnstile bot protection.
-- **Multi-lab support & reusable templates:** Host multiple courses or shared hardware labs under clean URL codes (e.g. `/rob-101-f26`), with self-service lab creation, per-lab staff permissions, per-lab IANA **timezones**, and privacy-safe **`.json` template export/import**.
+- **Multi-lab support & reusable templates:** Host multiple courses or shared hardware labs under clean URL codes (e.g. `/rob-101-f26`), with self-service lab creation (including optional university/institution context), per-lab staff profiles (optional title, room, opt-in Lab contact listing, and coordinator assignment), per-lab IANA **timezones**, and privacy-safe **`.json` template export/import** (preserving per-hardware group sizes and per-session hardware restrictions) under `Admin → Advanced`.
+- **Per-hardware group sizes & per-session hardware selection:** Each hardware type sets its own students-per-group capacity (e.g. 5 on robots, 3 on carts, 8 on Lab visit), and any session or recurring series can restrict which hardware types are offered (e.g. visit-only or hardware-only days), validated by SQL triggers.
 - **Fair booking rules enforced in Postgres:** Configurable overall upcoming booking cap, optional **per-hardware upcoming booking cap**, booking window, room headcount limit, no time overlap, and race-safe capacity checks via Postgres RPCs and Row Level Security (RLS).
-- **Recurring schedules & rolling queue:** Create one-off or recurring sessions (`Daily`, `Weekly` with weekday picker, `Monthly`, `Yearly`) with customizable per-lab session types, bulk-editing across future occurrences, 1-click **Copy day link** sharing, and an admin-adjustable rolling open-session window.
+- **Recurring schedules & unified admin controls:** Create one-off or recurring sessions (`Daily`, `Weekly`, `Monthly`, `Yearly`) with customizable session types, default turn/gap settings, modal editing, and consistent **Upcoming / All / Past**, dropdown **Filter**, and **Cards / Compact** view controls across Bookings, Sessions, and Hardware.
 - **Fast schedule filtering & precision waitlists:** Shareable URL-persisted **Filter** modal (hardware, free seats, team size, weekday, session type, time of day, room, own bookings) and exact slot + minimum-seat **Notify me** alerts with direct booking links and anti-spam cooldowns.
-- **Team seats, claim links & calendar exports:** Book alone or for a team, share a signed join-group or claim-a-seat QR code/link so teammates take ownership independently, and export turns to `.ics` calendars.
-- **Plan-B offline exports & anonymous utilization:** One-click printable landscape schedule sheets, UTF-8 CSV, and formatted Excel (`.xlsx`) workbooks including a zero-PII **Utilization (anonymous)** summary (also viewable on Admin → Bookings).
-- **Privacy by design:** Stores only email addresses and booking slots (no names, matriculation numbers, attendance, or grades), supports instant self-service account deletion, and runs automatic semester or rolling data retention.
+- **Team seats, claim links & 1-click calendar sync:** Book alone or for a team, share a signed join-group or claim-a-seat QR code/link, add turns in **1 click to Google Calendar or Outlook / Office 365**, download `.ics` files, or subscribe via a signed **`webcal://` auto-sync feed**.
+- **Plan-B offline exports & anonymous utilization:** One-click printable landscape schedule sheets, UTF-8 CSV, and formatted Excel (`.xlsx`) workbooks (via the `Download` dialog on Admin → Bookings) including a zero-PII **Utilization (anonymous)** summary.
+- **Privacy by design & site-wide legal pages:** Stores only email addresses and booking slots (no names, matriculation numbers, attendance, or grades), centralizes self-service account deletion in `/account` (with a clear affected-labs summary), provides site-wide `/contact`, `/privacy`, `/terms`, and `/impressum` pages, and runs automatic semester or rolling data retention.
 
 ## Tech stack
 

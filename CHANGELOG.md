@@ -8,6 +8,14 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Added
+- **Signed `webcal://` calendar auto-sync feed & per-card Add to calendar** (`src/lib/tokens.ts`, `src/app/api/cal/[token]/route.ts`, `src/app/[project]/me/page.tsx`, `src/lib/email/templates.ts`, `src/lib/notify.ts`, `tests/unit/tokens.test.ts`, `tests/e2e/smoke.spec.ts`):
+  - Added HMAC-signed `/api/cal/[token].ics` subscription feed (`Cache-Control: private, max-age=300`) and a **Subscribe (auto-sync)** `webcal://` button on `/[project]/me`.
+  - Added the 1-click `<AddToCalendar />` menu (Google Calendar, Outlook, `.ics`) directly on every upcoming booking card on `/[project]/me`.
+  - Added a 1-click **Add to Google Calendar** secondary button inside day-before reminder emails.
+  - Added E2E assertions for the `AddToCalendar` dropdown and Escape-key dismissal in `tests/e2e/smoke.spec.ts`.
+- **Upgraded landing page comparison & updated docs** (`src/components/home/LandingStory.tsx`, `README.md`, `docs/ARCHITECTURE.md`):
+  - Expanded *Why not an existing tool?* to 10 concrete feature rows with `✅` / `⚠️` / `❌` emoji indicators and froze **both** the **Feature** and **LabTurns** columns on mobile so visitors can swipe alternatives cleanly side-by-side.
+  - Updated setup steps on `/` and refreshed `README.md` + `docs/ARCHITECTURE.md` to reflect all recent features.
 - **1-click Add to calendar** (`src/lib/ics.ts`, `src/components/AddToCalendar.tsx`, `src/app/[project]/book/turn/[id]/page.tsx`, `tests/unit/ics.test.ts`): replaced the raw `.ics` download button on Manage booking with an **Add to calendar** menu offering 1-click **Google Calendar**, 1-click **Outlook / Office 365**, and **Apple / Other (.ics)**, plus direct links in the reminder tip.
 - **Site-wide `/terms` & `/privacy` in the footer** (`src/components/SiteFrame.tsx`): Footer **Privacy** and **Terms** now always link to the site-wide `/privacy` and `/terms` pages (never project-specific), so clicking them while signed out never registers a lab to your device.
 - **Sitemap, error-report security, Admin Sessions SQL filter & template tests** (`src/app/sitemap.ts`, `src/app/api/error-report/route.ts`, `.env.example`, `src/app/[project]/admin/sessions/page.tsx`, `tests/unit/lab-template.test.ts`):

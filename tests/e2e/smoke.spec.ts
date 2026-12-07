@@ -91,6 +91,14 @@ test("a student signs in, books, frees the seat and deletes the account", async 
   await expect(page).toHaveURL(new RegExp(`/${CODE}/book/turn/`));
   await expect(page.locator("main").getByText(/^Your booking is confirmed\./)).toBeVisible();
 
+  // Add to calendar dropdown offers 1-click Google Calendar, Outlook, and .ics, and closes on Escape.
+  await page.getByRole("button", { name: /Add to calendar/ }).click();
+  await expect(page.getByRole("menuitem", { name: /Google Calendar/ })).toHaveAttribute("href", /calendar\.google\.com/);
+  await expect(page.getByRole("menuitem", { name: /Outlook/ })).toHaveAttribute("href", /outlook\.office\.com/);
+  await expect(page.getByRole("menuitem", { name: /Apple/ })).toHaveAttribute("href", /\/ics$/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Choose calendar app" })).toHaveCount(0);
+
   // Free it again.
   await page.getByRole("button", { name: /^Free my/ }).click();
   await page.getByRole("button", { name: "Yes, free it" }).click();

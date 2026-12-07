@@ -24,14 +24,37 @@ export function withProject(email: Email, code: string, label: string, replyTo?:
   };
 }
 
-function wrap(title: string, paragraphs: string[], action?: { label: string; url: string }): { html: string; text: string } {
+function wrap(
+  title: string,
+  paragraphs: string[],
+  action?: { label: string; url: string },
+  secondary?: { label: string; url: string },
+): { html: string; text: string } {
+  const buttons = [
+    action
+      ? `<a href="${esc(action.url)}" style="display:inline-block;background:#4338ca;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600;margin-right:8px">${esc(action.label)}</a>`
+      : "",
+    secondary
+      ? `<a href="${esc(secondary.url)}" style="display:inline-block;border:1px solid #d4d8e1;color:#16212b;padding:9px 14px;border-radius:8px;text-decoration:none;font-weight:600">${esc(secondary.label)}</a>`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("");
   const html = `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;color:#16212b;line-height:1.5;max-width:560px">
 <h2 style="margin:0 0 12px">${esc(title)}</h2>
 ${paragraphs.map((p) => `<p>${esc(p)}</p>`).join("\n")}
-${action ? `<p><a href="${esc(action.url)}" style="display:inline-block;background:#4338ca;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600">${esc(action.label)}</a></p>` : ""}
+${buttons ? `<p>${buttons}</p>` : ""}
 <p style="color:#5a6873;font-size:13px">${esc(FOOTER)}</p>
 </body></html>`;
-  const text = [title, "", ...paragraphs, ...(action ? ["", `${action.label}: ${action.url}`] : []), "", FOOTER].join("\n");
+  const text = [
+    title,
+    "",
+    ...paragraphs,
+    ...(action ? ["", `${action.label}: ${action.url}`] : []),
+    ...(secondary ? [`${secondary.label}: ${secondary.url}`] : []),
+    "",
+    FOOTER,
+  ].join("\n");
   return { html, text };
 }
 
@@ -48,12 +71,17 @@ export function bookingConfirmation(to: string, t: TurnInfo, manageUrl: string):
   return { to, subject: `Booked: ${t.lab}, ${t.day} ${t.time}`, html, text };
 }
 
-export function reminder(to: string, t: TurnInfo, manageUrl: string): Email {
-  const { html, text } = wrap("Reminder: your lab turn is tomorrow", [
-    where(t),
-    ...(t.note ? [`Hardware note: ${t.note}`] : []),
-    "Still coming? Nothing to do. Running late or can't make it? Please free your seat with one click so another student can take the spot.",
-  ], { label: "Free my seat or check details", url: manageUrl });
+export function reminder(to: string, t: TurnInfo, manageUrl: string, googleCalUrl?: string): Email {
+  const { html, text } = wrap(
+    "Reminder: your lab turn is tomorrow",
+    [
+      where(t),
+      ...(t.note ? [`Hardware note: ${t.note}`] : []),
+      "Still coming? Nothing to do. Running late or can't make it? Please free your seat with one click so another student can take the spot.",
+    ],
+    { label: "Free my seat or check details", url: manageUrl },
+    googleCalUrl ? { label: "Add to Google Calendar", url: googleCalUrl } : undefined,
+  );
   return { to, subject: `Tomorrow: ${t.lab}, ${t.time}`, html, text };
 }
 

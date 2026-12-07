@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashKey, signToken, verifyToken } from "@/lib/tokens";
+import { hashKey, signCalendarFeedToken, signToken, verifyCalendarFeedToken, verifyToken } from "@/lib/tokens";
 
 const secret = "test-secret-0123456789";
 
@@ -23,5 +23,15 @@ describe("signed email-link tokens", () => {
   it("hashes rate-limit keys deterministically without exposing input", () => {
     expect(hashKey("a@b.de", secret)).toBe(hashKey("a@b.de", secret));
     expect(hashKey("a@b.de", secret)).not.toContain("a@b");
+  });
+  it("signs and verifies calendar subscription feed tokens with separate domain", () => {
+    const t = signCalendarFeedToken("user-1", "proj-1", secret, 180, 1_000_000);
+    const verified = verifyCalendarFeedToken(t, secret, 1_000_500);
+    expect(verified).toEqual({ u: "user-1", p: "proj-1", exp: 1_000_000 + 180 * 86_400_000 });
+    expect(verifyCalendarFeedToken(t, "wrong-secret", 1_000_500)).toBeNull();
+    expect(verifyCalendarFeedToken(t, secret, 1_000_000 + 181 * 86_400_000)).toBeNull();
+    // Action tokens must not verify as calendar feed tokens.
+    const actionTok = signToken({ b: "abc", a: "manage", exp: Date.now() + 60_000 }, secret);
+    expect(verifyCalendarFeedToken(actionTok, secret)).toBeNull();
   });
 });
