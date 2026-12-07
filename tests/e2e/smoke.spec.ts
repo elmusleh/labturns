@@ -109,6 +109,19 @@ test("a student signs in, books, frees the seat and deletes the account", async 
   await page.goto("/");
   await expect(page.locator("#your-labs").getByRole("link", { name: "My bookings" })).toHaveCount(0);
   await expect(page.locator("#your-labs").getByRole("link", { name: "Open", exact: true }).first()).toHaveAttribute("href", `/${CODE}`);
+
+  // Signed-in Account menu includes the icon theme switcher (System / Light / Dark) and persists via cookie.
+  await page.locator("summary[aria-label='Account menu']").click();
+  const themeGroup = page.getByRole("group", { name: "Theme" });
+  await expect(themeGroup).toBeVisible();
+  await themeGroup.getByRole("button", { name: "Dark theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.locator("summary[aria-label='Account menu']").click();
+  await page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "System theme" }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme");
+
   await page.goto(`/${CODE}/me`);
 
   // GDPR self-service: follow the link to My account, delete via typed confirmation, then signed out.
@@ -173,21 +186,4 @@ test("mobile landing comparison table freezes both Feature and LabTurns columns"
   expect(Math.abs(after.featureX - before.featureX)).toBeLessThan(2);
   expect(Math.abs(after.labturnsX - before.labturnsX)).toBeLessThan(2);
   expect(after.thirdX).toBeLessThan(before.thirdX - 50);
-});
-
-test("footer Auto / Light / Dark theme switcher persists via cookie across reload", async ({ page }) => {
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  const group = page.getByRole("group", { name: "Theme" });
-  await expect(group).toBeVisible();
-
-  await group.getByRole("button", { name: "Dark" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-
-  await group.getByRole("button", { name: "Light" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-
-  await group.getByRole("button", { name: "Auto" }).click();
-  await expect(page.locator("html")).not.toHaveAttribute("data-theme");
 });
