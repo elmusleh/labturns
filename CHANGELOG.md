@@ -8,7 +8,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Changed
-- Lab cards on the home page no longer show a **Booked** tag; **Your next turns** lists your bookings instead. The **Next session** line (when the lab next runs) and **My bookings** button stay.
+- Lab cards on the home page no longer show a **Booked** tag or the **Next session** line (it was easy to read as your own next booking); **Your next turns** is the one place for dates. `listProjects` (`src/lib/public.ts`) no longer scans upcoming sessions and now reuses `listProjectsSummary`.
 - **Your next turns on the signed-in home page** (`src/components/home/NextTurns.tsx`, `src/app/(platform)/page.tsx`): its own section below **Your labs**, with every upcoming booking across all your labs as cards (time in the lab's timezone, hardware, group, lab code, **Manage**). It uses the same in-place pager as Your labs: 2×2 on desktop, stacked on phones, swipe or the ‹ 1 2 › arrows. The home page's existing bookings query now also loads turn times and hardware, so no extra round trip.
 - **Signed-in home header** (`src/app/(platform)/page.tsx`): a small **Welcome back** line above **Open or create a lab**, which is now the same size as other page titles (`text-3xl`), with a full-size **Create a lab** button. On phones the button sits below the title and its subtitle.
 - **Admin pages reorganised** (`src/app/[project]/admin/{staff,settings,advanced}/page.tsx`, `src/components/AddStaffModal.tsx`, `src/components/AdminNav.tsx`, `src/app/[project]/admin/actions.ts`):

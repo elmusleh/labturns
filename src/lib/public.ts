@@ -164,7 +164,7 @@ export type ProjectSummary = Pick<
   "id" | "status" | "is_default" | "description" | "course_name" | "course_code" | "term_label" | "project_slug" | "institution_name" | "lecturer_name"
 >;
 
-export type ProjectListItem = ProjectSummary & { next_session_at: string | null; sessions_upcoming: number };
+export type ProjectListItem = ProjectSummary;
 
 /** Lightweight project directory metadata (no `sessions` scan). Used by HeaderBrand and account checks. */
 export const listProjectsSummary = cache(async (): Promise<ProjectSummary[]> => {
@@ -199,41 +199,7 @@ export const listProjectsSummary = cache(async (): Promise<ProjectSummary[]> => 
 });
 
 /** Every project for the platform home page (drafts and archived ones included; the page filters by viewer). */
-export const listProjects = cache(async (): Promise<ProjectListItem[]> => {
-  try {
-    return await unstable_cache(
-      async () => {
-        const admin = createAdminClient();
-        const [{ data: projects, error: pErr }, { data: sessions, error: sErr }] = await Promise.all([
-          admin
-            .from("projects")
-            .select("id, status, is_default, description, course_name, course_code, term_label, project_slug, institution_name, lecturer_name, created_at")
-            .order("created_at", { ascending: false }),
-          admin.from("sessions").select("project_id, starts_at").eq("cancelled", false).gt("ends_at", new Date().toISOString()).order("starts_at"),
-        ]);
-        if (pErr) throw pErr;
-        if (sErr) throw sErr;
-        const next = new Map<string, { first: string; n: number }>();
-        for (const s of sessions ?? []) {
-          const cur = next.get(s.project_id);
-          if (cur) cur.n += 1;
-          else next.set(s.project_id, { first: s.starts_at, n: 1 });
-        }
-        return (projects ?? []).map((p) => ({
-          ...p,
-          status: p.status as ProjectStatus,
-          next_session_at: next.get(p.id)?.first ?? null,
-          sessions_upcoming: next.get(p.id)?.n ?? 0,
-        }));
-      },
-      ["projects-with-sessions"],
-      { tags: [PROJECTS_TAG], revalidate: 60 },
-    )();
-  } catch (err) {
-    console.error("public: listProjects failed", err instanceof Error ? err.message : err);
-    return [];
-  }
-});
+export const listProjects = listProjectsSummary;
 
 async function fetchPublicSchedule(id: string, fromIso: string, toIso: string): Promise<ScheduleRow[]> {
   const anon = createClient<Database>(env.supabaseUrl(), env.supabasePublishableKey(), { auth: { persistSession: false } });

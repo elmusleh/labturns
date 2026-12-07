@@ -17,7 +17,6 @@ import { env } from "@/lib/env";
 import { projectHref } from "@/lib/paths";
 import { listProjects, type ProjectListItem } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatShortDay } from "@/lib/time";
 import { getClientIp, getOpenLabMissCount, hasServerTurnstile, OPEN_LAB_CHALLENGE_THRESHOLD } from "@/lib/turnstile";
 import { openProjectByCode, removeMyProject } from "./actions";
 
@@ -290,10 +289,6 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
               )}
             </div>
           </div>
-          <p className="muted flex items-center gap-1.5 text-sm">
-            <Icon name="calendar" />
-            {p.next_session_at ? <>Next session {formatShortDay(p.next_session_at)}</> : "No upcoming sessions"}
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-line/70 pt-3">
           <Link href={projectHref(p.project_slug)} className="btn btn-sm">Open</Link>
