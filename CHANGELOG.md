@@ -8,6 +8,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Changed
+- **Icon-only theme switcher in footer for all users** (`src/components/SiteFrame.tsx`, `src/components/SiteNav.tsx`, `tests/e2e/smoke.spec.ts`): moved the icon-only **Monitor / Sun / Moon** theme switcher (no "Theme" label) to the footer so both signed-out and signed-in visitors can switch themes easily, keeping the Account menu strictly for navigation and account actions.
 - **Cleaner `/[project]/me` header** (`src/components/CalendarSyncMenu.tsx`, `src/app/[project]/me/page.tsx`): merged the 3 calendar buttons (`Subscribe (auto-sync)`, `Copy feed URL`, `Download .ics`) into a single **Calendar ▾** dropdown next to **Book another time**, matching the clean 2-button header pattern on Admin → Bookings.
 
 ### Fixed
@@ -164,6 +165,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Changed
+- **Icon-only theme switcher in footer for all users** (`src/components/SiteFrame.tsx`, `src/components/SiteNav.tsx`, `tests/e2e/smoke.spec.ts`): moved the icon-only **Monitor / Sun / Moon** theme switcher (no "Theme" label) to the footer so both signed-out and signed-in visitors can switch themes easily, keeping the Account menu strictly for navigation and account actions.
 - **Cleaner `/[project]/me` header** (`src/components/CalendarSyncMenu.tsx`, `src/app/[project]/me/page.tsx`): merged the 3 calendar buttons (`Subscribe (auto-sync)`, `Copy feed URL`, `Download .ics`) into a single **Calendar ▾** dropdown next to **Book another time**, matching the clean 2-button header pattern on Admin → Bookings.
 
 ### Fixed

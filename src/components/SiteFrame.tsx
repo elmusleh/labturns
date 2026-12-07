@@ -4,7 +4,7 @@ import { Suspense, type ReactNode } from "react";
 import { LabSwitcher, type SwitcherLab } from "@/components/LabSwitcher";
 import { LogoMark } from "@/components/LogoMark";
 import { SiteNav } from "@/components/SiteNav";
-import type { ThemeChoice } from "@/components/ThemeToggle";
+import { ThemeToggle, type ThemeChoice } from "@/components/ThemeToggle";
 import { getUser } from "@/lib/auth";
 import { PLATFORM_NAME, projectLabel, projectShortName } from "@/lib/brand";
 import { getRepoUrl } from "@/lib/legal";
@@ -32,10 +32,8 @@ async function HeaderBrand({ slug }: { slug: string | null }) {
 }
 
 async function Nav({ slug }: { slug: string | null }) {
-  const [s, user, cookieStore] = await Promise.all([slug ? getPublicSettings() : Promise.resolve(null), getUser(), cookies()]);
+  const [s, user] = await Promise.all([slug ? getPublicSettings() : Promise.resolve(null), getUser()]);
   const matched = s && slug && s.project_slug === slug ? s : null;
-  const savedTheme = cookieStore.get("labturns_theme")?.value;
-  const initialTheme: ThemeChoice = savedTheme === "light" || savedTheme === "dark" ? savedTheme : "system";
   return (
     <SiteNav
       base={slug ? projectHref(slug) : null}
@@ -43,14 +41,15 @@ async function Nav({ slug }: { slug: string | null }) {
       signedIn={Boolean(user)}
       email={user?.email ?? null}
       isAdmin={Boolean(user?.isAdmin)}
-      initialTheme={initialTheme}
     />
   );
 }
 
-/** One quiet line: copyright, last deploy date, and the site-wide legal and contact links. */
+/** One quiet line: copyright, last deploy date, site-wide legal/contact links, and icon-only theme switcher. */
 async function Footer() {
   const repoUrl = getRepoUrl();
+  const savedTheme = (await cookies()).get("labturns_theme")?.value;
+  const initialTheme: ThemeChoice = savedTheme === "light" || savedTheme === "dark" ? savedTheme : "system";
   const link = "muted no-underline hover:text-accent hover:underline";
   return (
     <footer className="no-print mt-12 border-t border-line">
@@ -70,16 +69,19 @@ async function Footer() {
             </>
           )}
         </span>
-        <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 md:justify-end">
-          <Link className={link} href="/privacy">Privacy</Link>
-          <Link className={link} href="/terms">Terms</Link>
-          <Link className={link} href="/impressum">Legal notice</Link>
-          {/* LabTurns itself (the operator). Each lab's own staff is "Lab contact" in the Account menu. */}
-          <Link className={link} href="/contact">Contact</Link>
-          {repoUrl && (
-            <a className={link} href={repoUrl} target="_blank" rel="noreferrer">GitHub</a>
-          )}
-        </nav>
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 md:justify-end">
+          <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
+            <Link className={link} href="/privacy">Privacy</Link>
+            <Link className={link} href="/terms">Terms</Link>
+            <Link className={link} href="/impressum">Legal notice</Link>
+            {/* LabTurns itself (the operator). Each lab's own staff is "Lab contact" in the Account menu. */}
+            <Link className={link} href="/contact">Contact</Link>
+            {repoUrl && (
+              <a className={link} href={repoUrl} target="_blank" rel="noreferrer">GitHub</a>
+            )}
+          </nav>
+          <ThemeToggle initialTheme={initialTheme} />
+        </div>
       </div>
     </footer>
   );

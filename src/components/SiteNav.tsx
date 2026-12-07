@@ -4,7 +4,6 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Icon, type IconName } from "@/components/Icon";
-import { ThemeToggle, type ThemeChoice } from "@/components/ThemeToggle";
 import { signInHref } from "@/lib/login";
 import { pathInProject } from "@/lib/paths";
 
@@ -69,14 +68,12 @@ export function SiteNav({
   signedIn,
   email,
   isAdmin,
-  initialTheme = "system",
 }: {
   base: string | null;
   labLabel: string | null;
   signedIn: boolean;
   email: string | null;
   isAdmin: boolean;
-  initialTheme?: ThemeChoice;
 }) {
   const full = usePathname();
   const inProject = base !== null;
@@ -179,11 +176,6 @@ export function SiteNav({
               >
                 <NavLinkContent icon="user" label="My account" />
               </Link>
-
-              <div className="flex min-h-9 items-center justify-between gap-2 rounded-lg px-2.5 text-sm font-semibold text-fg">
-                <span>Theme</span>
-                <ThemeToggle initialTheme={initialTheme} />
-              </div>
 
               <button
                 type="button"
