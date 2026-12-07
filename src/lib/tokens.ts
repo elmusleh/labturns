@@ -34,18 +34,32 @@ export function hashKey(value: string, secret: string): string {
 
 export type CalendarFeedToken = { u: string; p: string; exp: number };
 
+const calScope = (version: string) => `cal:v${version}:`;
+
 /** Signed token for a student's read-only webcal:// calendar subscription feed (no login cookie needed). */
-export function signCalendarFeedToken(userId: string, projectId: string, secret: string, ttlDays = 180, now = Date.now()): string {
+export function signCalendarFeedToken(
+  userId: string,
+  projectId: string,
+  secret: string,
+  ttlDays = 180,
+  now = Date.now(),
+  version = process.env.CALENDAR_TOKEN_VERSION?.trim() || "1",
+): string {
   const payload: CalendarFeedToken = { u: userId, p: projectId, exp: now + ttlDays * 86_400_000 };
   const body = b64url(Buffer.from(JSON.stringify(payload)));
-  const sig = b64url(createHmac("sha256", secret).update(`cal:${body}`).digest());
+  const sig = b64url(createHmac("sha256", secret).update(`${calScope(version)}${body}`).digest());
   return `${body}.${sig}`;
 }
 
-export function verifyCalendarFeedToken(token: string, secret: string, now = Date.now()): CalendarFeedToken | null {
+export function verifyCalendarFeedToken(
+  token: string,
+  secret: string,
+  now = Date.now(),
+  version = process.env.CALENDAR_TOKEN_VERSION?.trim() || "1",
+): CalendarFeedToken | null {
   const [body, sig] = token.split(".");
   if (!body || !sig) return null;
-  const expected = createHmac("sha256", secret).update(`cal:${body}`).digest();
+  const expected = createHmac("sha256", secret).update(`${calScope(version)}${body}`).digest();
   const given = Buffer.from(sig, "base64url");
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   try {

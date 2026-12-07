@@ -8,6 +8,10 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Added
+- **Local E2E helper, calendar token rotation & dark-mode README screenshots** (`scripts/run-e2e-local.sh`, `package.json`, `src/lib/tokens.ts`, `tests/unit/tokens.test.ts`, `docs/screenshots/{home-dark,schedule-dark}.png`, `README.md`):
+  - Added `npm run test:e2e:local` (`scripts/run-e2e-local.sh`) for running Playwright against local Supabase.
+  - Added optional `CALENDAR_TOKEN_VERSION` rotation support for `webcal://` feed tokens (zero-migration global revocation).
+  - Captured dark-mode README screenshots and added `<picture>` light/dark embeds in `README.md`.
 - **Calendar feed polish, invalid-token rate limit, mobile table E2E & refreshed screenshots** (`src/lib/ics.ts`, `src/app/api/cal/[token]/route.ts`, `src/app/[project]/me/page.tsx`, `tests/unit/ics.test.ts`, `tests/e2e/smoke.spec.ts`, `docs/screenshots/{home,schedule}.png`):
   - Added optional `X-WR-CALNAME` header to `icsCalendar()` so subscribed feeds display the lab name (e.g. `MRO-M-1 Lab`).
   - Added a **Copy feed URL** button next to **Subscribe (auto-sync)** on `/[project]/me` for Google Calendar web / desktop users.

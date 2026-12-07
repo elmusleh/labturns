@@ -19,7 +19,8 @@
     "setup": "node scripts/setup-local.mjs",
     "admin:add": "node --env-file-if-exists=.env.local scripts/add-admin.mjs",
     "status": "node --env-file-if-exists=.env.local scripts/status.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:local": "bash scripts/run-e2e-local.sh"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

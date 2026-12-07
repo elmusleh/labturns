@@ -29,6 +29,7 @@ describe("signed email-link tokens", () => {
     const verified = verifyCalendarFeedToken(t, secret, 1_000_500);
     expect(verified).toEqual({ u: "user-1", p: "proj-1", exp: 1_000_000 + 180 * 86_400_000 });
     expect(verifyCalendarFeedToken(t, "wrong-secret", 1_000_500)).toBeNull();
+    expect(verifyCalendarFeedToken(t, secret, 1_000_500, "2")).toBeNull();
     expect(verifyCalendarFeedToken(t, secret, 1_000_000 + 181 * 86_400_000)).toBeNull();
     // Action tokens must not verify as calendar feed tokens.
     const actionTok = signToken({ b: "abc", a: "manage", exp: Date.now() + 60_000 }, secret);
