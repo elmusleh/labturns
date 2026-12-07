@@ -17,7 +17,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 
 ### Changed
 - **New landing page** (`src/app/(platform)/page.tsx`, `src/components/home/HeroPreview.tsx`, `src/components/home/LandingStory.tsx`, `src/components/LabPager.tsx`, `src/components/RecentProjects.tsx`):
-  - Compact hero, **Fair turns on shared lab hardware**, with the lab code box, **Create a lab**, **Try the demo**, and an illustrative schedule card on large screens (hidden on phones). Signed-in users see a minimal **Open or create a lab** card instead: the code box, an **or** divider, then **Running a course or workshop?** with **Create a lab**; **Try the demo** is a text link on its own line under the heading.
+  - Compact hero, **Fair turns on shared lab hardware**, with the lab code box, **Create a lab**, **Try the demo**, and an illustrative schedule card on large screens (hidden on phones). Signed-in users see a minimal header instead: **Open or create a lab** with **Create a lab** on the right (like the admin pages), a **Try the demo** text link on its own line, and a card with just the lab code box.
   - **Your labs** follows directly, 4 per page, with a pager at the bottom centre; pages switch in place (swipe or click), with no reload or extra request. Signed-out visitors' device list (now up to 12 labs) uses the same pager.
   - For signed-out visitors and new users without labs: **Without / With LabTurns**, a **Set up once** timeline, and a comparison table against common alternatives (Yes / Partly / No marks).
 - **One-row header with a labeled Account menu on phone and desktop** (`src/components/SiteNav.tsx`, `src/components/SiteFrame.tsx`, `src/app/(platform)/account/page.tsx`):
