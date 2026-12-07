@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { Archivo, Source_Sans_3 } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
 import { BackToTop } from "@/components/BackToTop";
+import { VercelAnalytics } from "@/components/VercelAnalytics";
 import { PLATFORM_NAME, PLATFORM_TAGLINE } from "@/lib/brand";
 import { env } from "@/lib/env";
 import { getPublicSettings } from "@/lib/public";
@@ -45,7 +45,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         {children}
         <BackToTop />
-        <Analytics />
+        {process.env.VERCEL === "1" && <VercelAnalytics />}
       </body>
     </html>
   );

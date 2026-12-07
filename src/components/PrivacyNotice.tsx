@@ -83,7 +83,7 @@ export function PrivacyNotice({ base, retention }: Props) {
         <li>
           Service providers processing data on our behalf under data processing agreements (GDPR Art. 28):
           <b> Supabase</b> (database and authentication, hosted in Frankfurt, Germany),
-          <b> Vercel</b> (website hosting, servers in Frankfurt, Germany), and
+          <b> Vercel</b> (website hosting, servers in Frankfurt, Germany, and cookieless, aggregated page-view counts with no cookies, cross-site tracking, or personal identifiers), and
           <b> Namecheap</b> (transactional email delivery for sign-in codes and reminders, Stellar hosting in the EU).
           These providers are US-based companies; any incidental third-country transfer is covered by the EU–US Data Privacy
           Framework and/or EU Standard Contractual Clauses (Art. 45, 46 GDPR).

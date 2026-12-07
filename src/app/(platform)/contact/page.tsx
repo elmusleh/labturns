@@ -4,7 +4,7 @@ import { BackLink } from "@/components/BackLink";
 import { CopyButton } from "@/components/CopyButton";
 import { Icon, type IconName } from "@/components/Icon";
 import { PLATFORM_NAME } from "@/lib/brand";
-import { getOperator } from "@/lib/legal";
+import { getOperator, getRepoUrl } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Contact" };
 
@@ -15,6 +15,7 @@ export const metadata: Metadata = { title: "Contact" };
  */
 export default function PlatformContactPage() {
   const operator = getOperator();
+  const repoUrl = getRepoUrl();
   const email = operator.fallbackEmail;
   const phoneDigits = operator.phone.replace(/\D+/g, "");
   const whatsappHref = phoneDigits ? `https://wa.me/${phoneDigits}` : null;
@@ -42,9 +43,11 @@ export default function PlatformContactPage() {
     {
       icon: "help",
       title: "A website problem or an idea",
-      text: "Open a GitHub issue for bugs or feature ideas so they are easy to track, or email us with the page address and a screenshot.",
+      text: repoUrl
+        ? "Open a GitHub issue for bugs or feature ideas so they are easy to track, or email us with the page address and a screenshot."
+        : "Email us with the page address and a screenshot so we can look into it.",
       actions: [
-        { label: "Report on GitHub", href: "https://github.com/elmusleh/labturns/issues/new", external: true },
+        ...(repoUrl ? [{ label: "Report on GitHub", href: `${repoUrl}/issues/new`, external: true }] : []),
         ...(email ? [{ label: "Email us", href: `mailto:${email}` }] : []),
       ],
     },

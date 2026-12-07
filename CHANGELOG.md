@@ -5,188 +5,53 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-DD`).
 
-## [2026-12-07]
+## [1.0.0] - 2026-12-07
+
+### Added
+- **Cookieless Vercel Web Analytics with token redaction** (`src/components/VercelAnalytics.tsx`, `src/app/layout.tsx`, `src/components/PrivacyNotice.tsx`, `tests/unit/analytics.test.ts`): integrated `@vercel/analytics` gated to Vercel deployments (`process.env.VERCEL === "1"`), redacting signed `/r/[token]`, `/claim/[token]`, and `/api/cal/[token]` paths plus sensitive query parameters before sending beacons, and updated the GDPR privacy notice for transparency.
+- **Icon-only Auto / Light / Dark theme switcher & Settings unsaved-changes guard** (`src/components/ThemeToggle.tsx`, `src/app/globals.css`, `src/app/layout.tsx`, `src/components/SiteFrame.tsx`, `src/components/UnsavedChangesGuard.tsx`, `src/app/[project]/admin/settings/page.tsx`):
+  - Added an icon-only **Monitor / Sun / Moon** theme switcher in the footer for all visitors backed by a `labturns_theme` cookie and `data-theme` on `<html>` (zero flash on SSR; Tailwind `dark:` variant respects manual override and OS preference).
+  - Added `<UnsavedChangesGuard>` on `Admin → Settings` so navigating away with unsaved edits prompts before discarding.
+- **1-click calendar export & signed `webcal://` auto-sync feed** (`src/lib/ics.ts`, `src/lib/tokens.ts`, `src/components/AddToCalendar.tsx`, `src/components/CalendarSyncMenu.tsx`, `src/app/api/cal/[token]/route.ts`, `src/app/[project]/me/page.tsx`, `src/app/[project]/book/turn/[id]/page.tsx`, `src/lib/email/templates.ts`, `tests/unit/ics.test.ts`, `tests/unit/tokens.test.ts`):
+  - Replaced raw `.ics` downloads on Manage booking with a 1-click **Add to calendar** menu (Google Calendar, Outlook / Office 365, Apple / Other `.ics`) with 44px mobile tap targets and direct links in day-before reminder emails.
+  - Added HMAC-signed `/api/cal/[token].ics` subscription feeds (`X-WR-CALNAME`, per-IP rate limiting on invalid tokens, optional `CALENDAR_TOKEN_VERSION` rotation) exposed via a unified **Calendar ▾** dropdown on `/[project]/me` (**Subscribe (auto-sync)**, **Copy feed URL**, **Download `.ics`**).
+- **Site-wide `/privacy` & `/terms` pages** (`src/components/PrivacyNotice.tsx`, `src/components/TermsNotice.tsx`, `src/app/(platform)/{privacy,terms}/page.tsx`, `src/lib/paths.ts`, `src/components/SiteFrame.tsx`): extracted shared legal notices, moved `privacy` and `terms` to platform routes, linked the footer directly to `/privacy` and `/terms`, and added `/contact`, `/privacy`, `/terms`, and `/impressum` to `sitemap.xml`.
+- **Live error reporting endpoint** (`src/app/api/error-report/route.ts`, `src/components/ErrorView.tsx`, `src/app/error.tsx`, `.env.example`): client error boundaries send privacy-safe `{ path, digest }` beacons to `/api/error-report` (rate-limited, production `Origin`-validated, formatted via `buildWebhookRequest` with fallback to `ALERT_WEBHOOK_URL`).
+- **Home dashboard RPC & `included_group_ids` SQL guard** (`supabase/migrations/20261207000400_home_dashboard_and_group_guard.sql`, `src/app/(platform)/page.tsx`, `tests/db/booking-rules.test.ts`):
+  - `my_home_dashboard(p_user_id, p_email)` consolidates the signed-in `/` page's 3 queries (`project_staff`, `project_members`, `bookings`) into 1 Postgres round-trip.
+  - `validate_included_group_ids()` trigger on `sessions` and `session_series` rejects cross-project or nonexistent `lab_groups` UUIDs with `23503`.
+- **Operator CLI & local E2E tooling** (`scripts/labturns.sh`, `scripts/run-e2e-local.sh`, `package.json`, `tests/e2e/login.spec.ts`, `tests/e2e/smoke.spec.ts`):
+  - Added secret-free `scripts/labturns.sh` (`status`, `test-alert`, `cron`, `admin-add`, `deploy`) and `npm run test:e2e:local` for running Playwright against local Supabase.
+  - Added Playwright specs for sign-in flows, wrong-domain warnings, theme switching, mobile comparison table scrolling, and heading/ARIA accessibility checks.
+- **Wrong-domain warning on sign-in** (`src/components/LoginEmailField.tsx`, `src/lib/login.ts`): warns (without blocking) when an address is outside a restricted lab's allowed domains.
 
 ### Changed
 - **Consistent full-width page headers across `/me` and Admin** (`src/components/PageHeader.tsx`, `src/app/[project]/me/page.tsx`, `src/app/[project]/admin/{bookings,sessions,hardware,staff}/page.tsx`): introduced a shared `<PageHeader />` grid layout (`Title` left + `Actions` right on desktop, full-width description underneath; `Title → Description → Actions` on mobile) so descriptions never get squeezed into a narrow column next to action buttons.
-- **Simpler booking cards on `/[project]/me`** (`src/app/[project]/me/page.tsx`): removed the per-card `Add to calendar` button so each card stays focused on **Manage** (where single-booking calendar export lives, while the page header's **Calendar ▾** syncs all bookings).
-- **Icon-only theme switcher in footer for all users** (`src/components/SiteFrame.tsx`, `src/components/SiteNav.tsx`, `tests/e2e/smoke.spec.ts`): moved the icon-only **Monitor / Sun / Moon** theme switcher (no "Theme" label) to the footer so both signed-out and signed-in visitors can switch themes easily, keeping the Account menu strictly for navigation and account actions.
-- **Cleaner `/[project]/me` header** (`src/components/CalendarSyncMenu.tsx`, `src/app/[project]/me/page.tsx`): merged the 3 calendar buttons (`Subscribe (auto-sync)`, `Copy feed URL`, `Download .ics`) into a single **Calendar ▾** dropdown next to **Book another time**, matching the clean 2-button header pattern on Admin → Bookings.
+- **Self-hosting polish for private/forked instances** (`src/app/(platform)/contact/page.tsx`, `src/app/(platform)/page.tsx`, `src/components/home/LandingStory.tsx`, `docs/SELF_HOSTING.md`, `docs/DEVELOPMENT.md`): wired remaining GitHub links to `getRepoUrl()` so setting `GITHUB_REPO_URL=` hides them cleanly, added a *Running on your own server / private LAN* guide with system `cron`, and documented `ERROR_WEBHOOK_URL`, `CALENDAR_TOKEN_VERSION`, and `npm run test:e2e:local`.
+- **Refreshed light & dark README screenshots** (`docs/screenshots/{home,schedule,book-hardware}{,-dark}.png`, `README.md`, `docs/ARCHITECTURE.md`): captured updated light and dark screenshots with `<picture>` embeds that adapt to GitHub's theme.
+- **Full-featured Sandbox / Demo & template hardware selection** (`src/lib/sandbox-template.json`, `src/lib/lab-template.ts`, `src/lib/lab-import.ts`, `src/app/[project]/admin/template/route.ts`, `tests/unit/lab-template.test.ts`): templates export/import `included_hardware`, `unavailable_units`, and `cancelled` flags; `demo` now showcases every LabTurns feature.
+- **Performance & request reduction** (`src/lib/auth.ts`, `src/lib/cache.ts`, `src/app/[project]/admin/{actions.ts,sessions/page.tsx}`, `src/app/(platform)/{actions.ts,new/actions.ts}`, `src/components/{Pagination,AdminNav}.tsx`, `src/lib/notify.ts`):
+  - Cached user role lookups (`loadRoles`) for 60s with instant tag invalidation (`invalidateUserRoles`) and added a per-user rate limit on account deletion.
+  - Disabled background prefetching (`prefetch={false}`) on pagination links and admin nav tabs, batched `reminded_at` updates in `sendReminders`, and pushed Upcoming/Past filtering into Postgres on `Admin → Sessions`.
+- **Single home for account deletion & Site-wide Contact redesign** (`src/app/(platform)/{account,contact}/page.tsx`, `src/app/[project]/{me,contact}/page.tsx`, `src/components/SiteFrame.tsx`, `src/components/SiteNav.tsx`):
+  - Unified account deletion at `/account#del-account` (listing affected labs and linking sole admins to Staff & Advanced), while `/[project]/me` shows **Data & retention** and focuses booking cards on **Manage**.
+  - Redesigned `/contact` as a site-wide operator contact page (Email, WhatsApp/phone, GitHub issues, and 3-column guidance cards), while keeping **Lab contact** lab-specific.
+- **New landing page, signed-in home & Account menu** (`src/app/(platform)/page.tsx`, `src/components/home/{HeroPreview,LandingStory,NextTurns}.tsx`, `src/components/{LabPager,RecentProjects,SiteNav}.tsx`):
+  - Redesigned `/` with a compact hero, illustrative preview, 10-row comparison table (frozen **Feature** and **LabTurns** columns on mobile), in-place **Your labs** pager, and **Your next turns** section across all labs.
+  - Consolidated navigation into a one-row header with a labeled Account dropdown.
+- **Cleaner, lab-aware sign-in page** (`src/app/(platform)/login/page.tsx`, `src/lib/login.ts`, `src/app/[project]/page.tsx`, `src/components/SiteNav.tsx`): replaced boxed notices with plain lab-aware copy, domain hints, and `signInHref()` return paths.
+- **Students per group belongs to each hardware type** (`supabase/migrations/20261207000100_seats_per_hardware.sql`, `src/components/{Add,Edit}HardwareModal.tsx`, `src/lib/{schedule,hardware-selection,utilization}.ts`): moved `seats_per_turn` to `lab_groups` so each hardware type defines its own group size.
+- **Staff profiles & Contact-page opt-in** (`supabase/migrations/20261207000200_staff_profiles.sql`, `src/app/[project]/admin/staff/page.tsx`, `src/components/{Add,Edit}StaffModal.tsx`, `src/components/EditLabContactModal.tsx`): added optional `title`, `room`, and self-managed `show_on_contact` opt-in, coordinator assignment, and contact suggestions.
+- **Admin reorganisation, modals & unified list controls** (`src/app/[project]/admin/{bookings,sessions,hardware,staff,settings,advanced}/page.tsx`, `src/components/{AdminListControls,AdminScopeTabs,SessionSettingsModal,EditSessionModal,EditHardwareModal,ExportBookingsModal,Pagination}.tsx`):
+  - Introduced the **Advanced** tab (template export + Danger zone), sticky Settings save bar, **Session settings** dialog, summary cards with **Edit** dialogs, **Download** dialog, dropdown **Filter** + **View** controls, and **University or institution** field placement.
+- **Schedule & waitlist behavior** (`src/app/[project]/page.tsx`, `src/components/{ScheduleDayView,NotifyMeButton}.tsx`, `src/lib/waitlist.ts`): schedule always renders all upcoming sessions (`content-visibility: auto`), and **Notify me** is always available while rejecting already-free slots.
+- **Accessibility & polish** (`src/app/globals.css`, `src/lib/errors.ts`, `src/lib/recurrence.ts`): darkened dark-mode `--btn-bg` to `#4f46e5` (`6.29:1` WCAG AA contrast), dropped trailing `"…"` on confirm buttons, and removed unused `applyRollingScheduleWindow`.
 
 ### Fixed
-- **Admin → Bookings scope tab counts** (`src/app/[project]/admin/bookings/page.tsx`): **Upcoming / All / Past** tabs now show actual active **booking** counts (matching the bookings in each tab) instead of session counts.
-
-### Changed
-- **Theme switcher moved to signed-in Account menu with standard icons** (`src/components/ThemeToggle.tsx`, `src/components/SiteNav.tsx`, `src/components/SiteFrame.tsx`, `tests/e2e/smoke.spec.ts`): removed the theme toggle from the footer (keeping signed-out pages uncluttered and following OS theme by default) and placed a compact **Monitor / Sun / Moon** icon switcher inside the signed-in Account dropdown between **My account** and **Sign out**.
-
-### Added
-- **Operator CLI wrapper** (`scripts/labturns.sh`): added a secret-free bash wrapper for common operator tasks (`status`, `test-alert`, `cron`, `admin-add`, `deploy`) reading from `.env.supabase-prod` or `.env.local`.
-
-### Changed
-- **Refreshed booking screenshots** (`docs/screenshots/book-hardware.png`, `docs/screenshots/book-hardware-dark.png`, `README.md`): re-captured the booking screen in light and dark mode and updated `README.md` to use `<picture>` so all 3 README screenshots adapt automatically to GitHub's light/dark theme.
-- **Live error alerts reuse ntfy `ALERT_WEBHOOK_URL`** (`src/app/api/error-report/route.ts`, `.env.example`, `tests/e2e/smoke.spec.ts`): `/api/error-report` now formats alerts via `buildWebhookRequest` (native ntfy.sh `Title`, `Tags`, and Bearer token support) and falls back to `ALERT_WEBHOOK_URL` when `ERROR_WEBHOOK_URL` is unset, so existing ntfy setups receive live error alerts with zero extra config. Also added an E2E test for the footer **Auto / Light / Dark** theme switcher.
-
-### Added
-- **Auto / Light / Dark theme switcher & Settings unsaved-changes guard** (`src/components/ThemeToggle.tsx`, `src/app/globals.css`, `src/app/layout.tsx`, `src/components/SiteFrame.tsx`, `src/components/UnsavedChangesGuard.tsx`, `src/app/[project]/admin/settings/page.tsx`, `src/components/AddToCalendar.tsx`):
-  - Added a 3-way **Auto / Light / Dark** theme switcher in the footer backed by a `labturns_theme` cookie and `data-theme` on `<html>` (zero flash on SSR; Tailwind `dark:` variant respects manual override and OS preference).
-  - Added `<UnsavedChangesGuard>` on `Admin → Settings` so navigating away with unsaved edits prompts before discarding.
-  - Increased `AddToCalendar` menu item height to 44px (`min-h-11`) for comfortable mobile tap targets.
-- **Local E2E helper, calendar token rotation & dark-mode README screenshots** (`scripts/run-e2e-local.sh`, `package.json`, `src/lib/tokens.ts`, `tests/unit/tokens.test.ts`, `docs/screenshots/{home-dark,schedule-dark}.png`, `README.md`):
-  - Added `npm run test:e2e:local` (`scripts/run-e2e-local.sh`) for running Playwright against local Supabase.
-  - Added optional `CALENDAR_TOKEN_VERSION` rotation support for `webcal://` feed tokens (zero-migration global revocation).
-  - Captured dark-mode README screenshots and added `<picture>` light/dark embeds in `README.md`.
-- **Calendar feed polish, invalid-token rate limit, mobile table E2E & refreshed screenshots** (`src/lib/ics.ts`, `src/app/api/cal/[token]/route.ts`, `src/app/[project]/me/page.tsx`, `tests/unit/ics.test.ts`, `tests/e2e/smoke.spec.ts`, `docs/screenshots/{home,schedule}.png`):
-  - Added optional `X-WR-CALNAME` header to `icsCalendar()` so subscribed feeds display the lab name (e.g. `MRO-M-1 Lab`).
-  - Added a **Copy feed URL** button next to **Subscribe (auto-sync)** on `/[project]/me` for Google Calendar web / desktop users.
-  - Added per-IP `rate_limit_hit` (60/hr) on invalid calendar feed tokens in `/api/cal/[token]`.
-  - Added a 390px mobile Playwright test verifying both **Feature** and **LabTurns** columns stay frozen while scrolling horizontally.
-  - Refreshed `docs/screenshots/home.png` and `docs/screenshots/schedule.png`.
-- **Signed `webcal://` calendar auto-sync feed & per-card Add to calendar** (`src/lib/tokens.ts`, `src/app/api/cal/[token]/route.ts`, `src/app/[project]/me/page.tsx`, `src/lib/email/templates.ts`, `src/lib/notify.ts`, `tests/unit/tokens.test.ts`, `tests/e2e/smoke.spec.ts`):
-  - Added HMAC-signed `/api/cal/[token].ics` subscription feed (`Cache-Control: private, max-age=300`) and a **Subscribe (auto-sync)** `webcal://` button on `/[project]/me`.
-  - Added the 1-click `<AddToCalendar />` menu (Google Calendar, Outlook, `.ics`) directly on every upcoming booking card on `/[project]/me`.
-  - Added a 1-click **Add to Google Calendar** secondary button inside day-before reminder emails.
-  - Added E2E assertions for the `AddToCalendar` dropdown and Escape-key dismissal in `tests/e2e/smoke.spec.ts`.
-- **Upgraded landing page comparison & updated docs** (`src/components/home/LandingStory.tsx`, `README.md`, `docs/ARCHITECTURE.md`):
-  - Expanded *Why not an existing tool?* to 10 concrete feature rows with `✅` / `⚠️` / `❌` emoji indicators and froze **both** the **Feature** and **LabTurns** columns on mobile so visitors can swipe alternatives cleanly side-by-side.
-  - Updated setup steps on `/` and refreshed `README.md` + `docs/ARCHITECTURE.md` to reflect all recent features.
-- **1-click Add to calendar** (`src/lib/ics.ts`, `src/components/AddToCalendar.tsx`, `src/app/[project]/book/turn/[id]/page.tsx`, `tests/unit/ics.test.ts`): replaced the raw `.ics` download button on Manage booking with an **Add to calendar** menu offering 1-click **Google Calendar**, 1-click **Outlook / Office 365**, and **Apple / Other (.ics)**, plus direct links in the reminder tip.
-- **Site-wide `/terms` & `/privacy` in the footer** (`src/components/SiteFrame.tsx`): Footer **Privacy** and **Terms** now always link to the site-wide `/privacy` and `/terms` pages (never project-specific), so clicking them while signed out never registers a lab to your device.
-- **Sitemap, error-report security, Admin Sessions SQL filter & template tests** (`src/app/sitemap.ts`, `src/app/api/error-report/route.ts`, `.env.example`, `src/app/[project]/admin/sessions/page.tsx`, `tests/unit/lab-template.test.ts`):
-  - Added `/contact`, `/privacy`, `/terms`, and `/impressum` to `sitemap.xml`.
-  - Added production `Origin` validation to `/api/error-report` and documented `ERROR_WEBHOOK_URL` in `.env.example`.
-  - Pushed Upcoming / Past date filtering and explicit column selection into Postgres on `Admin → Sessions`.
-  - Added unit tests for `included_hardware` export/import round-trip and full-feature `sandbox-template.json`.
-- **Site-wide `/terms` page** (`src/components/TermsNotice.tsx`, `src/app/(platform)/terms/page.tsx`, `src/lib/paths.ts`, `src/components/SiteFrame.tsx`): extracted shared `TermsNotice`, moved `terms` from `LEGACY_PROJECT_PATHS` to `PLATFORM_PATHS`, and linked the platform footer directly to `/terms` (also eliminating a `getProjectSlug()` lookup on platform pages).
-- **Live error reporting endpoint** (`src/app/api/error-report/route.ts`, `src/components/ErrorView.tsx`, `src/app/error.tsx`): client error boundaries send privacy-safe `{ path, digest }` beacons to `/api/error-report` (rate-limited, logged to Vercel Runtime Logs, and optionally forwarded to `ERROR_WEBHOOK_URL`).
-- **Home dashboard RPC & `included_group_ids` SQL guard** (`supabase/migrations/20261207000400_home_dashboard_and_group_guard.sql`, `src/app/(platform)/page.tsx`, `tests/db/booking-rules.test.ts`):
-  - `my_home_dashboard(p_user_id, p_email)` consolidates the signed-in `/` page's 3 queries (`project_staff`, `project_members`, `bookings`) into 1 Postgres round-trip (with automatic fallback if the migration isn't applied yet).
-  - `validate_included_group_ids()` trigger on `sessions` and `session_series` rejects any cross-project or nonexistent `lab_groups` UUID with `23503`.
-- **Playwright accessibility gate** (`tests/e2e/smoke.spec.ts`): updated account-deletion smoke test for `/[project]/me` → `/account#del-account` and added a heading-hierarchy & ARIA landmark check across `/`, `/contact`, `/privacy`, `/terms`, and `/impressum`.
-
-### Changed
-- **Full-featured Sandbox / Demo & template hardware selection** (`src/lib/sandbox-template.json`, `src/lib/lab-template.ts`, `src/lib/lab-import.ts`, `src/app/[project]/admin/template/route.ts`):
-  - Lab templates now export and import `included_group_ids` (as `included_hardware` group names) on sessions and recurring series, plus optional `unavailable_units` and `cancelled` flags.
-  - Typing `demo` now showcases every LabTurns feature: distinct per-hardware group sizes (`5`, `3`, `8`), an out-of-service maintenance unit (`Cart 3`), a 15-minute handover break between turns, a full slot with room limit for Waitlist ("Notify me"), a hardware-only session, a visit-only session, a cancelled session to test Restore, a recurring weekly series, and 25 sample reservations.
-- **Account deletion rate limit** (`src/app/(platform)/actions.ts`): added a per-user `rate_limit_hit` guard (5 attempts / 15 min) on `deleteMyPlatformAccount` and `invalidateUserRoles()` on account deletion and platform-admin changes.
-- **Performance & request reduction** (`src/lib/auth.ts`, `src/lib/cache.ts`, `src/app/[project]/admin/actions.ts`, `src/app/(platform)/new/actions.ts`, `src/components/Pagination.tsx`, `src/components/AdminNav.tsx`, `src/lib/notify.ts`):
-  - Cached user admin/staff role lookups (`loadRoles`) for 60s via `unstable_cache` with instant tag invalidation (`invalidateUserRoles`) on `addAdmin`, `removeAdmin`, and `createProject`, cutting the top production Postgres queries (`is_platform_admin` / `is_admin`).
-  - Disabled background prefetching (`prefetch={false}`) on pagination links and admin nav tabs to eliminate unnecessary server renders and DB queries.
-  - Batched `reminded_at` updates in `sendReminders` into a single `.in("id", remindedIds)` query instead of updating one booking at a time.
-- **Website Contact page** (`src/app/(platform)/contact/page.tsx`): added a **Report on GitHub** link (`github.com/elmusleh/labturns/issues/new`) alongside **Email us** under *A website problem or an idea*.
-- **Account deletion UX** (`src/app/(platform)/account/page.tsx`): sole-admin blockers now link directly to both **Staff** and **Advanced**; the delete confirmation dialog lists every lab with active bookings that will be cancelled.
-- **Dark-mode button contrast** (`src/app/globals.css`): darkened `--btn-bg` in dark mode from `#6366f1` (`4.47:1`) to `#4f46e5` (`6.29:1`) so all primary `.btn` buttons pass WCAG AA.
-- **Copy & dead-code cleanup** (`src/lib/errors.ts`, `src/lib/sandbox-template.json`, `src/lib/recurrence.ts`, `tests/unit/recurrence.test.ts`): updated remaining `Admin → Settings` references for Danger zone / templates / contact to `Admin → Advanced` / `Admin → Staff`, and removed the unused `applyRollingScheduleWindow` helper.
-- **University or institution field placement** (`src/app/[project]/admin/settings/page.tsx`, `src/app/(platform)/new/page.tsx`, `src/app/(platform)/new/actions.ts`, `src/components/NewProjectForm.tsx`): moved **University or institution (optional)** up into **Course & booking defaults** (removing the separate `Lab context` card) and added it as an optional field when creating a new lab on `/new`.
-- **Site-wide Contact page** (`src/app/(platform)/contact/page.tsx`): removed the postal address and volunteer-reply footer line from the Website contact card.
-- **Single home for account deletion (`Option A`)** (`src/app/[project]/me/page.tsx`, `src/components/PrivacyNotice.tsx`, `src/app/[project]/terms/page.tsx`, removed `src/app/[project]/me/actions.ts`): `/[project]/me` now shows the lab's **Data & retention** schedule with a link to `/account#del-account` instead of duplicating the global `Delete my account` dialog. Privacy and Terms also link directly to `/account#del-account` for immediate account deletion.
-- **Staff list layout fix** (`src/app/[project]/admin/staff/page.tsx`): moved the *"Only one staff member is listed. Add another before removing access."* note below the staff card so **Show me on Lab contact** and **Edit** stay flush-right when there is only one staff member.
-- **Site-wide Contact page redesign** (`src/app/(platform)/contact/page.tsx`): restored the card layout for **WhatsApp & phone (fastest)** and **Email** framed for LabTurns as a whole (no course coordinator wording), redesigned **Which contact is right for you?** into a 3-column icon-card grid with direct action links, and removed the redundant bottom legal/privacy sentence.
-- **Danger zone path copy** (`src/app/(platform)/account/page.tsx`, `src/app/[project]/me/page.tsx`): updated sole-admin deletion guidance from `Admin → Staff → Danger zone` to `Admin → Advanced → Danger zone`.
-- Lab cards on the home page no longer show a **Booked** tag or the **Next session** line (it was easy to read as your own next booking); **Your next turns** is the one place for dates. `listProjects` (`src/lib/public.ts`) no longer scans upcoming sessions and now reuses `listProjectsSummary`.
-- **Your next turns on the signed-in home page** (`src/components/home/NextTurns.tsx`, `src/app/(platform)/page.tsx`): its own section below **Your labs**, with every upcoming booking across all your labs as cards (time in the lab's timezone, hardware, group, lab code, **Manage**). It uses the same in-place pager as Your labs: 2×2 on desktop, stacked on phones, swipe or the ‹ 1 2 › arrows. The home page's existing bookings query now also loads turn times and hardware, so no extra round trip.
-- **Signed-in home header** (`src/app/(platform)/page.tsx`): a small **Welcome back** line above **Open or create a lab**, which is now the same size as other page titles (`text-3xl`), with a full-size **Create a lab** button. On phones the button sits below the title and its subtitle.
-- **Filter uses dropdowns** (`src/components/AdminListControls.tsx`): every Filter group on Sessions, Hardware and Bookings is now a dropdown ("Any" + choices) instead of rows of buttons, so long lists such as sessions stay tidy. On Bookings, the single search is split into **Student email** (text) plus **Session**, **Hardware**, **Group** and **Booking type** dropdowns, which combine (`?email=`, `?group=`; older `?q=` links still search by email).
-- **Coordinator is one of the staff** (`setCoordinator`, `src/app/[project]/admin/staff/page.tsx`): a **Coordinator** badge on that staff row and **Make coordinator** on the others; the Lab contact summary warns when the coordinator address isn't one of the lab's staff.
-- **Lab contact page** (`src/app/[project]/contact/page.tsx`): adds **Before you write** tips (say your day, time and group; include the unit label for broken hardware; change your own bookings in My bookings) and "at <institution>" when the lab's **University or institution** setting is filled in (renamed and explained on Settings). The coordinator is no longer listed twice.
-- The legal notice links to the site-wide **Contact** page below its email and phone, so every legal page points to the one contact page.
-- **Site-wide Contact page** (`src/app/(platform)/contact/page.tsx`): an Email · WhatsApp & phone · Postal address · Availability row from the `OPERATOR_*` settings, then **Which contact is right for you?** (lab questions, your data or account, website problems). In local development it explains which settings to fill in.
- (`src/components/AdminScopeTabs.tsx`, `src/app/[project]/admin/bookings/page.tsx`, `src/components/AdminListControls.tsx`): the session dropdown is replaced by the same **Upcoming / All / Past** toggle as Sessions (`?when=`). Narrowing to **One session** is a single-choice group in **Filter** and shows as a chip; switching the toggle clears it. Older `?session=` links still work. Filter groups can now be single-choice.
-- **Two kinds of contact** (`src/app/(platform)/contact/page.tsx`, `src/app/[project]/contact/page.tsx`, `src/components/SiteFrame.tsx`, `src/components/SiteNav.tsx`, `src/lib/paths.ts`):
-  - Footer **Contact** is a site-wide page for LabTurns itself (the operator: email, WhatsApp / phone from `OPERATOR_*`), with a pointer to each lab's own contact. `/contact` is now a platform page instead of redirecting to a lab.
-  - The Account menu says **Lab contact**. A lab's contact page shows only that lab: coordinator, contact note, and staff who listed themselves. The operator's phone is no longer shown on every lab.
-  - Privacy and terms send privacy and legal questions to the site-wide Contact; the legal notice uses the operator's email first.
-- **Staff page** (`src/app/[project]/admin/staff/page.tsx`, `src/components/EditLabContactModal.tsx`): one-line explanations; **Coordinator contact** becomes a **Lab contact page** summary (coordinator, note, listed staff) with **View page** and **Edit**. The Edit dialog picks the coordinator from the lab's staff or another address, with a note for office hours, a phone or WhatsApp number.
-- **Bookings search in Filter** (`src/app/[project]/admin/bookings/page.tsx`, `src/components/AdminListControls.tsx`): the email / hardware / group / day search moved into **Filter** (shown as a removable chip), next to **View**.
-- **Download dialog** (`src/components/ExportBookingsModal.tsx`, `src/app/[project]/admin/export/route.ts`): **Download** replaces the bare Excel and CSV buttons. It asks which sessions (only this session, all upcoming, all incl. past) and which file, says what each file contains, and reminds that the file holds student emails. The export route accepts `session=<id>`.
-- **Staff titles, rooms and a Contact-page opt-in** (`supabase/migrations/20261207000200_staff_profiles.sql`, `src/app/[project]/admin/staff/page.tsx`, `src/components/{Add,Edit}StaffModal.tsx`, `src/app/[project]/contact/page.tsx`, `src/components/PrivacyNotice.tsx`):
-  - `project_staff` gains optional `title` (e.g. Lab assistant) and `room`, editable by the lab's admins (new update policy), and `show_on_contact`, which only the staff member can switch (**Show me on Contact** on their own row; enforced by the `project_staff_guard()` trigger). Still email only: no names or phone numbers.
-  - The public Contact page lists opted-in staff (title, email, room) through `public_staff_contacts()`.
-  - Session **Contact** fields (Add / Edit session, Edit recurring schedule) suggest staff as "Lab assistant · email (room)", and the coordinator email suggests staff emails; any text still works.
-  - The privacy notice says what is stored for staff and when it is shown.
-- **Students per group belongs to each hardware type** (`supabase/migrations/20261207000100_seats_per_hardware.sql`, `src/components/{Add,Edit}HardwareModal.tsx`, `src/lib/schedule.ts`, `src/lib/hardware-selection.ts`, `src/lib/utilization.ts`, booking and admin pages):
-  - New `lab_groups.seats_per_turn` (1–50), filled from the lab's old value. `book_turn`, `update_booking`, `admin_reserve`, `admin_move_booking`, `availability`, `public_schedule` and `capacity_report` read it through `_group_capacity()` / `_turn_capacity()`; `create_project` copies it.
-  - Add / Edit hardware have a **Students per group** field. The booking form, Notify me, the waitlist form, Reserve seats, admin bookings, utilization and the guide all use the chosen hardware's own size. An empty group shows the largest free unit's size.
-  - Lab templates export and import each hardware type's size (older templates fall back to the lab value).
-- **Session settings** (`src/components/SessionSettingsModal.tsx`, `saveSessionDefaults`): the Session types button on Sessions becomes **Session settings**, holding **Defaults** (turn length, break between turns, students per group for new hardware) and the session types. Every default may be empty: then each session or hardware type is set by hand, and a session with no turn length is one turn for its whole length. The two fields left **Settings**; `projects.turn_minutes` and `seats_per_turn` are now nullable and `default_gap_minutes` is new.
-- Hardware intro text explains that each hardware type sets how many students share a unit.
-- Hardware and Bookings list headers now match Sessions: title and count with the totals on the right, then a toolbar row with **Filter** and **View** on the right. On **Advanced**, the Danger zone uses the same row layout as Export lab template (text left, button right).
-- **Filter and View on admin lists** (`src/components/AdminListControls.tsx`, `src/lib/admin-prefs.ts`, `src/app/[project]/admin/{sessions,hardware,bookings}/page.tsx`, `src/components/SessionsControls.tsx`): the same **Filter** and **View** buttons as the public schedule.
-  - Sessions: filter by type, room, status (running / cancelled) and schedule (recurring / one-off); view as **Cards** or a **Compact list**. The Soonest / Latest sort is gone: upcoming and all run soonest first, past runs most recent first.
-  - Hardware: filter by status (in service / paused / has units out of service) and **Used for**; view as **Cards** or a **Compact list**.
-  - Bookings: filter by hardware and booking type (solo / team / reserved by staff); view **By time slot** or as a **Table** with one row per booking. The session picker and search stay.
-  - Filters live in the URL (shareable), with removable chips and **Clear all**; a filter group with fewer than two choices is hidden, and so is the button when nothing is left. The layout is saved in the admin preferences cookie, so it renders on the server without a flicker.
-- **Session types** (`src/components/SessionTypesModal.tsx`): the collapsible card on Sessions is replaced by a **Session types** button beside **Add session**. Its dialog lists each type with how many upcoming sessions use it, removes with an inline Keep / Remove step when a type is in use, and adds new ones.
-- **Pagination footer** (`src/components/Pagination.tsx`): on desktop one row, **Showing 1–10 of 13** on the left, the page buttons centred and **Show [10] per page** on the right; on phones the three stack in that order. Applies to every paginated list (Bookings, Sessions, Hardware, Account).
-- **Admin pages reorganised** (`src/app/[project]/admin/{staff,settings,advanced}/page.tsx`, `src/components/AddStaffModal.tsx`, `src/components/AdminNav.tsx`, `src/app/[project]/admin/actions.ts`):
-  - **Staff & contact**: **Add staff** button at the top right opens a dialog (email only; LabTurns never stores names). The email placeholder now follows the lab's own allowed domains instead of a hardcoded university domain. **Coordinator contact** moved here from Settings with its own **Save contact** (`saveContact` action); `saveSettings` no longer writes the contact fields.
-  - New **Advanced** tab holds **Export lab template** (from Settings) and the **Danger zone** (from Staff).
-  - Settings: **Questions (FAQ)** is its own card, separate from **Guide page text**, and **Save settings** sits in a sticky bar at the bottom of the screen.
-- **List controls** (`src/components/Pagination.tsx`, `src/components/PageSizeSelect.tsx`, `src/components/SessionsControls.tsx`): on Bookings, Sessions and Hardware the page buttons are centred, with one line under them: **Showing 1–5 of 13 · Show [5] per page** (the per-page select left the top toolbar). Sessions sort is now a **Soonest | Latest** segmented toggle with a sort icon, matching the filter toggle.
-- **Session and hardware cards are read-only summaries with an Edit dialog** (`src/components/EditSessionModal.tsx`, `src/components/EditHardwareModal.tsx`, `src/app/[project]/admin/{sessions,hardware}/page.tsx`, `src/app/[project]/admin/actions.ts`):
-  - Sessions: each card shows date, time, badges, and Room / Room limit / Contact / Note, with **Edit**, **Bookings** (with a booked count), **Hardware**, **Duplicate** and an icon-only copy-link button. **Edit** opens a dialog for title, type, room, room limit, contact and note; **Cancel session** / **Restore session** and **Delete** sit bottom-left in its footer, apart from **Save changes**.
-  - Hardware: each card shows name, **Used for** badge, units in service and students per slot, and the note. One **Edit** dialog covers name, used for, note and the unit count (− / + stepper that explains what the change does), with **Delete hardware** bottom-left. **Individual units** stays as an expandable list.
-  - `updateLabGroup` now also applies an optional unit count through the shared `applyUnitCount` helper; the separate **Save count** form (`HardwareUnitCountForm`) and `setUnitCount` action are removed.
-- Confirm buttons drop the trailing "…" (**Delete**, **Cancel**, **Stop**, **Take out of service**); the dialog itself signals the confirmation step. The Hardware intro links the per-group student number to its Settings field (**default seats per group**).
-
-### Fixed
-- `supabase/seed.sql` no longer contains a real coordinator email (now `coordinator@example.edu`).
-- `project_staff_guard()` only applies the "publish yourself" rule to signed-in app users, so direct database maintenance can still fix staff rows (`supabase/migrations/20261207000300_staff_guard_signed_in_only.sql`).
-- Browser smoke test expected the old home heading; signed-out visitors now see **Fair turns on shared lab hardware.**, so CI's smoke job failed since the landing page change (`tests/e2e/smoke.spec.ts`).
-- Background page no longer scrolls behind an open dialog (Add session, Add hardware, confirmations…): `html:has(dialog:modal)` locks scrolling, with a stable scrollbar gutter so the layout doesn't shift (`src/app/globals.css`).
-
-### Added
-- **Site-wide privacy notice at `/privacy`** (`src/app/(platform)/privacy/page.tsx`, `src/components/PrivacyNotice.tsx`, `src/app/[project]/privacy/page.tsx`, `src/lib/paths.ts`):
-  - Moved the notice into a shared `PrivacyNotice` component. Outside a lab it links to the legal notice and **Account** instead of a lab's contact and **My bookings** pages, and marks no cleanup mode as active.
-  - `/privacy` is now a platform page (no longer redirected to the default lab). The sign-in page and the footer outside a lab link to it; inside a lab they still link to `/<lab>/privacy`.
-  - Bumped **Last updated** on Privacy, Terms and the legal notice to 7 December 2026 (`src/lib/legal.ts`).
-- **Wrong-domain warning on sign-in** (`src/components/LoginEmailField.tsx`, `src/lib/login.ts`): for a domain-restricted lab, an address outside its domains shows a warning when leaving the field (and on every edit after that). It never blocks sign-in, since lab staff may use other addresses.
-- **Sign-in Playwright spec** (`tests/e2e/login.spec.ts`) covering the Sandbox, lab and plain sign-in wording, the domain warning, the header Sign in link, and `/privacy`.
-
-### Changed
-- **New landing page** (`src/app/(platform)/page.tsx`, `src/components/home/HeroPreview.tsx`, `src/components/home/LandingStory.tsx`, `src/components/LabPager.tsx`, `src/components/RecentProjects.tsx`):
-  - Compact hero, **Fair turns on shared lab hardware**, with the lab code box, **Create a lab**, **Try the demo**, and an illustrative schedule card on large screens (hidden on phones). Signed-in users see a minimal header instead: **Open or create a lab** with **Create a lab** on the right (like the admin pages), a line saying **New here? Type `demo` below, or open it directly →**, and a card with just the lab code box.
-  - **Your labs** follows directly, 4 per page, with a pager at the bottom centre; pages switch in place (swipe or click), with no reload or extra request. Signed-out visitors' device list (now up to 12 labs) uses the same pager.
-  - For signed-out visitors and new users without labs: **Without / With LabTurns**, a **Set up once** timeline, and a comparison table against common alternatives (Yes / Partly / No marks).
-- **One-row header with a labeled Account menu on phone and desktop** (`src/components/SiteNav.tsx`, `src/components/SiteFrame.tsx`, `src/app/(platform)/account/page.tsx`):
-  - Removed the mobile hamburger menu and the top-bar **Schedule** / **Guide** links (the lab name already returns to the schedule, and **Read the guide** sits in the lab header).
-  - The Account menu now groups **Schedule**, **My bookings**, and **Lab admin** (staff only) under the lab's short name, and **My account** and **Sign out** under **Account**; the trigger shows an initial badge on phones and `Account` on larger screens.
-  - Removed the duplicate **Create a lab** item (still in the lab switcher) and renamed the account page title to **My account**.
-  - Added a **Guide** item to the lab section of the Account menu (between My bookings and Lab admin), highlighted while on the guide page.
-  - Removed the **All labs** tag next to **My account** in the Account menu.
-- **Notify me is always available and only creates alerts for full spots** (`src/lib/waitlist.ts`, `src/components/NotifyMeButton.tsx`, `src/app/[project]/page.tsx`, `src/app/[project]/book/actions.ts`, `src/lib/notify.ts`, `src/lib/errors.ts`, `tests/unit/waitlist.test.ts`):
-  - The schedule's top **Notify me** button now shows for signed-in students whenever alerts are enabled, not only when a slot is full.
-  - Choosing a time or day that already has enough free seats shows **already free – Book now** instead of saving an alert; `joinWaitlist` enforces the same rule on the server (`waitlist_seats_free`).
-- **The schedule always shows every upcoming session** (`src/app/[project]/page.tsx`, `src/components/ScheduleDayView.tsx`, `src/app/[project]/admin/settings/page.tsx`):
-  - Removed the "Show N later sessions" / "Show next N open sessions" toggle; the left **Sessions** list and the main schedule now include all upcoming sessions. The page already loaded them in one cached query, so this adds no database work.
-  - Day sections use `content-visibility: auto` so phones skip drawing days far below the screen until you scroll near them.
-  - The admin setting is now **Open sessions to keep ahead** and only controls rolling recurring schedule generation.
-
-### Fixed
-- **Notify me ignored per-session hardware selection:** hardware a session doesn't include no longer counts as full or appears in that day's time slots; it's labeled **Not offered**, and the server rejects such alerts (`waitlist_not_offered`).
-
-## [2026-12-07]
-
-### Changed
-- **Simpler booking cards on `/[project]/me`** (`src/app/[project]/me/page.tsx`): removed the per-card `Add to calendar` button so each card stays focused on **Manage** (where single-booking calendar export lives, while the page header's **Calendar ▾** syncs all bookings).
-- **Icon-only theme switcher in footer for all users** (`src/components/SiteFrame.tsx`, `src/components/SiteNav.tsx`, `tests/e2e/smoke.spec.ts`): moved the icon-only **Monitor / Sun / Moon** theme switcher (no "Theme" label) to the footer so both signed-out and signed-in visitors can switch themes easily, keeping the Account menu strictly for navigation and account actions.
-- **Cleaner `/[project]/me` header** (`src/components/CalendarSyncMenu.tsx`, `src/app/[project]/me/page.tsx`): merged the 3 calendar buttons (`Subscribe (auto-sync)`, `Copy feed URL`, `Download .ics`) into a single **Calendar ▾** dropdown next to **Book another time**, matching the clean 2-button header pattern on Admin → Bookings.
-
-### Fixed
-- **Admin → Bookings scope tab counts** (`src/app/[project]/admin/bookings/page.tsx`): **Upcoming / All / Past** tabs now show actual active **booking** counts (matching the bookings in each tab) instead of session counts.
-
-### Changed
-- **Theme switcher moved to signed-in Account menu with standard icons** (`src/components/ThemeToggle.tsx`, `src/components/SiteNav.tsx`, `src/components/SiteFrame.tsx`, `tests/e2e/smoke.spec.ts`): removed the theme toggle from the footer (keeping signed-out pages uncluttered and following OS theme by default) and placed a compact **Monitor / Sun / Moon** icon switcher inside the signed-in Account dropdown between **My account** and **Sign out**.
-
-### Added
-- **Operator CLI wrapper** (`scripts/labturns.sh`): added a secret-free bash wrapper for common operator tasks (`status`, `test-alert`, `cron`, `admin-add`, `deploy`) reading from `.env.supabase-prod` or `.env.local`.
-
-### Changed
-- **Cleaner, lab-aware sign-in page** (`src/app/(platform)/login/page.tsx`, `src/lib/login.ts`, `src/app/[project]/page.tsx`, `tests/unit/login.test.ts`):
-  - Replaced the boxed Sandbox and domain notes inside the sign-in form with one plain line under the **Sign in** heading that fits where you are going (Sandbox lab, creating a lab, a named lab, or a general sign-in).
-  - The email field now shows one hint: the lab's accepted domains (`This lab accepts @… email addresses.`) with a matching `you@<domain>` placeholder, or `Any email address works.` with `you@example.com` for open labs and general sign-in.
-  - Logged-out **Book** buttons on a lab schedule now pass `?next=<lab>` to sign-in, so the lab's name and domain hint appear.
-  - The header **Sign in** button now returns you to the page you were on (`signInHref()`), so a lab's wording and domains also show when signing in from the header (`src/components/SiteNav.tsx`).
-  - Join links (`/claim/…`) get their own intro line: **Sign in to claim your seat.**
+- **Admin → Bookings scope tab counts** (`src/app/[project]/admin/bookings/page.tsx`): **Upcoming / All / Past** tabs now show actual active **booking** counts instead of session counts.
+- **Notify me ignored per-session hardware selection** (`src/lib/waitlist.ts`, `src/app/[project]/book/actions.ts`): hardware omitted from a session is labeled **Not offered** and rejected on the server (`waitlist_not_offered`).
+- **Staff guard & seed hygiene** (`supabase/migrations/20261207000300_staff_guard_signed_in_only.sql`, `supabase/seed.sql`): scoped `project_staff_guard()` to signed-in app users and replaced the seed coordinator email with `coordinator@example.edu`.
+- **Modal scroll lock & smoke test alignment** (`src/app/globals.css`, `tests/e2e/smoke.spec.ts`): locked background scrolling behind open `<dialog>` modals via `html:has(dialog:modal)` with stable scrollbar gutter, and updated smoke test expectations for the new landing heading.
 
 ## [2026-12-06]
 

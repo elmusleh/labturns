@@ -14,6 +14,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { getUser } from "@/lib/auth";
 import { PLATFORM_NAME } from "@/lib/brand";
 import { env } from "@/lib/env";
+import { getRepoUrl } from "@/lib/legal";
 import { projectHref } from "@/lib/paths";
 import { listProjects, type ProjectListItem } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -173,6 +174,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
     openMisses >= OPEN_LAB_CHALLENGE_THRESHOLD && hasServerTurnstile() ? env.turnstileSiteKey() : undefined;
 
   const siteUrl = env.siteUrl().replace(/\/+$/, "");
+  const repoUrl = getRepoUrl();
   const structuredData = [
     {
       "@context": "https://schema.org",
@@ -183,7 +185,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
       isAccessibleForFree: true,
       license: "https://opensource.org/licenses/MIT",
       url: `${siteUrl}/`,
-      codeRepository: "https://github.com/elmusleh/labturns",
+      ...(repoUrl ? { codeRepository: repoUrl } : {}),
       description:
         "Open-source web application for scheduling shared university teaching-lab hardware and equipment turns with passwordless domain sign-in, team seat claiming, waitlists, and automatic GDPR data cleanup.",
       offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },

@@ -48,12 +48,28 @@ LabTurns uses passwordless 6-digit email codes (plus magic links).
 | `EMAIL_DAILY_LIMIT` | Optional | Daily email cap (e.g. `100` for Resend free tier). Triggers platform alerts at 80%, 95%, and 100%. |
 | `ALERT_WEBHOOK_URL` | Optional | Discord, Slack, `ntfy.sh`, or JSON webhook for out-of-band quota & Turnstile alerts (works even if SMTP is exhausted). |
 | `ALERT_WEBHOOK_TOKEN` | Optional | Bearer token for private/reserved webhooks (e.g. `ntfy.sh` access token `tk_...`). |
+| `ERROR_WEBHOOK_URL` | Optional | Separate webhook for live client error boundary reports (`/api/error-report`). Falls back to `ALERT_WEBHOOK_URL` when unset. |
+| `CALENDAR_TOKEN_VERSION` | Optional | Integer version (default `1`) for signed `webcal://` calendar feed tokens; increment to globally revoke old feed URLs. |
 | `SEND_BOOKING_CONFIRMATIONS` | Optional | Set `true` to email every self-booking (keep `false` on low SMTP hourly limits) |
 | `OPERATOR_NAME`, `OPERATOR_STREET`, `OPERATOR_POSTAL_CITY`, `OPERATOR_COUNTRY`, `OPERATOR_PHONE`, `OPERATOR_EMAIL` | Recommended | Legal notice (`/impressum`) & contact page details |
 | `GITHUB_REPO_URL` | Optional | Footer source-code link (set empty to hide) |
 | `CSP_MODE` | Optional | `enforce` (default), `report-only`, or `off` |
 
 3. Deploy! Vercel automatically schedules `/api/cron/daily` at `15:00 UTC` via `vercel.json`.
+
+### Running on your own server / private LAN (without Vercel)
+
+If you prefer to host LabTurns privately on a university VM or local server instead of Vercel:
+
+1. Point `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SECRET_KEY` at your self-hosted or cloud Supabase instance, and set `OPEN_SIGNUP=false` (plus `GITHUB_REPO_URL=` empty if you want to hide public GitHub links).
+2. Build and run the Next.js server behind your reverse proxy (Caddy / Nginx):
+   ```bash
+   npm ci && npm run build && npm start -- -p 3000
+   ```
+3. Schedule the daily reminders, rolling recurring sessions, and retention cleanup job with system `cron` (replacing Vercel Cron):
+   ```cron
+   0 15 * * * curl -fsS -H "Authorization: Bearer YOUR_CRON_SECRET" https://labturns.example.org/api/cron/daily >/dev/null
+   ```
 
 ## 4. Built-in sandbox (`/demo`)
 

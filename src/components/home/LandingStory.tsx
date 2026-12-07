@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getRepoUrl } from "@/lib/legal";
 
 const BEFORE = [
   "Students queue for the few kits that exist",
@@ -179,11 +180,15 @@ export function LandingStory() {
           <span className="inline-flex items-center gap-1"><MarkBadge mark="part" /> Partly</span>
           <span className="inline-flex items-center gap-1"><MarkBadge mark="no" /> No</span>
           <span className="sm:hidden">· Swipe left to compare alternatives</span>
-          <span>· Summary of the{" "}
-          <Link href="https://github.com/elmusleh/labturns/blob/main/docs/WHY_LABTURNS.md" className="link">
-            full comparison of 12 options
-          </Link>
-          .</span>
+          {getRepoUrl() && (
+            <span>
+              · Summary of the{" "}
+              <Link href={`${getRepoUrl()}/blob/main/docs/WHY_LABTURNS.md`} className="link">
+                full comparison of 12 options
+              </Link>
+              .
+            </span>
+          )}
         </p>
       </section>
     </div>

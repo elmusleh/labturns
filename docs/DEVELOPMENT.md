@@ -35,7 +35,13 @@ npm run build
 ### Browser smoke test (Playwright, against local stack)
 
 ```bash
-NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA npm run build
+npm run test:e2e:local    # builds with test Turnstile key, starts port 3100, runs Playwright, and cleans up
+```
+
+Or manually:
+
+```bash
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x000000000000000000AA npm run build
 npm start -- -p 3100 &
 npm run test:e2e        # E2E_BASE_URL defaults to http://localhost:3100; never point at production
 npm run build           # rebuild with your real .env.local afterwards
