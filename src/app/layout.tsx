@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { Archivo, Source_Sans_3 } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import { BackToTop } from "@/components/BackToTop";
 import { PLATFORM_NAME, PLATFORM_TAGLINE } from "@/lib/brand";
 import { env } from "@/lib/env";
@@ -44,6 +45,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         {children}
         <BackToTop />
+        <Analytics />
       </body>
     </html>
   );
