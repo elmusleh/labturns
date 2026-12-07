@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSection } from "@/components/AdminListControls";
 import { AdminMoveBooking, type MoveOption } from "@/components/AdminMoveBooking";
+import { BookingsSessionPicker } from "@/components/BookingsSessionPicker";
+import { ExportBookingsModal } from "@/components/ExportBookingsModal";
 import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
 import { Icon } from "@/components/Icon";
@@ -132,7 +134,6 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   }
   // Group size belongs to each hardware type.
   const capOf = (t: TurnWithBookings) => t.kit?.lab_group?.seats_per_turn ?? settings.seats_per_turn ?? 5;
-  const exportScope = isAll || (singleSession && new Date(singleSession.ends_at) <= now) ? "all" : "upcoming";
 
   const utilization = summarizeUtilizationFromTurns(
     turns.map((t) => ({
@@ -209,6 +210,14 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     },
   ];
   const activeFilters = { hw: hwFilter, kind: kindFilter };
+  const searchFilter = {
+    key: "q",
+    label: "Search by email, hardware, group, or day",
+    placeholder: "e.g. student@university.edu, pendulum, or A",
+    value: typeof sp.q === "string" ? sp.q.trim() : "",
+  };
+  const sessionOptionLabel = (x: { starts_at: string; ends_at: string; kind: string; cancelled: boolean }) =>
+    `${formatShortDay(x.starts_at, tz)} ${formatRange(x.starts_at, x.ends_at, tz)}${sessionKindLabel(x.kind) ? ` · ${sessionKindLabel(x.kind)}` : ""}${x.cancelled ? " (cancelled)" : ""}`;
   const filterQs = Object.entries(activeFilters)
     .filter(([, v]) => v.length)
     .map(([k, v]) => `&${k}=${encodeURIComponent(v.join(","))}`)
@@ -382,60 +391,15 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
             defaultSessionId={singleSession && !singleSession.cancelled ? singleSession.id : undefined}
             hardware={reserveHardware}
           />
-          <a className="btn-secondary btn-sm" href={`${base}/admin/export?format=xlsx&scope=${exportScope}`}>
-            Excel (.xlsx)
-          </a>
-          <a className="btn-secondary btn-sm" href={`${base}/admin/export?format=csv&scope=${exportScope}`}>
-            CSV
-          </a>
+          <ExportBookingsModal
+            base={base}
+            session={singleSession ? { id: singleSession.id, label: `${formatShortDay(singleSession.starts_at, tz)} ${formatRange(singleSession.starts_at, singleSession.ends_at, tz)}` } : undefined}
+          />
         </div>
       </div>
 
       <Flash ok={sp.ok} error={sp.error} />
 
-      <form className="no-print grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" action={`${base}/admin/bookings`}>
-        <div>
-          <label className="label" htmlFor="session">Session</label>
-          <select id="session" name="session" defaultValue={selectedValue} className="field">
-            <optgroup label="Overview">
-              <option value={ALL_UPCOMING}>All upcoming sessions ({upcomingSessions.length})</option>
-              <option value={ALL_SESSIONS}>All sessions, incl. past ({sessions.length})</option>
-            </optgroup>
-            {upcomingSessions.length > 0 && (
-              <optgroup label="Upcoming sessions">
-                {upcomingSessions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {formatShortDay(s.starts_at, tz)} {formatRange(s.starts_at, s.ends_at, tz)}
-                    {sessionKindLabel(s.kind) ? ` · ${sessionKindLabel(s.kind)}` : ""}
-                    {s.cancelled ? " (cancelled)" : ""}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {pastSessions.length > 0 && (
-              <optgroup label="Past sessions">
-                {pastSessions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {formatShortDay(s.starts_at, tz)} {formatRange(s.starts_at, s.ends_at, tz)}
-                    {sessionKindLabel(s.kind) ? ` · ${sessionKindLabel(s.kind)}` : ""}
-                    {s.cancelled ? " (cancelled)" : ""}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-        </div>
-        <div>
-          <label className="label" htmlFor="q">Filter by email, hardware, group, or day</label>
-          <input id="q" name="q" type="search" defaultValue={query} placeholder="e.g. student@university.edu, pendulum, or A" className="field" />
-        </div>
-        <div className="flex items-center gap-2">
-          <button className="btn-secondary w-full sm:w-auto" type="submit">Show</button>
-          {query && (
-            <Link className="btn-secondary btn-sm shrink-0" href={`${base}/admin/bookings?session=${selectedValue}`}>Clear</Link>
-          )}
-        </div>
-      </form>
 
       {utilization.totalSlots > 0 && (
         <details className="card no-print">
@@ -545,18 +509,34 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
             </p>
           </div>
         </div>
-        {/* Same toolbar row as Sessions: Filter and View on the right. */}
-        <div className="no-print flex flex-wrap items-center justify-end gap-2">
-          <AdminFilterButton title="Filter bookings" sections={filterSections} active={activeFilters} anchor="all-bookings" />
-          <AdminViewButton
-            title="Bookings view"
-            prefKey="bookingsView"
-            value={view}
-            options={[
-              { value: "slots", label: "By time slot", hint: "Bookings grouped under each time, with every group's seats." },
-              { value: "table", label: "Table", hint: "One row per booking: time, group, hardware and who booked." },
+        {/* Same toolbar row as Sessions: which sessions on the left, Filter and View on the right. */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-2.5">
+          <BookingsSessionPicker
+            value={selectedValue}
+            groups={[
+              {
+                label: "Overview",
+                options: [
+                  { value: ALL_UPCOMING, label: `All upcoming sessions (${upcomingSessions.length})` },
+                  { value: ALL_SESSIONS, label: `All sessions, incl. past (${sessions.length})` },
+                ],
+              },
+              { label: "Upcoming sessions", options: upcomingSessions.map((x) => ({ value: x.id, label: sessionOptionLabel(x) })) },
+              { label: "Past sessions", options: pastSessions.map((x) => ({ value: x.id, label: sessionOptionLabel(x) })) },
             ]}
           />
+          <div className="flex flex-wrap items-center gap-2">
+            <AdminFilterButton title="Filter bookings" sections={filterSections} active={activeFilters} anchor="all-bookings" search={searchFilter} />
+            <AdminViewButton
+              title="Bookings view"
+              prefKey="bookingsView"
+              value={view}
+              options={[
+                { value: "slots", label: "By time slot", hint: "Bookings grouped under each time, with every group's seats." },
+                { value: "table", label: "Table", hint: "One row per booking: time, group, hardware and who booked." },
+              ]}
+            />
+          </div>
         </div>
         <AdminActiveFilters
           sections={filterSections}
@@ -565,6 +545,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
           total={turns.reduce((n, t) => n + t.bookings.filter((b) => b.status === "active").length, 0)}
           noun={["booking", "bookings"]}
           anchor="all-bookings"
+          search={searchFilter}
         />
 
         {paged.items.length > 0 ? (

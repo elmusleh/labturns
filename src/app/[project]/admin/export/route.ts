@@ -16,6 +16,7 @@ const csv = (v: unknown) => `"${safeCell(v).replace(/"/g, '""')}"`;
  * Query params:
  *   - scope=upcoming (default) | all
  *   - format=csv (default) | xlsx
+ *   - session=<id> (optional): only that session (must belong to this lab)
  */
 export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/export">) {
   const p = await projectForSegment((await ctx.params).project);
@@ -26,17 +27,22 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   const url = new URL(req.url);
   const scope = url.searchParams.get("scope") === "all" ? "all" : "upcoming";
   const format = url.searchParams.get("format") === "xlsx" ? "xlsx" : "csv";
+  const rawSession = url.searchParams.get("session");
+  const sessionId = rawSession && /^[0-9a-f-]{36}$/i.test(rawSession) ? rawSession : null;
 
   const supabase = await createClient();
   let query = supabase
     .from("bookings")
     .select(
-      "id, kind, seats, open_to_join, admin_note, user_id, lab:labs(title), turn:turns!inner(starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
+      "id, kind, seats, open_to_join, admin_note, user_id, lab:labs(title), turn:turns!inner(session_id, starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
     )
     .eq("project_id", p.id)
     .eq("status", "active");
 
-  if (scope === "upcoming") {
+  if (sessionId) {
+    // Scoped by project above, so another lab's session id simply returns nothing.
+    query = query.eq("turn.session_id", sessionId);
+  } else if (scope === "upcoming") {
     query = query.gte("turn.ends_at", new Date().toISOString());
   }
 
@@ -82,14 +88,14 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
 
   const tz = p.timezone;
   const dateStamp = berlinDay(new Date(), tz);
-  const suffix = scope === "all" ? "all" : "upcoming";
+  const suffix = sessionId ? "session" : scope === "all" ? "all" : "upcoming";
 
   if (format === "xlsx") {
     const now = Date.now();
     const today = berlinDay(new Date(now), tz);
     const schedRows = await getPublicSchedule(berlinMidnight(addDays(today, -60), tz), berlinMidnight(addDays(today, 139), tz), p.id, { fresh: true });
     const allDays = groupDays(schedRows, now, tz);
-    const days = scope === "all" ? allDays : allDays.filter((d) => !d.past);
+    const days = sessionId ? allDays.filter((d) => d.sessionId === sessionId) : scope === "all" ? allDays : allDays.filter((d) => !d.past);
     const buf = await buildAdminExportWorkbook(projectLabel(p), rows, days, tz);
     return new NextResponse(new Uint8Array(buf), {
       headers: {
