@@ -8,6 +8,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [Unreleased]
 
 ### Added
+- **Maintenance notification notes** (`docs/MAINTENANCE-NOTIFICATIONS.md`): documented how maintenance/broadcast emails would be handled (Supabase Auth as email source, server-side/admin-only access, service-vs-marketing/legal caution, quota/audience safeguards, and smallest safe implementation shape) for later follow-up.
 - **Per-unit details** (`src/components/EditUnitModal.tsx`, `src/components/HardwareUnitsPanel.tsx`, `src/app/[project]/admin/hardware/page.tsx`): each unit has an **Edit** dialog for its name, specifications and a staff-only serial / asset tag. The **Individual units** list now opens across the full card width.
 - **Students choose a unit** (`src/components/{Add,Edit}HardwareModal.tsx`, `src/app/[project]/book/time/*`): an opt-in **Let students choose a specific unit** setting on a hardware type shows unit names and specs while booking.
 - **Borrowing & in-lab reservations** (`src/components/{UnitLoanModal,RequestLoanModal}.tsx`, `src/app/[project]/me/loan-actions.ts`, `src/app/[project]/admin/actions.ts`, `supabase/migrations/20261207000500_unit_specs_and_loans.sql`): opt-in per lab in **Settings**. Staff lend a unit (take home) or reserve it in the lab for a thesis/project and mark it returned; students can request one from **My bookings**, and staff approve or decline. A unit on loan is out of regular turns until returned.
