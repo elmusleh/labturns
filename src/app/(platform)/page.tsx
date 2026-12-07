@@ -186,11 +186,26 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
     <section aria-labelledby="open-title" className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
         <h1 id="open-title" className="text-2xl font-extrabold">Open or create a lab</h1>
-        <p className="muted text-sm">Join another lab with its code or link, or start a new schedule.</p>
+        <p className="muted text-sm">Join a lab with its code or link, or start your own.</p>
+        <p className="muted text-sm">
+          New here?{" "}
+          <Link href="/demo" className="link font-semibold">Try the demo →</Link>
+        </p>
       </div>
-      <div className="card flex flex-col gap-4 !p-4 md:flex-row md:items-start">
+      <div className="card flex flex-col gap-4 !p-4">
         {openForm}
-        <div className="shrink-0">{createActions}</div>
+        <div className="flex items-center gap-3" aria-hidden="true">
+          <span className="h-px flex-1 bg-line" />
+          <span className="muted text-xs font-semibold uppercase tracking-wider">or</span>
+          <span className="h-px flex-1 bg-line" />
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <p className="muted text-sm">Running a course or workshop?</p>
+          <Link href={createHref} className="btn w-full sm:w-auto">
+            <Icon name="plus" />
+            Create a lab
+          </Link>
+        </div>
       </div>
     </section>
   ) : (

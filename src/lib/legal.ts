@@ -29,7 +29,7 @@ export function getRepoUrl(): string | null {
 }
 
 /** Bump whenever legal copy or operator details change (shown below the header of Privacy, Terms, and Impressum). */
-export const LEGAL_LAST_UPDATED = "6 December 2026";
+export const LEGAL_LAST_UPDATED = "7 December 2026";
 
 /** Formats a YYYY-MM-DD retention date cleanly, e.g. "22 January 2027". */
 export function formatRetentionDate(ymd: string | null | undefined): string {

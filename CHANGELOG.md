@@ -11,12 +11,13 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 - **Site-wide privacy notice at `/privacy`** (`src/app/(platform)/privacy/page.tsx`, `src/components/PrivacyNotice.tsx`, `src/app/[project]/privacy/page.tsx`, `src/lib/paths.ts`):
   - Moved the notice into a shared `PrivacyNotice` component. Outside a lab it links to the legal notice and **Account** instead of a lab's contact and **My bookings** pages, and marks no cleanup mode as active.
   - `/privacy` is now a platform page (no longer redirected to the default lab). The sign-in page and the footer outside a lab link to it; inside a lab they still link to `/<lab>/privacy`.
+  - Bumped **Last updated** on Privacy, Terms and the legal notice to 7 December 2026 (`src/lib/legal.ts`).
 - **Wrong-domain warning on sign-in** (`src/components/LoginEmailField.tsx`, `src/lib/login.ts`): for a domain-restricted lab, an address outside its domains shows a warning when leaving the field (and on every edit after that). It never blocks sign-in, since lab staff may use other addresses.
 - **Sign-in Playwright spec** (`tests/e2e/login.spec.ts`) covering the Sandbox, lab and plain sign-in wording, the domain warning, the header Sign in link, and `/privacy`.
 
 ### Changed
 - **New landing page** (`src/app/(platform)/page.tsx`, `src/components/home/HeroPreview.tsx`, `src/components/home/LandingStory.tsx`, `src/components/LabPager.tsx`, `src/components/RecentProjects.tsx`):
-  - Compact hero, **Fair turns on shared lab hardware**, with the lab code box, **Create a lab**, **Try the demo**, and an illustrative schedule card on large screens (hidden on phones). Signed-in users see a minimal **Open or create a lab** card instead (code box and both buttons on one row).
+  - Compact hero, **Fair turns on shared lab hardware**, with the lab code box, **Create a lab**, **Try the demo**, and an illustrative schedule card on large screens (hidden on phones). Signed-in users see a minimal **Open or create a lab** card instead: the code box, an **or** divider, then **Running a course or workshop?** with **Create a lab**; **Try the demo** is a text link on its own line under the heading.
   - **Your labs** follows directly, 4 per page, with a pager at the bottom centre; pages switch in place (swipe or click), with no reload or extra request. Signed-out visitors' device list (now up to 12 labs) uses the same pager.
   - For signed-out visitors and new users without labs: **Without / With LabTurns**, a **Set up once** timeline, and a comparison table against common alternatives (Yes / Partly / No marks).
 - **One-row header with a labeled Account menu on phone and desktop** (`src/components/SiteNav.tsx`, `src/components/SiteFrame.tsx`, `src/app/(platform)/account/page.tsx`):
