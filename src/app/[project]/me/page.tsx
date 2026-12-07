@@ -225,7 +225,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
                     <Link className="link font-mono" href={projectHref(p.project_slug, "/admin/staff")}>{p.project_slug}</Link>
                   </span>
                 ))}
-                . Add another admin or delete the lab in <b>Admin → Staff → Danger zone</b> before deleting your account.
+                . Add another admin or delete the lab in <b>Admin → Advanced → Danger zone</b> before deleting your account.
               </>
             ) : (
               "You are currently the only platform admin, so your account cannot be deleted until another platform admin is added."

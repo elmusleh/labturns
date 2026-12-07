@@ -2,15 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { CopyButton } from "@/components/CopyButton";
+import { Icon, type IconName } from "@/components/Icon";
 import { PLATFORM_NAME } from "@/lib/brand";
 import { getOperator } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Contact" };
 
 /**
- * Site-wide contact for LabTurns itself (the operator): the platform, privacy and legal questions.
- * Not tied to any lab. Details come from the OPERATOR_* environment variables, so no personal
- * data lives in the public code. Questions about a lab's sessions go to that lab's "Lab contact".
+ * Site-wide contact for LabTurns itself (the operator): the website as a whole, accounts, privacy and
+ * legal questions. Not tied to any lab. Details come from the OPERATOR_* environment variables, so no
+ * personal data lives in the public code. A lab's sessions are that lab's "Lab contact".
  */
 export default function PlatformContactPage() {
   const operator = getOperator();
@@ -18,95 +19,109 @@ export default function PlatformContactPage() {
   const phoneDigits = operator.phone.replace(/\D+/g, "");
   const whatsappHref = phoneDigits ? `https://wa.me/${phoneDigits}` : null;
   const telHref = operator.phone ? `tel:${operator.phone.replace(/\s+/g, "")}` : null;
-  const address = [operator.street, operator.postalCity, operator.country].filter(Boolean);
-  const configured = Boolean(email || operator.phone || address.length);
+  const address = [operator.street, operator.postalCity, operator.country].filter(Boolean).join(", ");
+  const hasPhone = Boolean(operator.phone && whatsappHref && telHref);
+
+  const routes: { icon: IconName; title: string; text: string; action: { label: string; href: string } | null }[] = [
+    {
+      icon: "calendar",
+      title: "A lab's sessions or bookings",
+      text: `Each lab has its own staff. Open the lab and choose Lab contact in the Account menu. ${PLATFORM_NAME} can't change a lab's bookings.`,
+      action: { label: "Find your lab", href: "/" },
+    },
+    {
+      icon: "user",
+      title: "Your data or account",
+      text: "Write from the address you sign in with and say what you need: a copy, a correction, or deletion. Or manage it yourself.",
+      action: { label: "Open My account", href: "/account" },
+    },
+    {
+      icon: "help",
+      title: "A website problem or an idea",
+      text: "Tell us the page address and what you expected to happen. A screenshot helps.",
+      action: email ? { label: "Email us", href: `mailto:${email}` } : null,
+    },
+  ];
 
   return (
-    <article className="flex max-w-3xl flex-col gap-8">
+    <article className="flex max-w-3xl flex-col gap-6">
       <BackLink href="/" label="Back to Labs" />
       <header className="flex flex-col gap-1">
         <p className="eyebrow">Contact</p>
-        <h1 className="text-3xl font-extrabold">Contact {PLATFORM_NAME}</h1>
+        <h1 className="text-3xl font-extrabold">Get in touch</h1>
         <p className="muted">
-          For questions about {PLATFORM_NAME} itself: the website, your account, privacy requests, or legal matters.{" "}
-          {PLATFORM_NAME} is run by {operator.name} as an independent volunteer project.
+          Questions about {PLATFORM_NAME} as a whole: the website, your account, privacy, or legal matters.
         </p>
       </header>
 
-      {configured ? (
-        <section aria-labelledby="reach" className="flex flex-col gap-4">
-          <h2 id="reach" className="sr-only">How to reach us</h2>
-          <dl className="grid grid-cols-1 gap-x-6 gap-y-5 border-y border-line py-5 sm:grid-cols-2">
-            {email && (
-              <div className="flex flex-col gap-1.5">
-                <dt className="text-sm font-semibold">Email</dt>
-                <dd className="flex flex-col items-start gap-2">
-                  <a className="link break-all" href={`mailto:${email}`}>{email}</a>
-                  <CopyButton text={email} label="Copy email" />
-                </dd>
-              </div>
-            )}
-            {operator.phone && whatsappHref && telHref && (
-              <div className="flex flex-col gap-1.5">
-                <dt className="text-sm font-semibold">WhatsApp &amp; phone</dt>
-                <dd className="flex flex-col items-start gap-2">
-                  <a className="link tabular-nums" href={telHref}>{operator.phone}</a>
-                  <a className="btn-secondary btn-sm" href={whatsappHref} target="_blank" rel="noreferrer">Message on WhatsApp</a>
-                </dd>
-              </div>
-            )}
-            {address.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <dt className="text-sm font-semibold">Postal address</dt>
-                <dd className="muted text-sm">
-                  {operator.name}
-                  {address.map((line) => (
-                    <span key={line} className="block">{line}</span>
-                  ))}
-                </dd>
-              </div>
-            )}
-            <div className="flex flex-col gap-1.5">
-              <dt className="text-sm font-semibold">Availability</dt>
-              <dd className="muted text-sm">A volunteer project: replies usually within a few days, often sooner.</dd>
+      <section className="card flex flex-col gap-5" aria-labelledby="site-contact">
+        <div>
+          <h2 id="site-contact" className="text-xl font-semibold">Website contact</h2>
+          <p className="muted text-sm">
+            {PLATFORM_NAME} is an independent volunteer project run by {operator.name}. For a specific lab, use that lab&apos;s Lab contact.
+          </p>
+        </div>
+
+        {hasPhone && (
+          <div className="flex flex-col gap-3">
+            <div>
+              <h3 className="text-sm font-semibold">WhatsApp &amp; phone (fastest)</h3>
+              <p className="muted text-xs">A short message or voice note on WhatsApp usually gets the quickest reply.</p>
             </div>
-          </dl>
-        </section>
-      ) : (
-        <p className="card muted text-sm">
-          Contact details are in the <Link className="link" href="/impressum">legal notice</Link>.
-          {process.env.NODE_ENV === "development" && " (Local preview: set the OPERATOR_* values in .env.local to show them here.)"}
+            <p className="font-mono text-sm select-all">{operator.phone}</p>
+            <div className="flex flex-wrap gap-2">
+              <a className="btn btn-sm" href={whatsappHref!} target="_blank" rel="noreferrer">Message on WhatsApp</a>
+              <a className="btn-secondary btn-sm" href={telHref!}>Call</a>
+              <CopyButton text={operator.phone} label="Copy number" />
+            </div>
+          </div>
+        )}
+
+        <div className={`flex flex-col gap-3${hasPhone ? " border-t border-line pt-4" : ""}`}>
+          <h3 className="text-sm font-semibold">Email</h3>
+          {email ? (
+            <>
+              <p className="font-mono text-sm select-all">{email}</p>
+              <div className="flex flex-wrap gap-2">
+                <a className="btn-secondary btn-sm" href={`mailto:${email}`}>Open email app</a>
+                <CopyButton text={email} label="Copy email" />
+              </div>
+            </>
+          ) : (
+            <p className="muted text-sm">
+              See the <Link className="link" href="/impressum">legal notice</Link>.
+              {process.env.NODE_ENV === "development" && " (Local preview: set the OPERATOR_* values in .env.local to show them here.)"}
+            </p>
+          )}
+        </div>
+
+        <p className="muted border-t border-line pt-4 text-xs">
+          {address ? <>Post: {operator.name}, {address}. </> : null}
+          Volunteer project: replies usually within a few days, often sooner.
         </p>
-      )}
+      </section>
 
       <section className="flex flex-col gap-3" aria-labelledby="which">
         <h2 id="which" className="text-xl font-semibold">Which contact is right for you?</h2>
-        <ul className="flex flex-col gap-3 text-sm">
-          <li className="card flex flex-col gap-1">
-            <b>A lab&apos;s sessions, bookings or hardware</b>
-            <span className="muted">
-              Each lab has its own staff. Open the lab and choose <b className="text-fg">Lab contact</b> in the Account menu, or use the
-              contact link in that lab&apos;s guide. {PLATFORM_NAME} can&apos;t change a lab&apos;s bookings.
-            </span>
-          </li>
-          <li className="card flex flex-col gap-1">
-            <b>Your data or account</b>
-            <span className="muted">
-              Write from the email address you sign in with and say what you need (a copy of your data, a correction, or deletion).
-              You can also delete your account yourself under <Link className="link" href="/account">My account</Link>.
-            </span>
-          </li>
-          <li className="card flex flex-col gap-1">
-            <b>Something broken on the website, or an idea</b>
-            <span className="muted">Tell us the page address and what you expected to happen. Screenshots help.</span>
-          </li>
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {routes.map((r) => (
+            <li key={r.title} className="card flex flex-col gap-3">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-accent-soft text-accent">
+                <Icon name={r.icon} className="h-5 w-5" />
+              </span>
+              <div className="flex flex-1 flex-col gap-1">
+                <h3 className="font-semibold leading-snug">{r.title}</h3>
+                <p className="muted text-sm">{r.text}</p>
+              </div>
+              {r.action && (
+                <Link className="link text-sm font-semibold" href={r.action.href}>
+                  {r.action.label} →
+                </Link>
+              )}
+            </li>
+          ))}
         </ul>
       </section>
-
-      <p className="muted text-sm">
-        Legal details are in the <Link className="link" href="/impressum">legal notice</Link>; how data is handled is in the{" "}
-        <Link className="link" href="/privacy">privacy notice</Link>.
-      </p>
     </article>
   );
 }

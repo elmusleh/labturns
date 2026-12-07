@@ -218,7 +218,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
                   </span>
                 ))}
                 . To avoid accidentally stranding active bookings, add another admin or delete the lab in{" "}
-                <b>Admin → Staff → Danger zone</b> before deleting your account.
+                <b>Admin → Advanced → Danger zone</b> before deleting your account.
               </>
             ) : (
               "You are currently the only platform admin, so your account cannot be deleted until another platform admin is added."
