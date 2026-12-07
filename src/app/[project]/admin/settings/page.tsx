@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Flash } from "@/components/Flash";
 import { GuideFaqsEditor } from "@/components/GuideFaqsEditor";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -7,7 +6,7 @@ import { RetentionSettingsEditor } from "@/components/RetentionSettingsEditor";
 import { ScheduleEndEditor } from "@/components/ScheduleEndEditor";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { env } from "@/lib/env";
-import { projectHref, suggestProjectSlug } from "@/lib/paths";
+import { suggestProjectSlug } from "@/lib/paths";
 import { parseGuideFaqs } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
 import { berlinDay, COMMON_TIMEZONES, safeTimeZone } from "@/lib/time";
@@ -85,15 +84,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             <Field id="project_slug" label="Project URL code" defaultValue={s.project_slug} maxLength={40}
               pattern="[a-z0-9]+(-[a-z0-9]+)*" autoCapitalize="none" spellCheck={false}
               hint={`Course code + term, e.g. “${suggestProjectSlug(s.course_code || "rob-101", s.term_label || "Fall 2026")}”. Every page lives under ${env.siteUrl().replace(/^https?:\/\//, "")}/${s.project_slug}/… . Renaming keeps the old code as a redirect, but print new QR codes.`} />
-            <div className="flex flex-col justify-center rounded-xl border border-line bg-surface-muted/40 px-4 py-3 text-sm">
-              <p className="font-semibold text-fg">Who can book (domains &amp; invited students)</p>
-              <p className="muted mt-0.5 text-xs">
-                Manage open access, allowed university email domains, or an invited-only student list in{" "}
-                <Link className="link font-semibold" href={`${projectHref(project.project_slug)}/admin/staff#access`}>
-                  Staff &amp; access →
-                </Link>
-              </p>
-            </div>
             <div>
               <label className="label" htmlFor="timezone">Lab timezone</label>
               <select id="timezone" name="timezone" className="field" defaultValue={currentTz}>
