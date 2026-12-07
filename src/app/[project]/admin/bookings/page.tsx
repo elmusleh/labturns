@@ -100,7 +100,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const kindFilter = parseMultiParam(sp.kind, ["solo", "team", "reserved"]);
   const bookableUpcomingSessionIds = upcomingSessions.filter((s) => !s.cancelled).map((s) => s.id);
 
-  const [{ data: turnsData }, { data: reserveTurnRows }] = await Promise.all([
+  const [{ data: turnsData }, { data: reserveTurnRows }, { data: activeBookingScopeRows }] = await Promise.all([
     targetSessionIds.length > 0
       ? supabase
           .from("turns")
@@ -120,7 +120,23 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
           .gt("ends_at", nowIso)
           .order("starts_at")
       : Promise.resolve({ data: null }),
+    supabase
+      .from("bookings")
+      .select("turns!inner(session_id)")
+      .eq("project_id", settings.id)
+      .eq("status", "active"),
   ]);
+
+  const upcomingSessionIdSet = new Set(upcomingSessions.map((s) => s.id));
+  const pastSessionIdSet = new Set(pastSessions.map((s) => s.id));
+  let upcomingBookingsCount = 0;
+  let pastBookingsCount = 0;
+  for (const row of (activeBookingScopeRows ?? []) as unknown as { turns: { session_id: string } }[]) {
+    const sid = row.turns?.session_id;
+    if (sid && upcomingSessionIdSet.has(sid)) upcomingBookingsCount += 1;
+    else if (sid && pastSessionIdSet.has(sid)) pastBookingsCount += 1;
+  }
+  const allBookingsCount = upcomingBookingsCount + pastBookingsCount;
 
   const turns = (turnsData ?? []) as unknown as TurnWithBookings[];
   const activeHardware = (groups ?? []).filter((g) => ((g.kits as { available: boolean }[] | null) ?? []).some((k) => k.available));
@@ -530,9 +546,9 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
             clear={["session"]}
             anchor="all-bookings"
             tabs={[
-              { value: "upcoming", label: "Upcoming", count: upcomingSessions.length },
-              { value: "all", label: "All", count: sessions.length },
-              { value: "past", label: "Past", count: pastSessions.length },
+              { value: "upcoming", label: "Upcoming", count: upcomingBookingsCount },
+              { value: "all", label: "All", count: allBookingsCount },
+              { value: "past", label: "Past", count: pastBookingsCount },
             ]}
           />
           <div className="flex flex-wrap items-center gap-2">

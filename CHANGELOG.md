@@ -7,6 +7,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 
 ## [2026-12-07]
 
+### Fixed
+- **Admin → Bookings scope tab counts** (`src/app/[project]/admin/bookings/page.tsx`): **Upcoming / All / Past** tabs now show actual active **booking** counts (matching the bookings in each tab) instead of session counts.
+
 ### Changed
 - **Theme switcher moved to signed-in Account menu with standard icons** (`src/components/ThemeToggle.tsx`, `src/components/SiteNav.tsx`, `src/components/SiteFrame.tsx`, `tests/e2e/smoke.spec.ts`): removed the theme toggle from the footer (keeping signed-out pages uncluttered and following OS theme by default) and placed a compact **Monitor / Sun / Moon** icon switcher inside the signed-in Account dropdown between **My account** and **Sign out**.
 
@@ -156,6 +159,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 - **Notify me ignored per-session hardware selection:** hardware a session doesn't include no longer counts as full or appears in that day's time slots; it's labeled **Not offered**, and the server rejects such alerts (`waitlist_not_offered`).
 
 ## [2026-12-07]
+
+### Fixed
+- **Admin → Bookings scope tab counts** (`src/app/[project]/admin/bookings/page.tsx`): **Upcoming / All / Past** tabs now show actual active **booking** counts (matching the bookings in each tab) instead of session counts.
 
 ### Changed
 - **Theme switcher moved to signed-in Account menu with standard icons** (`src/components/ThemeToggle.tsx`, `src/components/SiteNav.tsx`, `src/components/SiteFrame.tsx`, `tests/e2e/smoke.spec.ts`): removed the theme toggle from the footer (keeping signed-out pages uncluttered and following OS theme by default) and placed a compact **Monitor / Sun / Moon** icon switcher inside the signed-in Account dropdown between **My account** and **Sign out**.
