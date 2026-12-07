@@ -1,6 +1,7 @@
 "use client";
 
 import { Analytics, type BeforeSendEvent } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 
 const SENSITIVE_QUERY_KEYS = ["token", "email", "q", "code", "token_hash"];
 
@@ -26,11 +27,19 @@ export function redactAnalyticsUrl(rawUrl: string): string {
 
 export function VercelAnalytics() {
   return (
-    <Analytics
-      beforeSend={(event: BeforeSendEvent) => ({
-        ...event,
-        url: redactAnalyticsUrl(event.url),
-      })}
-    />
+    <>
+      <Analytics
+        beforeSend={(event: BeforeSendEvent) => ({
+          ...event,
+          url: redactAnalyticsUrl(event.url),
+        })}
+      />
+      <SpeedInsights
+        beforeSend={(event) => ({
+          ...event,
+          url: redactAnalyticsUrl(event.url),
+        })}
+      />
+    </>
   );
 }

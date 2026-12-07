@@ -5,15 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-DD`).
 
-## [Unreleased]
-
-### Fixed
-- **Strict webhook hostname matching (CodeQL `#2–#7`)** (`src/lib/quota.ts`, `src/app/api/status/route.ts`, `tests/unit/quota.test.ts`): replaced `.includes(...)` substring checks on Discord/Slack webhook URLs with exact hostname/subdomain matching via shared `detectWebhookKind()`.
-
 ## [1.0.0] - 2026-12-07
 
 ### Added
-- **Cookieless Vercel Web Analytics with token redaction** (`src/components/VercelAnalytics.tsx`, `src/app/layout.tsx`, `src/components/PrivacyNotice.tsx`, `tests/unit/analytics.test.ts`): integrated `@vercel/analytics` gated to Vercel deployments (`process.env.VERCEL === "1"`), redacting signed `/r/[token]`, `/claim/[token]`, and `/api/cal/[token]` paths plus sensitive query parameters before sending beacons, and updated the GDPR privacy notice for transparency.
+- **Cookieless Vercel Web Analytics & Speed Insights with token redaction** (`src/components/VercelAnalytics.tsx`, `src/app/layout.tsx`, `src/components/PrivacyNotice.tsx`, `tests/unit/analytics.test.ts`): integrated `@vercel/analytics` and `@vercel/speed-insights` gated to Vercel deployments (`process.env.VERCEL === "1"`), redacting signed `/r/[token]`, `/claim/[token]`, and `/api/cal/[token]` paths plus sensitive query parameters before sending beacons, and updated the GDPR privacy notice for transparency.
 - **Icon-only Auto / Light / Dark theme switcher & Settings unsaved-changes guard** (`src/components/ThemeToggle.tsx`, `src/app/globals.css`, `src/app/layout.tsx`, `src/components/SiteFrame.tsx`, `src/components/UnsavedChangesGuard.tsx`, `src/app/[project]/admin/settings/page.tsx`):
   - Added an icon-only **Monitor / Sun / Moon** theme switcher in the footer for all visitors backed by a `labturns_theme` cookie and `data-theme` on `<html>` (zero flash on SSR; Tailwind `dark:` variant respects manual override and OS preference).
   - Added `<UnsavedChangesGuard>` on `Admin → Settings` so navigating away with unsaved edits prompts before discarding.
@@ -53,6 +48,7 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 - **Accessibility & polish** (`src/app/globals.css`, `src/lib/errors.ts`, `src/lib/recurrence.ts`): darkened dark-mode `--btn-bg` to `#4f46e5` (`6.29:1` WCAG AA contrast), dropped trailing `"…"` on confirm buttons, and removed unused `applyRollingScheduleWindow`.
 
 ### Fixed
+- **Strict webhook hostname matching (CodeQL `#2–#7`)** (`src/lib/quota.ts`, `src/app/api/status/route.ts`, `tests/unit/quota.test.ts`): replaced `.includes(...)` substring checks on Discord/Slack webhook URLs with exact hostname/subdomain matching via shared `detectWebhookKind()`.
 - **Admin → Bookings scope tab counts** (`src/app/[project]/admin/bookings/page.tsx`): **Upcoming / All / Past** tabs now show actual active **booking** counts instead of session counts.
 - **Notify me ignored per-session hardware selection** (`src/lib/waitlist.ts`, `src/app/[project]/book/actions.ts`): hardware omitted from a session is labeled **Not offered** and rejected on the server (`waitlist_not_offered`).
 - **Staff guard & seed hygiene** (`supabase/migrations/20261207000300_staff_guard_signed_in_only.sql`, `supabase/seed.sql`): scoped `project_staff_guard()` to signed-in app users and replaced the seed coordinator email with `coordinator@example.edu`.
