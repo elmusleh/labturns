@@ -7,6 +7,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 
 ## [2026-12-07]
 
+### Added
+- **Operator CLI wrapper** (`scripts/labturns.sh`): added a secret-free bash wrapper for common operator tasks (`status`, `test-alert`, `cron`, `admin-add`, `deploy`) reading from `.env.supabase-prod` or `.env.local`.
+
 ### Changed
 - **Refreshed booking screenshots** (`docs/screenshots/book-hardware.png`, `docs/screenshots/book-hardware-dark.png`, `README.md`): re-captured the booking screen in light and dark mode and updated `README.md` to use `<picture>` so all 3 README screenshots adapt automatically to GitHub's light/dark theme.
 - **Live error alerts reuse ntfy `ALERT_WEBHOOK_URL`** (`src/app/api/error-report/route.ts`, `.env.example`, `tests/e2e/smoke.spec.ts`): `/api/error-report` now formats alerts via `buildWebhookRequest` (native ntfy.sh `Title`, `Tags`, and Bearer token support) and falls back to `ALERT_WEBHOOK_URL` when `ERROR_WEBHOOK_URL` is unset, so existing ntfy setups receive live error alerts with zero extra config. Also added an E2E test for the footer **Auto / Light / Dark** theme switcher.
@@ -150,6 +153,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 - **Notify me ignored per-session hardware selection:** hardware a session doesn't include no longer counts as full or appears in that day's time slots; it's labeled **Not offered**, and the server rejects such alerts (`waitlist_not_offered`).
 
 ## [2026-12-07]
+
+### Added
+- **Operator CLI wrapper** (`scripts/labturns.sh`): added a secret-free bash wrapper for common operator tasks (`status`, `test-alert`, `cron`, `admin-add`, `deploy`) reading from `.env.supabase-prod` or `.env.local`.
 
 ### Changed
 - **Cleaner, lab-aware sign-in page** (`src/app/(platform)/login/page.tsx`, `src/lib/login.ts`, `src/app/[project]/page.tsx`, `tests/unit/login.test.ts`):
