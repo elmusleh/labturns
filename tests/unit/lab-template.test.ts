@@ -167,4 +167,92 @@ describe("lab template export & import", () => {
     expect(parseLabTemplate(JSON.stringify({ schema: "wrong" })).ok).toBe(false);
     expect(parseLabTemplate("x".repeat(MAX_TEMPLATE_BYTES + 1)).ok).toBe(false);
   });
+
+  it("carries included_hardware names through export & import and showcases full sandbox features", () => {
+    const now = new Date("2026-12-06T12:00:00Z");
+    const exported = buildExportTemplate(
+      {
+        course_name: "Demo Lab",
+        course_code: "DEM-1",
+        term_label: null,
+        description: null,
+        seats_per_turn: 5,
+        turn_minutes: 60,
+        timezone: "Europe/Berlin",
+        max_upcoming_bookings: null,
+        booking_window_days: null,
+        schedule_open_sessions_limit: 10,
+        waitlist_enabled: true,
+        schedule_intro: null,
+        guide_intro: null,
+        guide_key_points: null,
+        guide_extra_note: null,
+        guide_faqs: [],
+        contact_note: null,
+      },
+      [
+        { id: "g-robot", name: "Robot", sort: 1, note: null, seats_per_turn: 4 },
+        { id: "g-visit", name: "Lab visit", sort: 2, note: null, seats_per_turn: 10 },
+      ],
+      [
+        { lab_group_id: "g-robot", label: "R1", available: true },
+        { lab_group_id: "g-visit", label: "V1", available: true },
+      ],
+      [
+        {
+          title: "Visit Series",
+          kind: "guided visit",
+          start_time: "14:00:00",
+          end_time: "16:00:00",
+          room: null,
+          contact: null,
+          note: null,
+          turn_minutes: 60,
+          gap_minutes: 0,
+          max_people: null,
+          freq: "weekly",
+          interval_n: 1,
+          weekdays: [4],
+          monthly_mode: "day_of_month",
+          ends_type: "never",
+          ends_count: null,
+          active: true,
+          included_group_ids: ["g-visit"],
+        },
+      ],
+      [
+        {
+          starts_at: "2026-12-09T09:00:00Z",
+          ends_at: "2026-12-09T11:00:00Z",
+          kind: "official",
+          room: null,
+          title: "Robot Only",
+          contact: null,
+          note: null,
+          max_people: null,
+          turn_minutes: 60,
+          gap_minutes: 15,
+          series_id: null,
+          cancelled: false,
+          included_group_ids: ["g-robot"],
+        },
+      ],
+      now,
+    );
+    expect(exported.recurring_series[0].included_hardware).toEqual(["Lab visit"]);
+    expect(exported.sessions[0].included_hardware).toEqual(["Robot"]);
+
+    const parsed = parseLabTemplate(JSON.stringify(exported));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.template.recurring_series[0].included_hardware).toEqual(["Lab visit"]);
+    expect(parsed.template.sessions[0].included_hardware).toEqual(["Robot"]);
+
+    // Verify sandbox-template.json exercises out-of-service units, distinct group sizes, hardware restrictions, and cancelled state.
+    const sandbox = labTemplateSchema.parse(rawSandboxTemplate);
+    expect(new Set(sandbox.hardware.map((h) => h.seats_per_turn)).size).toBeGreaterThanOrEqual(3);
+    expect(sandbox.hardware.some((h) => h.unavailable_units.length > 0)).toBe(true);
+    expect(sandbox.sessions.some((s) => (s.included_hardware?.length ?? 0) > 0)).toBe(true);
+    expect(sandbox.sessions.some((s) => s.cancelled)).toBe(true);
+  });
 });

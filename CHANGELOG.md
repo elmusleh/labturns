@@ -8,6 +8,13 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 ## [2026-12-07]
 
 ### Added
+- **1-click Add to calendar** (`src/lib/ics.ts`, `src/components/AddToCalendar.tsx`, `src/app/[project]/book/turn/[id]/page.tsx`, `tests/unit/ics.test.ts`): replaced the raw `.ics` download button on Manage booking with an **Add to calendar** menu offering 1-click **Google Calendar**, 1-click **Outlook / Office 365**, and **Apple / Other (.ics)**, plus direct links in the reminder tip.
+- **Site-wide `/terms` & `/privacy` in the footer** (`src/components/SiteFrame.tsx`): Footer **Privacy** and **Terms** now always link to the site-wide `/privacy` and `/terms` pages (never project-specific), so clicking them while signed out never registers a lab to your device.
+- **Sitemap, error-report security, Admin Sessions SQL filter & template tests** (`src/app/sitemap.ts`, `src/app/api/error-report/route.ts`, `.env.example`, `src/app/[project]/admin/sessions/page.tsx`, `tests/unit/lab-template.test.ts`):
+  - Added `/contact`, `/privacy`, `/terms`, and `/impressum` to `sitemap.xml`.
+  - Added production `Origin` validation to `/api/error-report` and documented `ERROR_WEBHOOK_URL` in `.env.example`.
+  - Pushed Upcoming / Past date filtering and explicit column selection into Postgres on `Admin → Sessions`.
+  - Added unit tests for `included_hardware` export/import round-trip and full-feature `sandbox-template.json`.
 - **Site-wide `/terms` page** (`src/components/TermsNotice.tsx`, `src/app/(platform)/terms/page.tsx`, `src/lib/paths.ts`, `src/components/SiteFrame.tsx`): extracted shared `TermsNotice`, moved `terms` from `LEGACY_PROJECT_PATHS` to `PLATFORM_PATHS`, and linked the platform footer directly to `/terms` (also eliminating a `getProjectSlug()` lookup on platform pages).
 - **Live error reporting endpoint** (`src/app/api/error-report/route.ts`, `src/components/ErrorView.tsx`, `src/app/error.tsx`): client error boundaries send privacy-safe `{ path, digest }` beacons to `/api/error-report` (rate-limited, logged to Vercel Runtime Logs, and optionally forwarded to `ERROR_WEBHOOK_URL`).
 - **Home dashboard RPC & `included_group_ids` SQL guard** (`supabase/migrations/20261207000400_home_dashboard_and_group_guard.sql`, `src/app/(platform)/page.tsx`, `tests/db/booking-rules.test.ts`):

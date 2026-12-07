@@ -44,7 +44,7 @@ async function Nav({ slug }: { slug: string | null }) {
 }
 
 /** One quiet line: copyright, last deploy date, and the site-wide legal and contact links. */
-async function Footer({ slug }: { slug: string | null }) {
+async function Footer() {
   const repoUrl = getRepoUrl();
   const link = "muted no-underline hover:text-accent hover:underline";
   return (
@@ -66,8 +66,8 @@ async function Footer({ slug }: { slug: string | null }) {
           )}
         </span>
         <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 md:justify-end">
-          <Link className={link} href={slug ? projectHref(slug, "/privacy") : "/privacy"}>Privacy</Link>
-          <Link className={link} href={slug ? projectHref(slug, "/terms") : "/terms"}>Terms</Link>
+          <Link className={link} href="/privacy">Privacy</Link>
+          <Link className={link} href="/terms">Terms</Link>
           <Link className={link} href="/impressum">Legal notice</Link>
           {/* LabTurns itself (the operator). Each lab's own staff is "Lab contact" in the Account menu. */}
           <Link className={link} href="/contact">Contact</Link>
@@ -111,7 +111,7 @@ export function SiteFrame({ slug, children }: { slug: string | null; children: R
         {children}
       </main>
       <Suspense fallback={null}>
-        <Footer slug={slug} />
+        <Footer />
       </Suspense>
     </>
   );

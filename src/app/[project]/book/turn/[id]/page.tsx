@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import QRCode from "qrcode";
+import { AddToCalendar } from "@/components/AddToCalendar";
 import { BackLink } from "@/components/BackLink";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { Flash } from "@/components/Flash";
@@ -9,6 +10,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { projectShortName } from "@/lib/brand";
 import { env } from "@/lib/env";
+import { googleCalendarUrl, outlookCalendarUrl } from "@/lib/ics";
 import { claimUrl } from "@/lib/notify";
 import { getPublicSchedule, getPublicSettings } from "@/lib/public";
 import { groupDays, withoutBooking } from "@/lib/schedule";
@@ -73,6 +75,16 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
     ? await QRCode.toString(qrTarget, { type: "svg", margin: 0, errorCorrectionLevel: "M", color: { dark: "#16212b", light: "#ffffff" } })
     : null;
 
+  const calEvent = {
+    start: b.starts_at,
+    end: b.ends_at,
+    summary: `${projectShortName(settings) || "Lab"}: Group ${b.letter ?? ""} · ${b.hardware} (${b.kit})`.trim(),
+    location: b.room,
+    description: `Booked for ${b.seats} ${b.seats === 1 ? "person" : "people"}. Manage booking: ${env.siteUrl()}${base}/book/turn/${b.turnId}`,
+  };
+  const googleCalHref = googleCalendarUrl(calEvent);
+  const outlookCalHref = outlookCalendarUrl(calEvent);
+
   return (
     <div className="flex max-w-3xl flex-col gap-6">
       <BackLink href={`${base}/me`} label="Back to My bookings" />
@@ -90,9 +102,12 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
           </div>
         </div>
         {!ended && (
-          <a className="btn-secondary btn-sm ml-auto shrink-0" href={`${base}/me/booking/${b.id}/ics`}>
-            Add to calendar
-          </a>
+          <AddToCalendar
+            className="ml-auto shrink-0"
+            googleUrl={googleCalHref}
+            outlookUrl={outlookCalHref}
+            icsHref={`${base}/me/booking/${b.id}/ics`}
+          />
         )}
       </header>
 
@@ -123,16 +138,18 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
         )}
         {!ended && !env.sendBookingConfirmations() && (
           <p className="muted text-xs">
-            Your booking is active immediately — no instant confirmation email is sent. Want a reminder right before your turn? Use{" "}
-            <a className="link" href={`${base}/me/booking/${b.id}/ics`}>Add to calendar</a>{" "}
-            to get notifications directly from your calendar app.
+            Your booking is active immediately — no instant confirmation email is sent. Want a reminder right before your turn? Add it straight to{" "}
+            <a className="link" href={googleCalHref} target="_blank" rel="noopener noreferrer">Google Calendar</a>,{" "}
+            <a className="link" href={outlookCalHref} target="_blank" rel="noopener noreferrer">Outlook</a>, or{" "}
+            <a className="link" href={`${base}/me/booking/${b.id}/ics`}>download .ics</a>.
           </p>
         )}
         {!ended && env.sendBookingConfirmations() && (
           <p className="muted text-xs">
-            Want a reminder right before your turn? Use{" "}
-            <a className="link" href={`${base}/me/booking/${b.id}/ics`}>Add to calendar</a>{" "}
-            to get notifications directly from your calendar app.
+            Want a reminder right before your turn? Add it straight to{" "}
+            <a className="link" href={googleCalHref} target="_blank" rel="noopener noreferrer">Google Calendar</a>,{" "}
+            <a className="link" href={outlookCalHref} target="_blank" rel="noopener noreferrer">Outlook</a>, or{" "}
+            <a className="link" href={`${base}/me/booking/${b.id}/ics`}>download .ics</a>.
           </p>
         )}
 

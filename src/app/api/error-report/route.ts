@@ -17,6 +17,18 @@ const payloadSchema = z.object({
  * alert to ERROR_WEBHOOK_URL (e.g. Discord/Slack/ntfy webhook).
  */
 export async function POST(req: Request) {
+  // Reject cross-origin reports in production so third-party pages can't spam logs/webhooks.
+  const origin = req.headers.get("origin");
+  if (process.env.NODE_ENV === "production" && origin) {
+    try {
+      if (origin !== new URL(env.siteUrl()).origin) {
+        return NextResponse.json({ ok: false }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ ok: false }, { status: 403 });
+    }
+  }
+
   let raw: unknown;
   try {
     raw = await req.json();

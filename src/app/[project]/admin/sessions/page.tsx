@@ -71,9 +71,39 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const repeatFilter = parseMultiParam(sp.repeat, ["recurring", "single"]);
   const perPage = parsePageSize(sp.perPage, prefs.sessionsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
-  const [{ data: sessions }, { data: seriesRows }, { data: groupRows }, { data: kitRows }, { data: staffRows }] = await Promise.all([
-    supabase.from("sessions").select("*").eq("project_id", project.id).order("starts_at"),
-    supabase.from("session_series").select("*").eq("project_id", project.id).order("created_at", { ascending: false }),
+  const tz = project.timezone;
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const today = berlinDay(now, tz);
+
+  // Push Upcoming / Past date filtering into Postgres when possible so rolling labs with hundreds of past sessions stay fast.
+  let sessionsQuery = supabase
+    .from("sessions")
+    .select("id, starts_at, ends_at, kind, room, title, contact, note, max_people, turn_minutes, gap_minutes, cancelled, series_id, included_group_ids")
+    .eq("project_id", project.id)
+    .order("starts_at", { ascending: filter !== "past" });
+  if (filter === "upcoming") sessionsQuery = sessionsQuery.gt("ends_at", nowIso);
+  else if (filter === "past") sessionsQuery = sessionsQuery.lte("ends_at", nowIso);
+
+  const [
+    { data: sessions },
+    { count: otherScopeCount },
+    { data: seriesRows },
+    { data: groupRows },
+    { data: kitRows },
+    { data: staffRows },
+  ] = await Promise.all([
+    sessionsQuery,
+    filter === "upcoming"
+      ? supabase.from("sessions").select("id", { count: "exact", head: true }).eq("project_id", project.id).lte("ends_at", nowIso)
+      : filter === "past"
+        ? supabase.from("sessions").select("id", { count: "exact", head: true }).eq("project_id", project.id).gt("ends_at", nowIso)
+        : Promise.resolve({ count: null }),
+    supabase
+      .from("session_series")
+      .select("*")
+      .eq("project_id", project.id)
+      .order("created_at", { ascending: false }),
     supabase.from("lab_groups").select("id, name, sort, seats_per_turn").eq("project_id", project.id).order("sort"),
     supabase.from("kits").select("id, lab_group_id, available").eq("project_id", project.id).eq("available", true),
     supabase.from("project_staff").select("email, title, room").eq("project_id", project.id).order("added_at"),
@@ -93,9 +123,6 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   });
   const availableUnits = (kitRows ?? []).length;
 
-  const tz = project.timezone;
-  const now = new Date();
-  const today = berlinDay(now, tz);
   const allSessions = sessions ?? [];
   const seriesList = (seriesRows ?? []) as SeriesRow[];
   const savedTypes = normaliseSessionTypes(project.session_types ?? []);
@@ -103,16 +130,16 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const upcomingBySeries = new Map<string, number>();
   const upcomingByType = new Map<string, number>();
   const roomSet = new Set<string>();
-  let upcomingTotal = 0;
-  let pastTotal = 0;
+  let upcomingTotal = filter === "past" ? (otherScopeCount ?? 0) : 0;
+  let pastTotal = filter === "upcoming" ? (otherScopeCount ?? 0) : 0;
 
   for (const s of allSessions) {
     if (s.room?.trim()) roomSet.add(s.room.trim());
     const isPast = new Date(s.ends_at) <= now;
     if (isPast) {
-      pastTotal += 1;
+      if (filter !== "upcoming") pastTotal += 1;
     } else {
-      upcomingTotal += 1;
+      if (filter !== "past") upcomingTotal += 1;
       if (!s.cancelled) {
         if (s.series_id) {
           upcomingBySeries.set(s.series_id, (upcomingBySeries.get(s.series_id) ?? 0) + 1);

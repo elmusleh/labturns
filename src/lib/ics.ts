@@ -53,3 +53,31 @@ export function icsCalendar(events: IcsEvent[], now = new Date().toISOString()):
 export function icsEvent(e: IcsEvent, now = new Date().toISOString()): string {
   return icsCalendar([e], now);
 }
+
+export type CalendarLinkInput = Pick<IcsEvent, "start" | "end" | "summary" | "location" | "description">;
+
+/** 1-click Google Calendar template URL (opens directly in Google Calendar web/app with no file download). */
+export function googleCalendarUrl(e: CalendarLinkInput): string {
+  const q = new URLSearchParams({
+    action: "TEMPLATE",
+    text: e.summary,
+    dates: `${stamp(e.start)}/${stamp(e.end)}`,
+  });
+  if (e.location) q.set("location", e.location);
+  if (e.description) q.set("details", e.description);
+  return `https://calendar.google.com/calendar/render?${q.toString()}`;
+}
+
+/** 1-click Outlook / Microsoft 365 web calendar compose URL. */
+export function outlookCalendarUrl(e: CalendarLinkInput): string {
+  const q = new URLSearchParams({
+    path: "/calendar/action/compose",
+    rru: "addevent",
+    subject: e.summary,
+    startdt: new Date(e.start).toISOString(),
+    enddt: new Date(e.end).toISOString(),
+  });
+  if (e.location) q.set("location", e.location);
+  if (e.description) q.set("body", e.description);
+  return `https://outlook.office.com/calendar/0/deeplink/compose?${q.toString()}`;
+}
