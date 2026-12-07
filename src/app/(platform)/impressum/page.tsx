@@ -52,6 +52,11 @@ export default async function ImpressumPage() {
           </li>
         )}
       </ul>
+      <p className="muted text-sm">
+        More ways to reach us, and which contact fits your question, are on the{" "}
+        <Link className="link" href="/contact">contact page</Link>. Questions about a lab&apos;s sessions go to that lab&apos;s own
+        Lab contact.
+      </p>
 
       <h2 className="text-xl font-semibold">Editorial responsibility</h2>
       <p>

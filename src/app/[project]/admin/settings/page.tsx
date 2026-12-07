@@ -118,8 +118,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
               fixed at the platform level (independent student volunteer project).
             </p>
           </div>
-          <Field id="institution_name" label="Institution (optional context)" defaultValue={s.institution_name} required={false} maxLength={160}
-            hint="e.g. “Deggendorf Institute of Technology (THD)”." />
+          <Field id="institution_name" label="University or institution (optional)" defaultValue={s.institution_name} required={false} maxLength={160}
+            hint="Shown as “… at <name>” on this lab's Lab contact page. Leave empty to leave it out. e.g. “Deggendorf Institute of Technology”." />
         </section>
 
         <section id="s-schedule" className="card flex flex-col gap-4" aria-labelledby="s-schedule-heading">
