@@ -5,7 +5,8 @@ import {
   parseAdminPrefs,
   parsePageSize,
   parseSessionFilter,
-  parseSessionSort,
+  parseMultiParam,
+  adminView,
   serializeAdminPrefs,
   shouldShowPageSize,
 } from "@/lib/admin-prefs";
@@ -20,34 +21,47 @@ describe("admin-prefs", () => {
     expect(parsePageSize(undefined)).toBe(10);
   });
 
-  it("validates session filter and sort preferences", () => {
+  it("validates the session time filter", () => {
     expect(parseSessionFilter("upcoming")).toBe("upcoming");
     expect(parseSessionFilter("all")).toBe("all");
     expect(parseSessionFilter("past")).toBe("past");
     expect(parseSessionFilter("bogus", "all")).toBe("all");
-
-    expect(parseSessionSort("soonest")).toBe("soonest");
-    expect(parseSessionSort("latest")).toBe("latest");
-    expect(parseSessionSort("random", "latest")).toBe("latest");
   });
 
   it("round-trips cookie prefs and ignores invalid or corrupt values", () => {
     const encoded = serializeAdminPrefs({
       sessionsFilter: "all",
-      sessionsSort: "latest",
       sessionsPerPage: 20,
       hardwarePerPage: 5,
       bookingsPerPage: 50,
+      sessionsView: "compact",
+      bookingsView: "table",
     });
     expect(parseAdminPrefs(encoded)).toEqual({
       sessionsFilter: "all",
-      sessionsSort: "latest",
+      sessionsView: "compact",
+      bookingsView: "table",
       sessionsPerPage: 20,
       hardwarePerPage: 5,
       bookingsPerPage: 50,
     });
     expect(parseAdminPrefs("not-valid-json")).toEqual({});
+    // A layout that belongs to another list is rejected.
+    expect(parseAdminPrefs(encodeURIComponent(JSON.stringify({ sessionsView: "table", hardwareView: "slots" })))).toEqual({});
     expect(parseAdminPrefs(encodeURIComponent(JSON.stringify({ sessionsPerPage: 999, sessionsFilter: "nope" })))).toEqual({});
+  });
+
+  it("falls back to each list's default layout", () => {
+    expect(adminView({}, "sessionsView")).toBe("cards");
+    expect(adminView({}, "bookingsView")).toBe("slots");
+    expect(adminView({ hardwareView: "compact" }, "hardwareView")).toBe("compact");
+  });
+
+  it("parses comma-separated filter params, dropping blanks, duplicates and unknown values", () => {
+    expect(parseMultiParam(undefined)).toEqual([]);
+    expect(parseMultiParam("a, b,,a")).toEqual(["a", "b"]);
+    expect(parseMultiParam(["x,y", "z"])).toEqual(["x", "y"]);
+    expect(parseMultiParam("active,bogus", ["active", "cancelled"])).toEqual(["active"]);
   });
 
   it("hides per-page controls when items <= 10 at default size and keeps them visible when > 10", () => {

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
+import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSection } from "@/components/AdminListControls";
 import { AdminMoveBooking, type MoveOption } from "@/components/AdminMoveBooking";
 import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
@@ -11,6 +12,8 @@ import { ReserveSeatsModal, type ReserveSessionOption } from "@/components/Reser
 import { Seats } from "@/components/Seats";
 import {
   ADMIN_PREFS_COOKIE,
+  adminView,
+  parseMultiParam,
   DEFAULT_ADMIN_PAGE_SIZE,
   paginateSlice,
   parseAdminPrefs,
@@ -87,6 +90,9 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
         : [];
 
   const query = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
+  const view = adminView(prefs, "bookingsView");
+  const hwFilter = parseMultiParam(sp.hw);
+  const kindFilter = parseMultiParam(sp.kind, ["solo", "team", "reserved"]);
   const bookableUpcomingSessionIds = upcomingSessions.filter((s) => !s.cancelled).map((s) => s.id);
 
   const [{ data: turnsData }, { data: reserveTurnRows }] = await Promise.all([
@@ -177,13 +183,136 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     }));
   const reserveHardware = activeHardware.map((g) => ({ id: g.id, name: splitGroupName(g.name).name }));
 
+  type Slot = (typeof timeSlots)[number];
+  // Filter choices come from the bookings in the selected session(s).
+  const bookedHardware = new Map<string, string>();
+  const bookedKinds = new Set<string>();
+  for (const t of turns) {
+    const active = t.bookings.filter((b) => b.status === "active");
+    if (active.length === 0) continue;
+    if (t.kit?.lab_group_id) bookedHardware.set(t.kit.lab_group_id, splitGroupName(t.kit.lab_group?.name ?? "Hardware").name);
+    for (const b of active) bookedKinds.add(b.kind);
+  }
+  const KIND_LABEL: Record<string, string> = { solo: "Solo", team: "Team", reserved: "Reserved by staff" };
+  const filterSections: FilterSection[] = [
+    {
+      key: "hw",
+      label: "Hardware",
+      options: [...bookedHardware].sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label })),
+    },
+    {
+      key: "kind",
+      label: "Booking type",
+      options: ["solo", "team", "reserved"].filter((k) => bookedKinds.has(k)).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+    },
+  ];
+  const activeFilters = { hw: hwFilter, kind: kindFilter };
+  const filterQs = Object.entries(activeFilters)
+    .filter(([, v]) => v.length)
+    .map(([k, v]) => `&${k}=${encodeURIComponent(v.join(","))}`)
+    .join("");
+
+  /** Same-hardware groups in this time slot that have room for this booking (fullest first, then one empty bench). */
+  const moveOptionsFor = (slot: Slot, sessionCancelled: boolean, t: TurnWithBookings, b: TurnWithBookings["bookings"][number]): MoveOption[] => {
+    const canMove = new Date(slot.end) > now && !sessionCancelled && Boolean(t.kit?.lab_group_id);
+    const moveOptions: MoveOption[] = [];
+    if (canMove) {
+      const sameHwTurns = slot.turns
+        .filter((other) => other.id !== t.id && other.kit?.available && other.kit.lab_group_id === t.kit?.lab_group_id)
+        .map((other) => {
+          const otherTaken = other.bookings
+            .filter((ob) => ob.status === "active")
+            .reduce((n, ob) => n + ob.seats, 0);
+          return { other, otherTaken, otherFree: Math.max(cap - otherTaken, 0) };
+        })
+        .filter((x) => x.otherFree >= b.seats);
+      const startedTargets = sameHwTurns
+        .filter((x) => x.otherTaken > 0)
+        .sort((a, b2) => b2.otherTaken - a.otherTaken || (a.other.letter ?? "ZZ").localeCompare(b2.other.letter ?? "ZZ"));
+      for (const x of startedTargets) {
+        moveOptions.push({
+          turnId: x.other.id,
+          label: `Group ${x.other.letter ?? "?"} (${x.otherTaken}/${cap} booked · ${x.otherFree} free)`,
+        });
+      }
+      const emptyTarget = sameHwTurns.find((x) => x.otherTaken === 0);
+      if (emptyTarget) {
+        moveOptions.push({
+          turnId: emptyTarget.other.id,
+          label: `Empty bench (0/${cap} booked · starts a new group)`,
+        });
+      }
+    }
+    return moveOptions;
+  };
+
+  /** Move and Cancel buttons for one booking, shared by the grouped and table views. */
+  const actionsFor = (
+    b: TurnWithBookings["bookings"][number],
+    t: TurnWithBookings,
+    hw: string,
+    summary: string,
+    hasEmail: boolean,
+    moveOptions: MoveOption[],
+  ) => (
+        <div className="flex shrink-0 items-center gap-1.5">
+          {moveOptions.length > 0 && (
+            <AdminMoveBooking
+              action={adminMoveBooking}
+              bookingId={b.id}
+              returnTo={ret}
+              summary={summary}
+              currentGroup={t.letter ?? "?"}
+              hardware={hw}
+              hasEmail={hasEmail}
+              options={moveOptions}
+            />
+          )}
+          <Confirm
+            label="Cancel booking"
+            ariaLabel="Cancel booking"
+            title="Cancel this booking?"
+            className="btn-danger !min-h-9 !w-9 !p-0"
+            trigger={
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+              >
+                <path d="M3 6h18" />
+                <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                <path d="M10 11v6M14 11v6" />
+              </svg>
+            }
+          >
+            <p>
+              {b.user_id
+                ? "The student will be notified by email and the freed seat will alert anyone on the waitlist."
+                : "This frees the reserved seats for other students."}
+            </p>
+            <form action={adminCancelBooking}>
+              <input type="hidden" name="bookingId" value={b.id} />
+              <input type="hidden" name="return" value={ret} />
+              <button className="btn-danger" type="submit">Yes, cancel booking</button>
+            </form>
+          </Confirm>
+        </div>
+  );
+
   const renderedSlots = timeSlots
     .map((slot) => {
       const slotSession = sessionById.get(slot.sessionId);
       const inService = slot.turns.filter((t) => t.kit?.available);
       const totalCap = inService.length * cap;
       const bookedTurns = slot.turns
-        .map((t) => ({ t, active: t.bookings.filter((b) => b.status === "active") }))
+        .filter((t) => hwFilter.length === 0 || hwFilter.includes(t.kit?.lab_group_id ?? ""))
+        .map((t) => ({ t, active: t.bookings.filter((b) => b.status === "active" && (kindFilter.length === 0 || kindFilter.includes(b.kind))) }))
         .filter((x) => x.active.length > 0)
         .filter((x) => {
           if (!query) return true;
@@ -226,12 +355,13 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     const qs = new URLSearchParams();
     qs.set("session", selectedValue);
     if (query) qs.set("q", query);
+    for (const [key, values] of Object.entries(activeFilters)) if (values.length) qs.set(key, values.join(","));
     if (perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage) qs.set("perPage", String(perPage));
     if (p > 1) qs.set("page", String(p));
     return `${base}/admin/bookings?${qs.toString()}#all-bookings`;
   };
 
-  const ret = `${base}/admin/bookings?session=${selectedValue}${query ? `&q=${encodeURIComponent(query)}` : ""}${paged.page > 1 ? `&page=${paged.page}` : ""}`;
+  const ret = `${base}/admin/bookings?session=${selectedValue}${query ? `&q=${encodeURIComponent(query)}` : ""}${filterQs}${paged.page > 1 ? `&page=${paged.page}` : ""}`;
 
   return (
     <div className="flex flex-col gap-6">
@@ -412,11 +542,81 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                     }`
                   : ""}
             </p>
+            <AdminFilterButton title="Filter bookings" sections={filterSections} active={activeFilters} anchor="all-bookings" />
+            <AdminViewButton
+              title="Bookings view"
+              prefKey="bookingsView"
+              value={view}
+              options={[
+                { value: "slots", label: "By time slot", hint: "Bookings grouped under each time, with every group's seats." },
+                { value: "table", label: "Table", hint: "One row per booking: time, group, hardware and who booked." },
+              ]}
+            />
           </div>
         </div>
+        <AdminActiveFilters
+          sections={filterSections}
+          active={activeFilters}
+          shown={visibleBookings}
+          total={turns.reduce((n, t) => n + t.bookings.filter((b) => b.status === "active").length, 0)}
+          noun={["booking", "bookings"]}
+          anchor="all-bookings"
+        />
 
         {paged.items.length > 0 ? (
           <>
+            {view === "table" ? (
+            <div className="card overflow-x-auto !p-0">
+              <table className="w-full min-w-[40rem] text-sm">
+                <thead>
+                  <tr className="border-b border-line text-left text-xs font-semibold text-muted">
+                    <th scope="col" className="px-4 py-2.5">When</th>
+                    <th scope="col" className="px-4 py-2.5">Group</th>
+                    <th scope="col" className="px-4 py-2.5">Booked by</th>
+                    <th scope="col" className="px-4 py-2.5 text-right">Seats</th>
+                    <th scope="col" className="px-4 py-2.5"><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {paged.items.flatMap(({ slot, slotSession, bookedTurns }) =>
+                    bookedTurns.flatMap(({ t, active }) =>
+                      active.map((b) => {
+                        const hw = splitGroupName(t.kit?.lab_group?.name ?? "Hardware").name;
+                        const studentEmail = b.user_id ? emailOf.get(b.user_id) ?? "" : "";
+                        const summary = `${b.seats} ${b.seats === 1 ? "student" : "students"}${studentEmail ? ` · ${studentEmail}` : b.kind === "reserved" ? " · reserved by admin" : ""}`;
+                        const moveOptions = moveOptionsFor(slot, slotSession?.cancelled ?? false, t, b);
+                        return (
+                          <tr key={b.id} className="align-middle">
+                            <td className="whitespace-nowrap px-4 py-2.5 tabular-nums">
+                              <span className="font-semibold">{formatShortDay(slot.at, tz)}</span>
+                              <span className="muted"> · {formatRange(slot.at, slot.end, tz)}</span>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <span className="font-semibold">Group {t.letter ?? "?"}</span>
+                              <span className="muted"> · {hw}</span>
+                            </td>
+                            <td className="max-w-[16rem] truncate px-4 py-2.5">
+                              {studentEmail ? (
+                                <a className="link" href={`mailto:${studentEmail}`}>{studentEmail}</a>
+                              ) : b.kind === "reserved" ? (
+                                <span className="muted">Reserved by staff{b.admin_note ? ` (${b.admin_note})` : ""}</span>
+                              ) : (
+                                <span className="muted">—</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right tabular-nums">{b.seats}</td>
+                            <td className="px-4 py-2.5">
+                              <div className="flex justify-end">{actionsFor(b, t, hw, summary, Boolean(studentEmail), moveOptions)}</div>
+                            </td>
+                          </tr>
+                        );
+                      }),
+                    ),
+                  )}
+                </tbody>
+              </table>
+            </div>
+            ) : (
             <div className="flex flex-col gap-5">
               {paged.items.map(({ slot, slotSession, totalCap, bookedTurns, totalTaken }) => (
                 <section key={`${slot.sessionId}|${slot.at}`} className="flex flex-col gap-3">
@@ -448,35 +648,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                           </div>
                           <ul className="flex flex-col gap-1.5 text-sm">
                             {active.map((b) => {
-                              const canMove = new Date(slot.end) > now && !slotSession?.cancelled && Boolean(t.kit?.lab_group_id);
-                              const moveOptions: MoveOption[] = [];
-                              if (canMove) {
-                                const sameHwTurns = slot.turns
-                                  .filter((other) => other.id !== t.id && other.kit?.available && other.kit.lab_group_id === t.kit?.lab_group_id)
-                                  .map((other) => {
-                                    const otherTaken = other.bookings
-                                      .filter((ob) => ob.status === "active")
-                                      .reduce((n, ob) => n + ob.seats, 0);
-                                    return { other, otherTaken, otherFree: Math.max(cap - otherTaken, 0) };
-                                  })
-                                  .filter((x) => x.otherFree >= b.seats);
-                                const startedTargets = sameHwTurns
-                                  .filter((x) => x.otherTaken > 0)
-                                  .sort((a, b2) => b2.otherTaken - a.otherTaken || (a.other.letter ?? "ZZ").localeCompare(b2.other.letter ?? "ZZ"));
-                                for (const x of startedTargets) {
-                                  moveOptions.push({
-                                    turnId: x.other.id,
-                                    label: `Group ${x.other.letter ?? "?"} (${x.otherTaken}/${cap} booked · ${x.otherFree} free)`,
-                                  });
-                                }
-                                const emptyTarget = sameHwTurns.find((x) => x.otherTaken === 0);
-                                if (emptyTarget) {
-                                  moveOptions.push({
-                                    turnId: emptyTarget.other.id,
-                                    label: `Empty bench (0/${cap} booked · starts a new group)`,
-                                  });
-                                }
-                              }
+                              const moveOptions = moveOptionsFor(slot, slotSession?.cancelled ?? false, t, b);
                               const studentEmail = b.user_id ? emailOf.get(b.user_id) ?? "" : "";
                               const summary = `${b.seats} ${b.seats === 1 ? "student" : "students"}${studentEmail ? ` · ${studentEmail}` : b.kind === "reserved" ? " · reserved by admin" : ""}`;
                               const mailHref = studentEmail
@@ -496,54 +668,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                                       </a>
                                     )}
                                   </div>
-                                  <div className="flex shrink-0 items-center gap-1.5">
-                                    {moveOptions.length > 0 && (
-                                      <AdminMoveBooking
-                                        action={adminMoveBooking}
-                                        bookingId={b.id}
-                                        returnTo={ret}
-                                        summary={summary}
-                                        currentGroup={t.letter ?? "?"}
-                                        hardware={hw}
-                                        hasEmail={Boolean(studentEmail)}
-                                        options={moveOptions}
-                                      />
-                                    )}
-                                    <Confirm
-                                      label="Cancel booking"
-                                      ariaLabel="Cancel booking"
-                                      title="Cancel this booking?"
-                                      className="btn-danger !min-h-9 !w-9 !p-0"
-                                      trigger={
-                                        <svg
-                                          aria-hidden="true"
-                                          viewBox="0 0 24 24"
-                                          fill="none"
-                                          stroke="currentColor"
-                                          strokeWidth="2"
-                                          strokeLinecap="round"
-                                          strokeLinejoin="round"
-                                          className="h-4 w-4"
-                                        >
-                                          <path d="M3 6h18" />
-                                          <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-                                          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                                          <path d="M10 11v6M14 11v6" />
-                                        </svg>
-                                      }
-                                    >
-                                      <p>
-                                        {b.user_id
-                                          ? "The student will be notified by email and the freed seat will alert anyone on the waitlist."
-                                          : "This frees the reserved seats for other students."}
-                                      </p>
-                                      <form action={adminCancelBooking}>
-                                        <input type="hidden" name="bookingId" value={b.id} />
-                                        <input type="hidden" name="return" value={ret} />
-                                        <button className="btn-danger" type="submit">Yes, cancel booking</button>
-                                      </form>
-                                    </Confirm>
-                                  </div>
+                                  {actionsFor(b, t, hw, summary, Boolean(studentEmail), moveOptions)}
                                 </li>
                               );
                             })}
@@ -555,6 +680,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                 </section>
               ))}
             </div>
+            )}
 
             <Pagination
               page={paged.page}

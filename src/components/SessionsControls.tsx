@@ -1,13 +1,14 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Icon } from "@/components/Icon";
+import type { ReactNode } from "react";
 import { writeAdminPrefsCookie } from "@/components/PageSizeSelect";
-import type { SessionFilter, SessionSort } from "@/lib/admin-prefs";
+import type { SessionFilter } from "@/lib/admin-prefs";
 
 type Props = {
   filter: SessionFilter;
-  sort: SessionSort;
+  /** Filter and View buttons, shown on the right. */
+  children?: ReactNode;
   counts: {
     upcoming: number;
     all: number;
@@ -16,23 +17,20 @@ type Props = {
 };
 
 /**
- * Filter (Upcoming / All / Past) and sort (Soonest / Latest) segmented toggles for Admin → Sessions.
- * Two sort options read best as a toggle: one click, and the current order is always visible.
+ * Admin → Sessions toolbar: the Upcoming / All / Past toggle on the left, Filter and View on the right.
+ * Order is fixed: upcoming and all run soonest first, past runs most recent first.
  * Persists preferences in a cookie (SSR-safe, no flicker) and syncs URL params.
  */
-export function SessionsControls({ filter, sort, counts }: Props) {
+export function SessionsControls({ filter, counts, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const update = (patch: { filter?: SessionFilter; sort?: SessionSort }) => {
-    writeAdminPrefsCookie({
-      ...(patch.filter ? { sessionsFilter: patch.filter } : {}),
-      ...(patch.sort ? { sessionsSort: patch.sort } : {}),
-    });
+  const update = (patch: { filter: SessionFilter }) => {
+    writeAdminPrefsCookie({ sessionsFilter: patch.filter });
     const params = new URLSearchParams(searchParams.toString());
-    if (patch.filter) params.set("filter", patch.filter);
-    if (patch.sort) params.set("sort", patch.sort);
+    params.set("filter", patch.filter);
+    params.delete("sort");
     params.delete("page");
     const qs = params.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
@@ -44,14 +42,9 @@ export function SessionsControls({ filter, sort, counts }: Props) {
     { value: "past", label: "Past", count: counts.past },
   ];
 
-  const sorts: { value: SessionSort; label: string; hint: string }[] = [
-    { value: "soonest", label: "Soonest", hint: "Earliest date first" },
-    { value: "latest", label: "Latest", hint: "Latest date first" },
-  ];
-
   return (
     <div className="no-print flex flex-wrap items-center justify-between gap-2.5">
-      <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-line bg-surface-muted/60 p-1" role="group" aria-label="Filter sessions">
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-line bg-surface-muted/60 p-1" role="group" aria-label="Show sessions">
         {tabs.map((tab) => {
           const active = filter === tab.value;
           return (
@@ -75,32 +68,7 @@ export function SessionsControls({ filter, sort, counts }: Props) {
         })}
       </div>
 
-      <div
-        className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface-muted/60 p-1"
-        role="group"
-        aria-label="Sort sessions"
-      >
-        <span className="muted inline-flex items-center pl-1.5 pr-0.5" title="Sort">
-          <Icon name="sort" className="h-3.5 w-3.5" />
-        </span>
-        {sorts.map((opt) => {
-          const active = sort === opt.value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              aria-pressed={active}
-              title={opt.hint}
-              onClick={() => update({ sort: opt.value })}
-              className={`inline-flex min-h-8 cursor-pointer items-center rounded-lg px-2.5 text-xs font-semibold transition-colors ${
-                active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "text-muted hover:text-fg"
-              }`}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
   );
 }

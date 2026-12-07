@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { AddHardwareModal } from "@/components/AddHardwareModal";
+import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSection } from "@/components/AdminListControls";
 import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
 import { EditHardwareModal } from "@/components/EditHardwareModal";
@@ -10,6 +11,8 @@ import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
 import {
   ADMIN_PREFS_COOKIE,
+  adminView,
+  parseMultiParam,
   DEFAULT_ADMIN_PAGE_SIZE,
   paginateSlice,
   parseAdminPrefs,
@@ -45,11 +48,43 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
   const totalInService = allKits.filter((k) => k.available).length;
   const totalOutOfService = allKits.length - totalInService;
 
-  const paged = paginateSlice(allGroups, sp.page, perPage);
-  const showPerPage = shouldShowPageSize(allGroups.length, perPage);
+  const view = adminView(prefs, "hardwareView");
+  const statusFilter = parseMultiParam(sp.status, ["in_service", "paused", "partly_out"]);
+  const usedForFilter = parseMultiParam(sp.used);
+  const unitStats = (groupId: string) => {
+    const own = allKits.filter((k) => k.lab_group_id === groupId);
+    const inService = own.filter((k) => k.available).length;
+    return { inService, out: own.length - inService };
+  };
+  const statusOf = (groupId: string) => {
+    const { inService, out } = unitStats(groupId);
+    return [inService === 0 ? "paused" : "in_service", ...(out > 0 ? ["partly_out"] : [])];
+  };
+  const usedForLabels = [...new Set(allGroups.map((g) => splitGroupName(g.name).labs ?? "").filter(Boolean))].sort();
+  const statusCounts = new Set(allGroups.flatMap((g) => statusOf(g.id)));
+  const filterSections: FilterSection[] = [
+    {
+      key: "status",
+      label: "Status",
+      options: [
+        { value: "in_service", label: "In service" },
+        { value: "paused", label: "Paused (0 units)" },
+        { value: "partly_out", label: "Has units out of service" },
+      ].filter((o) => statusCounts.has(o.value)),
+    },
+    { key: "used", label: "Used for", options: usedForLabels.map((l) => ({ value: l, label: l })) },
+  ];
+  const activeFilters = { status: statusFilter, used: usedForFilter };
+  const filteredGroups = allGroups
+    .filter((g) => statusFilter.length === 0 || statusOf(g.id).some((st) => statusFilter.includes(st)))
+    .filter((g) => usedForFilter.length === 0 || usedForFilter.includes(splitGroupName(g.name).labs ?? ""));
+
+  const paged = paginateSlice(filteredGroups, sp.page, perPage);
+  const showPerPage = shouldShowPageSize(filteredGroups.length, perPage);
 
   const hardwareHref = (p: number) => {
     const qs = new URLSearchParams();
+    for (const [key, values] of Object.entries(activeFilters)) if (values.length) qs.set(key, values.join(","));
     if (perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage) qs.set("perPage", String(perPage));
     if (p > 1) qs.set("page", String(p));
     const q = qs.toString();
@@ -87,15 +122,33 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
               {allGroups.length}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            {allGroups.length > 0 && (
+          {allGroups.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
               <p className="muted text-xs tabular-nums">
                 {totalInService} {totalInService === 1 ? "unit" : "units"} in service
                 {totalOutOfService > 0 ? ` · ${totalOutOfService} out of service` : ""}
               </p>
-            )}
-          </div>
+              <AdminFilterButton title="Filter hardware" sections={filterSections} active={activeFilters} anchor="all-hardware" />
+              <AdminViewButton
+                title="Hardware view"
+                prefKey="hardwareView"
+                value={view}
+                options={[
+                  { value: "cards", label: "Cards", hint: "Each hardware type with its note and individual units." },
+                  { value: "compact", label: "Compact list", hint: "One line per hardware type, to scan the inventory." },
+                ]}
+              />
+            </div>
+          )}
         </div>
+        <AdminActiveFilters
+          sections={filterSections}
+          active={activeFilters}
+          shown={filteredGroups.length}
+          total={allGroups.length}
+          noun={["hardware type", "hardware types"]}
+          anchor="all-hardware"
+        />
 
         {allGroups.length === 0 ? (
           <div className="card flex flex-col items-center gap-3 px-6 py-10 text-center">
@@ -111,14 +164,58 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
           </div>
         ) : (
           <>
-            <div className="flex flex-col gap-4">
+            {paged.items.length === 0 && (
+              <div className="card flex flex-col items-center gap-2 px-6 py-10 text-center">
+                <p className="font-semibold">No hardware matches these filters</p>
+                <p className="muted text-sm">Remove a filter above, or use Clear all.</p>
+              </div>
+            )}
+            <ul className={view === "compact" ? "card flex flex-col divide-y divide-line !p-0" : "flex flex-col gap-4"}>
               {paged.items.map((g) => {
                 const groupKits = allKits.filter((k) => k.lab_group_id === g.id);
                 const inService = groupKits.filter((k) => k.available).length;
                 const outOfService = groupKits.length - inService;
                 const { name: cleanName, labs: labsLabel } = splitGroupName(g.name);
+                const edit = (
+                  <EditHardwareModal
+                    key={`${g.id}-${inService}-${g.name}-${g.note ?? ""}`}
+                    action={updateLabGroup}
+                    labGroupId={g.id}
+                    seatsPerTurn={project.seats_per_turn}
+                    initial={{ name: cleanName, labs: labsLabel ?? "", note: g.note ?? "", inService }}
+                    dangerAction={
+                      <Confirm label="Delete hardware" title={`Delete ${cleanName}?`}>
+                        <p>
+                          This permanently deletes <b>{cleanName}</b> and all of its units. Any students with active upcoming bookings will be notified by email first.
+                        </p>
+                        <form action={deleteLabGroup}>
+                          <input type="hidden" name="lab_group_id" value={g.id} />
+                          <button className="btn-danger" type="submit">Delete {cleanName}</button>
+                        </form>
+                      </Confirm>
+                    }
+                  />
+                );
+                if (view === "compact") {
+                  return (
+                    <li key={g.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                        <span className="font-semibold">{cleanName}</span>
+                        {labsLabel && (
+                          <span className="rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-xs font-semibold text-accent">{labsLabel}</span>
+                        )}
+                        {inService === 0 && <span className="rounded bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn">paused</span>}
+                      </div>
+                      <span className="muted text-sm tabular-nums">
+                        <b className="text-fg">{inService}</b> in service{outOfService > 0 ? ` · ${outOfService} out` : ""}
+                        {inService > 0 ? ` · ${inService * project.seats_per_turn} per slot` : ""}
+                      </span>
+                      {edit}
+                    </li>
+                  );
+                }
                 return (
-                  <section key={g.id} className="card flex flex-col gap-3" aria-labelledby={`g-${g.id}`}>
+                  <li key={g.id} className="card flex flex-col gap-3" aria-labelledby={`g-${g.id}`}>
                     <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <h3 id={`g-${g.id}`} className="text-lg font-semibold">{cleanName}</h3>
@@ -144,24 +241,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                     )}
 
                     <div className="flex flex-wrap items-start gap-2 border-t border-line pt-3 text-sm">
-                      <EditHardwareModal
-                        key={`${g.id}-${inService}-${g.name}-${g.note ?? ""}`}
-                        action={updateLabGroup}
-                        labGroupId={g.id}
-                        seatsPerTurn={project.seats_per_turn}
-                        initial={{ name: cleanName, labs: labsLabel ?? "", note: g.note ?? "", inService }}
-                        dangerAction={
-                          <Confirm label="Delete hardware" title={`Delete ${cleanName}?`}>
-                            <p>
-                              This permanently deletes <b>{cleanName}</b> and all of its units. Any students with active upcoming bookings will be notified by email first.
-                            </p>
-                            <form action={deleteLabGroup}>
-                              <input type="hidden" name="lab_group_id" value={g.id} />
-                              <button className="btn-danger" type="submit">Delete {cleanName}</button>
-                            </form>
-                          </Confirm>
-                        }
-                      />
+                      {edit}
                       {groupKits.length > 0 && (
                         <details className="group min-w-0 flex-1 basis-full sm:basis-auto">
                           <summary className="btn-secondary btn-sm inline-flex cursor-pointer list-none [&::-webkit-details-marker]:hidden">
@@ -209,10 +289,10 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                         </details>
                       )}
                     </div>
-                  </section>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
 
             <Pagination
               page={paged.page}

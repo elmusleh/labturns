@@ -3,19 +3,27 @@ export const DEFAULT_ADMIN_PAGE_SIZE = 10;
 export const ADMIN_PREFS_COOKIE = "lt_admin_prefs";
 
 export type SessionFilter = "upcoming" | "all" | "past";
-export type SessionSort = "soonest" | "latest";
 export type AdminPageSizeKey = "sessionsPerPage" | "hardwarePerPage" | "bookingsPerPage";
+/** List layouts: Sessions and Hardware show "cards" or a "compact" table; Bookings group "slots" or show a flat "table". */
+export type AdminView = "cards" | "compact" | "slots" | "table";
+export type AdminViewKey = "sessionsView" | "hardwareView" | "bookingsView";
+const VALID_VIEWS: Record<AdminViewKey, readonly AdminView[]> = {
+  sessionsView: ["cards", "compact"],
+  hardwareView: ["cards", "compact"],
+  bookingsView: ["slots", "table"],
+};
 
 export type AdminPrefs = {
   sessionsFilter?: SessionFilter;
-  sessionsSort?: SessionSort;
   sessionsPerPage?: number;
   hardwarePerPage?: number;
   bookingsPerPage?: number;
+  sessionsView?: AdminView;
+  hardwareView?: AdminView;
+  bookingsView?: AdminView;
 };
 
 const VALID_FILTERS = new Set<SessionFilter>(["upcoming", "all", "past"]);
-const VALID_SORTS = new Set<SessionSort>(["soonest", "latest"]);
 const VALID_SIZES = new Set<number>(ADMIN_PAGE_SIZES);
 
 function firstParam(raw: string | string[] | undefined): string | undefined {
@@ -39,14 +47,6 @@ export function parseSessionFilter(
   return value && VALID_FILTERS.has(value) ? value : fallback;
 }
 
-export function parseSessionSort(
-  raw: string | string[] | null | undefined,
-  fallback: SessionSort = "soonest",
-): SessionSort {
-  const value = firstParam(raw ?? undefined) as SessionSort | undefined;
-  return value && VALID_SORTS.has(value) ? value : fallback;
-}
-
 export function parseAdminPrefs(cookieValue: string | undefined): AdminPrefs {
   if (!cookieValue) return {};
   try {
@@ -56,8 +56,9 @@ export function parseAdminPrefs(cookieValue: string | undefined): AdminPrefs {
     if (typeof parsed.sessionsFilter === "string" && VALID_FILTERS.has(parsed.sessionsFilter as SessionFilter)) {
       out.sessionsFilter = parsed.sessionsFilter as SessionFilter;
     }
-    if (typeof parsed.sessionsSort === "string" && VALID_SORTS.has(parsed.sessionsSort as SessionSort)) {
-      out.sessionsSort = parsed.sessionsSort as SessionSort;
+    for (const key of ["sessionsView", "hardwareView", "bookingsView"] as const) {
+      const v = parsed[key];
+      if (typeof v === "string" && (VALID_VIEWS[key] as readonly string[]).includes(v)) out[key] = v as AdminView;
     }
     for (const key of ["sessionsPerPage", "hardwarePerPage", "bookingsPerPage"] as const) {
       const n = Number(parsed[key]);
@@ -67,6 +68,19 @@ export function parseAdminPrefs(cookieValue: string | undefined): AdminPrefs {
   } catch {
     return {};
   }
+}
+
+/** The saved layout for a list, or its first (default) layout. */
+export function adminView(prefs: AdminPrefs, key: AdminViewKey): AdminView {
+  return prefs[key] ?? VALID_VIEWS[key][0];
+}
+
+/** A multi-value URL filter ("?type=a,b") as a de-duplicated list; unknown values are kept out by `allowed`. */
+export function parseMultiParam(raw: string | string[] | undefined, allowed?: readonly string[]): string[] {
+  const value = firstParam(raw);
+  if (!value) return [];
+  const list = [...new Set(value.split(",").map((v) => v.trim()).filter(Boolean))];
+  return allowed ? list.filter((v) => allowed.includes(v)) : list;
 }
 
 export function serializeAdminPrefs(prefs: AdminPrefs): string {

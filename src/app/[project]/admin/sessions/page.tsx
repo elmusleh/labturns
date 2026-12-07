@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { AddSessionModal } from "@/components/AddSessionModal";
+import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSection } from "@/components/AdminListControls";
 import { Confirm } from "@/components/Confirm";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { EditSeriesModal } from "@/components/EditSeriesModal";
@@ -12,6 +13,7 @@ import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { EditSessionModal } from "@/components/EditSessionModal";
 import { Pagination } from "@/components/Pagination";
 import { SessionsControls } from "@/components/SessionsControls";
+import { SessionTypesModal } from "@/components/SessionTypesModal";
 import { env } from "@/lib/env";
 import {
   ADMIN_PREFS_COOKIE,
@@ -20,7 +22,8 @@ import {
   parseAdminPrefs,
   parsePageSize,
   parseSessionFilter,
-  parseSessionSort,
+  adminView,
+  parseMultiParam,
   shouldShowPageSize,
 } from "@/lib/admin-prefs";
 import { describeRecurrence } from "@/lib/recurrence";
@@ -60,7 +63,11 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
 
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const filter = parseSessionFilter(sp.filter, prefs.sessionsFilter ?? "upcoming");
-  const sort = parseSessionSort(sp.sort, prefs.sessionsSort ?? "soonest");
+  const view = adminView(prefs, "sessionsView");
+  const typeFilter = parseMultiParam(sp.type);
+  const roomFilter = parseMultiParam(sp.room);
+  const statusFilter = parseMultiParam(sp.status, ["active", "cancelled"]);
+  const repeatFilter = parseMultiParam(sp.repeat, ["recurring", "single"]);
   const perPage = parsePageSize(sp.perPage, prefs.sessionsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
   const [{ data: sessions }, { data: seriesRows }, { data: groupRows }, { data: kitRows }] = await Promise.all([
@@ -115,16 +122,42 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const knownRooms = [...roomSet];
   const rollingTarget = project.schedule_open_sessions_limit ?? DEFAULT_OPEN_SESSIONS_LIMIT;
 
-  const filteredSessions = allSessions
-    .filter((s) => {
-      const isPast = new Date(s.ends_at) <= now;
-      if (filter === "upcoming") return !isPast;
-      if (filter === "past") return isPast;
-      return true;
-    })
-    .sort((a, b) =>
-      sort === "latest" ? b.starts_at.localeCompare(a.starts_at) : a.starts_at.localeCompare(b.starts_at),
-    );
+  const inScope = allSessions.filter((s) => {
+    const isPast = new Date(s.ends_at) <= now;
+    if (filter === "upcoming") return !isPast;
+    if (filter === "past") return isPast;
+    return true;
+  });
+  // Filter choices come from the sessions in the current Upcoming / All / Past scope.
+  const scopeTypes = [...new Set(inScope.map((s) => sessionKindLabel(s.kind)).filter(Boolean))].sort();
+  const scopeRooms = [...new Set(inScope.map((s) => s.room?.trim() ?? "").filter(Boolean))].sort();
+  const filterSections: FilterSection[] = [
+    { key: "type", label: "Session type", options: scopeTypes.map((t) => ({ value: t, label: t })) },
+    { key: "room", label: "Room", options: scopeRooms.map((r) => ({ value: r, label: r })) },
+    {
+      key: "status",
+      label: "Status",
+      options: inScope.some((s) => s.cancelled)
+        ? [{ value: "active", label: "Running" }, { value: "cancelled", label: "Cancelled" }]
+        : [],
+    },
+    {
+      key: "repeat",
+      label: "Schedule",
+      options: inScope.some((s) => s.series_id) && inScope.some((s) => !s.series_id)
+        ? [{ value: "recurring", label: "Recurring" }, { value: "single", label: "One-off" }]
+        : [],
+    },
+  ];
+  const activeFilters = { type: typeFilter, room: roomFilter, status: statusFilter, repeat: repeatFilter };
+
+  // Fixed order: what's next first; for past sessions, the most recent first.
+  const filteredSessions = inScope
+    .filter((s) => typeFilter.length === 0 || typeFilter.includes(sessionKindLabel(s.kind)))
+    .filter((s) => roomFilter.length === 0 || roomFilter.includes(s.room?.trim() ?? ""))
+    .filter((s) => statusFilter.length === 0 || statusFilter.includes(s.cancelled ? "cancelled" : "active"))
+    .filter((s) => repeatFilter.length === 0 || repeatFilter.includes(s.series_id ? "recurring" : "single"))
+    .sort((a, b) => (filter === "past" ? b.starts_at.localeCompare(a.starts_at) : a.starts_at.localeCompare(b.starts_at)));
 
   const paged = paginateSlice(filteredSessions, sp.page, perPage);
   const showPerPage = shouldShowPageSize(filteredSessions.length, perPage);
@@ -154,7 +187,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const sessionsHref = (p: number) => {
     const qs = new URLSearchParams();
     if (filter !== "upcoming" || sp.filter) qs.set("filter", filter);
-    if (sort !== "soonest" || sp.sort) qs.set("sort", sort);
+    for (const [key, values] of Object.entries(activeFilters)) if (values.length) qs.set(key, values.join(","));
     if (perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage) qs.set("perPage", String(perPage));
     if (p > 1) qs.set("page", String(p));
     const s = qs.toString();
@@ -171,6 +204,15 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <SessionTypesModal
+            types={savedTypes.map((label) => ({
+              label,
+              badgeClass: sessionKindBadgeClass(label, savedTypes),
+              inUse: upcomingByType.get(label.toLowerCase()) ?? 0,
+            }))}
+            addAction={addSessionType}
+            removeAction={removeSessionType}
+          />
           <AddSessionModal
             action={addSession}
             defaultDate={today}
@@ -190,91 +232,6 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
       </div>
 
       <Flash ok={sp.ok} error={sp.error} />
-
-      {/* Session type labels manager */}
-      <details className="card">
-        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-semibold select-none">
-          <span className="flex flex-wrap items-center gap-2">
-            <span>Session types</span>
-            <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs font-semibold tabular-nums text-fg">
-              {savedTypes.length}
-            </span>
-          </span>
-          <span className="muted text-xs font-normal">Manage dropdown labels</span>
-        </summary>
-        <div className="mt-3.5 flex flex-col gap-3 border-t border-line pt-3.5">
-          <p className="muted text-xs">
-            Types appear in the <b>Add session</b> dropdown (and new ones entered there are saved automatically). Removing a type only hides it from future sessions — existing sessions keep their label.
-          </p>
-
-          {savedTypes.length > 0 ? (
-            <ul className="flex flex-wrap gap-2">
-              {savedTypes.map((label) => {
-                const inUse = upcomingByType.get(label.toLowerCase()) ?? 0;
-                const badgeClass = sessionKindBadgeClass(label, savedTypes);
-                return (
-                  <li
-                    key={label}
-                    className={`inline-flex items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-3 text-xs font-semibold ${badgeClass}`}
-                  >
-                    <span>{label}</span>
-                    {inUse > 0 ? (
-                      <Confirm
-                        label={`Remove ${label}`}
-                        trigger="×"
-                        ariaLabel={`Remove ${label} from session types`}
-                        title={`Remove “${label}” from dropdown?`}
-                        className="grid h-5 w-5 place-items-center rounded-full text-xs leading-none opacity-75 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
-                      >
-                        <p>
-                          <b>{inUse} upcoming {inUse === 1 ? "session uses" : "sessions use"}</b> this type right now.
-                        </p>
-                        <p className="muted">
-                          Removing it only takes it out of the dropdown for future sessions — those {inUse} {inUse === 1 ? "session" : "sessions"} will keep their label and can be edited individually anytime.
-                        </p>
-                        <form action={removeSessionType}>
-                          <input type="hidden" name="label" value={label} />
-                          <button className="btn-danger btn-sm" type="submit">Remove from dropdown</button>
-                        </form>
-                      </Confirm>
-                    ) : (
-                      <form action={removeSessionType} className="inline-flex">
-                        <input type="hidden" name="label" value={label} />
-                        <button
-                          type="submit"
-                          aria-label={`Remove ${label} from session types`}
-                          title="Remove from dropdown"
-                          className="grid h-5 w-5 cursor-pointer place-items-center rounded-full text-xs leading-none opacity-75 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
-                        >
-                          ×
-                        </button>
-                      </form>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="muted text-xs">No saved session types yet — add one below or directly inside the Add Session modal.</p>
-          )}
-
-          {savedTypes.length < 20 && (
-            <form action={addSessionType} className="flex flex-wrap items-center gap-2">
-              <label className="sr-only" htmlFor="new-session-type">Add session type</label>
-              <input
-                id="new-session-type"
-                name="label"
-                type="text"
-                required
-                maxLength={40}
-                placeholder="Add a type (e.g. Workshop, Open practice, Exam prep)…"
-                className="field !min-h-9 !py-1 text-sm sm:max-w-xs"
-              />
-              <button className="btn-secondary btn-sm" type="submit">Add type</button>
-            </form>
-          )}
-        </div>
-      </details>
 
       {seriesList.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="recurring">
@@ -422,11 +379,28 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
         </div>
 
         {allSessions.length > 0 && (
-          <SessionsControls
-            filter={filter}
-            sort={sort}
-            counts={{ upcoming: upcomingTotal, all: allSessions.length, past: pastTotal }}
-          />
+          <>
+            <SessionsControls filter={filter} counts={{ upcoming: upcomingTotal, all: allSessions.length, past: pastTotal }}>
+              <AdminFilterButton title="Filter sessions" sections={filterSections} active={activeFilters} anchor="list" />
+              <AdminViewButton
+                title="Sessions view"
+                prefKey="sessionsView"
+                value={view}
+                options={[
+                  { value: "cards", label: "Cards", hint: "Each session with its room, contact and note, plus all its actions." },
+                  { value: "compact", label: "Compact list", hint: "One line per session, to scan many dates at once." },
+                ]}
+              />
+            </SessionsControls>
+            <AdminActiveFilters
+              sections={filterSections}
+              active={activeFilters}
+              shown={filteredSessions.length}
+              total={inScope.length}
+              noun={["session", "sessions"]}
+              anchor="list"
+            />
+          </>
         )}
 
         {allSessions.length === 0 ? (
@@ -444,17 +418,19 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
         ) : paged.items.length === 0 ? (
           <div className="card flex flex-col items-center gap-3 px-6 py-10 text-center">
             <p className="font-semibold">
-              {filter === "upcoming" ? "No upcoming sessions" : "No past sessions"}
+              {inScope.length > 0 ? "No sessions match these filters" : filter === "upcoming" ? "No upcoming sessions" : "No past sessions"}
             </p>
             <p className="muted text-sm">
-              {filter === "upcoming"
+              {inScope.length > 0
+                ? "Remove a filter above, or use Clear all."
+                : filter === "upcoming"
                 ? "Switch to All or Past above, or click Add session to schedule new dates."
                 : "Past sessions will appear here after they finish."}
             </p>
           </div>
         ) : (
           <>
-            <ul className="flex flex-col gap-3">
+            <ul className={view === "compact" ? "card flex flex-col divide-y divide-line !p-0" : "flex flex-col gap-3"}>
               {paged.items.map((s) => {
                 const past = new Date(s.ends_at) <= now;
                 const kindLabel = sessionKindLabel(s.kind);
@@ -469,6 +445,72 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                   s.contact ? { label: "Contact", value: s.contact } : null,
                   s.note ? { label: "Note", value: s.note } : null,
                 ].filter((m): m is { label: string; value: string } => m !== null);
+                const edit = (
+                  <EditSessionModal
+                    action={updateSessionRoom}
+                    sessionId={s.id}
+                    when={`${formatShortDay(s.starts_at, tz)} · ${formatRange(s.starts_at, s.ends_at, tz)}`}
+                    types={rowTypes}
+                    knownRooms={knownRooms}
+                    initial={{
+                      title: s.title ?? "",
+                      kind: kindLabel,
+                      room: s.room ?? "",
+                      maxPeople: s.max_people ? String(s.max_people) : "",
+                      contact: s.contact ?? "",
+                      note: s.note ?? "",
+                    }}
+                    dangerActions={
+                      <>
+                        {!past && (
+                          <Confirm
+                            label={s.cancelled ? "Restore session" : "Cancel session"}
+                            title={s.cancelled ? "Restore this session?" : "Cancel this session?"}
+                            className={s.cancelled ? "btn-secondary btn-sm" : "btn-danger btn-sm"}
+                          >
+                            {!s.cancelled && <p>All bookings in this session are cancelled and those students get an email.</p>}
+                            <form action={setSessionCancelled}>
+                              <input type="hidden" name="sessionId" value={s.id} />
+                              <input type="hidden" name="cancelled" value={s.cancelled ? "no" : "yes"} />
+                              <button className={s.cancelled ? "btn-secondary" : "btn-danger"} type="submit">{s.cancelled ? "Restore session" : "Cancel session"}</button>
+                            </form>
+                          </Confirm>
+                        )}
+                        <Confirm label="Delete" title="Delete this session?">
+                          <p>This permanently deletes the session. Any students with active bookings in this session will be notified by email first.</p>
+                          <form action={deleteSession}>
+                            <input type="hidden" name="sessionId" value={s.id} />
+                            <button className="btn-danger" type="submit">Delete session</button>
+                          </form>
+                        </Confirm>
+                      </>
+                    }
+                  />
+                );
+                if (view === "compact") {
+                  return (
+                    <li key={s.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 ${past ? "opacity-60" : ""}`}>
+                      <div className="flex w-full shrink-0 flex-col sm:w-44">
+                        <span className="font-semibold">{formatShortDay(s.starts_at, tz)}</span>
+                        <span className="muted text-xs tabular-nums">{formatRange(s.starts_at, s.ends_at, tz)}</span>
+                      </div>
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                        {s.title && <span className="truncate text-sm font-semibold">{s.title}</span>}
+                        {kindLabel && (
+                          <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${sessionKindBadgeClass(s.kind, savedTypes)}`}>{kindLabel}</span>
+                        )}
+                        {s.cancelled && <span className="rounded bg-bad-bg px-2 py-0.5 text-xs font-semibold text-bad">cancelled</span>}
+                        {s.room && <span className="muted truncate text-xs">{s.room}</span>}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Link className="btn-secondary btn-sm" href={`${base}/admin/bookings?session=${s.id}`}>
+                          Bookings{booked > 0 && <span className="ml-1 rounded-full bg-accent-soft px-1.5 text-xs tabular-nums text-accent">{booked}</span>}
+                        </Link>
+                        {edit}
+                      </div>
+                    </li>
+                  );
+                }
                 return (
                   <li key={s.id} className={`card flex flex-col gap-3 ${past ? "opacity-60" : ""}`}>
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -514,46 +556,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                     )}
 
                     <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
-                      <EditSessionModal
-                        action={updateSessionRoom}
-                        sessionId={s.id}
-                        when={`${formatShortDay(s.starts_at, tz)} · ${formatRange(s.starts_at, s.ends_at, tz)}`}
-                        types={rowTypes}
-                        knownRooms={knownRooms}
-                        initial={{
-                          title: s.title ?? "",
-                          kind: kindLabel,
-                          room: s.room ?? "",
-                          maxPeople: s.max_people ? String(s.max_people) : "",
-                          contact: s.contact ?? "",
-                          note: s.note ?? "",
-                        }}
-                        dangerActions={
-                          <>
-                            {!past && (
-                              <Confirm
-                                label={s.cancelled ? "Restore session" : "Cancel session"}
-                                title={s.cancelled ? "Restore this session?" : "Cancel this session?"}
-                                className={s.cancelled ? "btn-secondary btn-sm" : "btn-danger btn-sm"}
-                              >
-                                {!s.cancelled && <p>All bookings in this session are cancelled and those students get an email.</p>}
-                                <form action={setSessionCancelled}>
-                                  <input type="hidden" name="sessionId" value={s.id} />
-                                  <input type="hidden" name="cancelled" value={s.cancelled ? "no" : "yes"} />
-                                  <button className={s.cancelled ? "btn-secondary" : "btn-danger"} type="submit">{s.cancelled ? "Restore session" : "Cancel session"}</button>
-                                </form>
-                              </Confirm>
-                            )}
-                            <Confirm label="Delete" title="Delete this session?">
-                              <p>This permanently deletes the session. Any students with active bookings in this session will be notified by email first.</p>
-                              <form action={deleteSession}>
-                                <input type="hidden" name="sessionId" value={s.id} />
-                                <button className="btn-danger" type="submit">Delete session</button>
-                              </form>
-                            </Confirm>
-                          </>
-                        }
-                      />
+                      {edit}
                       <Link className="btn-secondary btn-sm" href={`${base}/admin/bookings?session=${s.id}`}>
                         Bookings{booked > 0 && <span className="ml-1 rounded-full bg-accent-soft px-1.5 text-xs tabular-nums text-accent">{booked}</span>}
                       </Link>
