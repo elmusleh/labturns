@@ -19,7 +19,6 @@ export default function PlatformContactPage() {
   const phoneDigits = operator.phone.replace(/\D+/g, "");
   const whatsappHref = phoneDigits ? `https://wa.me/${phoneDigits}` : null;
   const telHref = operator.phone ? `tel:${operator.phone.replace(/\s+/g, "")}` : null;
-  const address = [operator.street, operator.postalCity, operator.country].filter(Boolean).join(", ");
   const hasPhone = Boolean(operator.phone && whatsappHref && telHref);
 
   const routes: { icon: IconName; title: string; text: string; action: { label: string; href: string } | null }[] = [
@@ -94,11 +93,6 @@ export default function PlatformContactPage() {
             </p>
           )}
         </div>
-
-        <p className="muted border-t border-line pt-4 text-xs">
-          {address ? <>Post: {operator.name}, {address}. </> : null}
-          Volunteer project: replies usually within a few days, often sooner.
-        </p>
       </section>
 
       <section className="flex flex-col gap-3" aria-labelledby="which">
