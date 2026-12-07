@@ -255,8 +255,16 @@ export async function updateLabGroup(f: FormData) {
     .update({ name: fullName, note: text(f, "note") })
     .eq("id", id.data!)
     .eq("project_id", project.id);
-  if (!error) invalidateScheduleCache(project.id);
-  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
+  if (error) go(`${base}/admin/hardware`, "error", "unknown");
+  invalidateScheduleCache(project.id);
+  // The Edit hardware dialog also sends the unit count; apply it after the details are saved.
+  if (f.has("count")) {
+    const target = Number(f.get("count"));
+    if (!Number.isInteger(target) || target < 0 || target > 50) go(`${base}/admin/hardware`, "error", "unknown");
+    const err = await applyUnitCount(project.id, id.data!, target);
+    if (err) go(`${base}/admin/hardware`, "error", err);
+  }
+  go(`${base}/admin/hardware`, "ok", "saved");
 }
 
 export async function deleteLabGroup(f: FormData) {
@@ -333,16 +341,14 @@ export async function addKit(f: FormData) {
 /**
  * "Units in service: N" for one hardware type. More: put parked units back, then add
  * new ones ("Cart 4"…). Fewer: park units without upcoming bookings (never cancels one).
+ * Returns an error code, or null when the count was applied.
  */
-export async function setUnitCount(f: FormData) {
-  const { base, project } = await adminContext();
-  const group = uuid.safeParse(f.get("lab_group_id"));
-  const target = Number(f.get("count"));
-  if (!group.success || !Number.isInteger(target) || target < 0 || target > 50) go(`${base}/admin/hardware`, "error", "unknown");
+async function applyUnitCount(projectId: string, groupId: string, target: number): Promise<string | null> {
   const supabase = await createClient();
-  const { data: kits } = await supabase.from("kits").select("id, label, available").eq("lab_group_id", group.data!).eq("project_id", project.id);
+  const { data: kits } = await supabase.from("kits").select("id, label, available").eq("lab_group_id", groupId).eq("project_id", projectId);
   const all = (kits ?? []).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
   const inService = all.filter((k) => k.available);
+  if (target === inService.length) return null;
 
   if (target > inService.length) {
     let need = target - inService.length;
@@ -353,27 +359,27 @@ export async function setUnitCount(f: FormData) {
     }
     const prefix = all[0]?.label.replace(/\s*\d+$/, "") || "Unit";
     let n = Math.max(0, ...all.map((k) => Number(k.label.match(/(\d+)$/)?.[1] ?? 0)));
-    const fresh = Array.from({ length: need }, () => ({ project_id: project.id, lab_group_id: group.data!, label: `${prefix} ${++n}` }));
+    const fresh = Array.from({ length: need }, () => ({ project_id: projectId, lab_group_id: groupId, label: `${prefix} ${++n}` }));
     if (fresh.length) {
       const { error } = await supabase.from("kits").insert(fresh);
-      if (error) go(`${base}/admin/hardware`, "error", "unknown");
+      if (error) return "unknown";
     }
-  } else if (target < inService.length) {
-    const { data: booked } = await supabase
-      .from("bookings").select("turns!inner(kit_id, ends_at)")
-      .eq("project_id", project.id)
-      .eq("status", "active").gt("turns.ends_at", new Date().toISOString());
-    const busy = new Set((booked ?? []).map((b) => (b.turns as unknown as { kit_id: string }).kit_id));
-    const free = inService.filter((k) => !busy.has(k.id)).reverse();
-    const surplus = inService.length - target;
-    if (free.length < surplus) go(`${base}/admin/hardware`, "error", "kit_has_bookings");
-    for (const k of free.slice(0, surplus)) await supabase.rpc("set_kit_available", { p_kit_id: k.id, p_available: false });
+    invalidateScheduleCache(projectId);
+    await notifyWaitlistForRestoredHardware(projectId, groupId);
+    return null;
   }
-  invalidateScheduleCache(project.id);
-  if (target > inService.length) {
-    await notifyWaitlistForRestoredHardware(project.id, group.data!);
-  }
-  go(`${base}/admin/hardware`, "ok", "saved");
+
+  const { data: booked } = await supabase
+    .from("bookings").select("turns!inner(kit_id, ends_at)")
+    .eq("project_id", projectId)
+    .eq("status", "active").gt("turns.ends_at", new Date().toISOString());
+  const busy = new Set((booked ?? []).map((b) => (b.turns as unknown as { kit_id: string }).kit_id));
+  const free = inService.filter((k) => !busy.has(k.id)).reverse();
+  const surplus = inService.length - target;
+  if (free.length < surplus) return "kit_has_bookings";
+  for (const k of free.slice(0, surplus)) await supabase.rpc("set_kit_available", { p_kit_id: k.id, p_available: false });
+  invalidateScheduleCache(projectId);
+  return null;
 }
 
 export async function setKitAvailable(f: FormData) {

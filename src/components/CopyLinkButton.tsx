@@ -9,6 +9,8 @@ type Props = {
   copiedLabel?: string;
   className?: string;
   title?: string;
+  /** Show only the icon; the label stays available to screen readers. */
+  iconOnly?: boolean;
 };
 
 /**
@@ -21,6 +23,7 @@ export function CopyLinkButton({
   copiedLabel = "Copied",
   className = "btn-secondary btn-sm",
   title,
+  iconOnly = false,
 }: Props) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -63,11 +66,11 @@ export function CopyLinkButton({
       type="button"
       onClick={handleCopy}
       className={className}
-      title={title ?? `Copy ${url}`}
+      title={title ?? (iconOnly ? label : `Copy ${url}`)}
       aria-live="polite"
     >
       <Icon name={copied ? "check" : "link"} className="h-3.5 w-3.5 shrink-0" />
-      <span>{copied ? copiedLabel : label}</span>
+      <span className={iconOnly ? "sr-only" : undefined}>{copied ? copiedLabel : label}</span>
     </button>
   );
 }

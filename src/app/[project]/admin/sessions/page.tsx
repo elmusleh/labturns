@@ -9,6 +9,7 @@ import { Flash } from "@/components/Flash";
 import { SessionHardwareModal } from "@/components/HardwarePicker";
 import { Icon } from "@/components/Icon";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
+import { EditSessionModal } from "@/components/EditSessionModal";
 import { Pagination } from "@/components/Pagination";
 import { SessionsControls } from "@/components/SessionsControls";
 import { env } from "@/lib/env";
@@ -132,7 +133,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   // SessionHardwareModal can protect groups that already have student reservations.
   const bookedCountsBySession = new Map<string, Record<string, number>>();
   const pagedIds = paged.items.map((s) => s.id);
-  if (pagedIds.length > 0 && hardwareGroups.length > 0) {
+  if (pagedIds.length > 0) {
     const { data: activeBookings } = await supabase
       .from("bookings")
       .select("turns!inner(session_id, kits!inner(lab_group_id))")
@@ -461,6 +462,13 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                 const sessionDay = berlinDay(s.starts_at, tz);
                 const duplicateDay = addDays(sessionDay, 7) >= today ? addDays(sessionDay, 7) : today;
                 const sessHw = summarizeHardwareSelection(s.included_group_ids, hardwareGroups);
+                const booked = Object.values(bookedCountsBySession.get(s.id) ?? {}).reduce((n, c) => n + c, 0);
+                const meta = [
+                  s.room ? { label: "Room", value: s.room } : null,
+                  s.max_people ? { label: "Room limit", value: `${s.max_people} people` } : null,
+                  s.contact ? { label: "Contact", value: s.contact } : null,
+                  s.note ? { label: "Note", value: s.note } : null,
+                ].filter((m): m is { label: string; value: string } => m !== null);
                 return (
                   <li key={s.id} className={`card flex flex-col gap-3 ${past ? "opacity-60" : ""}`}>
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -495,42 +503,60 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                       </span>
                     </div>
 
-                    <form action={updateSessionRoom} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_6.5rem_1fr_1.2fr_auto]">
-                      <input type="hidden" name="sessionId" value={s.id} />
-                      <div>
-                        <label className="label text-xs" htmlFor={`title-${s.id}`}>Title</label>
-                        <input id={`title-${s.id}`} name="title" defaultValue={s.title ?? ""} maxLength={80} placeholder="Optional title…" className="field !min-h-9 !py-1 text-sm" />
-                      </div>
-                      <div>
-                        <label className="label text-xs" htmlFor={`kind-${s.id}`}>Type</label>
-                        <select id={`kind-${s.id}`} name="kind" defaultValue={kindLabel} className="field !min-h-9 !py-1 text-sm">
-                          {rowTypes.map((t) => (
-                            <option key={t} value={t}>{t}</option>
-                          ))}
-                          <option value="">No label</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="label text-xs" htmlFor={`room-${s.id}`}>Room</label>
-                        <input id={`room-${s.id}`} name="room" defaultValue={s.room ?? ""} maxLength={80} placeholder="Optional room…" className="field !min-h-9 !py-1 text-sm" />
-                      </div>
-                      <div>
-                        <label className="label text-xs" htmlFor={`mp-${s.id}`}>Room limit</label>
-                        <input id={`mp-${s.id}`} name="max_people" type="number" min={1} max={500} defaultValue={s.max_people ?? ""} placeholder="no limit" className="field !min-h-9 !py-1 text-sm" />
-                      </div>
-                      <div>
-                        <label className="label text-xs" htmlFor={`contact-${s.id}`}>Contact</label>
-                        <input id={`contact-${s.id}`} name="contact" defaultValue={s.contact ?? ""} maxLength={160} placeholder="Tutor / email…" className="field !min-h-9 !py-1 text-sm" />
-                      </div>
-                      <div>
-                        <label className="label text-xs" htmlFor={`note-${s.id}`}>Note</label>
-                        <input id={`note-${s.id}`} name="note" defaultValue={s.note ?? ""} maxLength={500} placeholder="Optional note…" className="field !min-h-9 !py-1 text-sm" />
-                      </div>
-                      <button className="btn-secondary btn-sm w-full lg:w-auto" type="submit">Save</button>
-                    </form>
+                    {meta.length > 0 && (
+                      <p className="muted flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                        {meta.map((m) => (
+                          <span key={m.label} className="min-w-0">
+                            <span className="font-semibold text-fg">{m.label}:</span> {m.value}
+                          </span>
+                        ))}
+                      </p>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
-                      <Link className="btn-secondary btn-sm" href={`${base}/admin/bookings?session=${s.id}`}>Bookings</Link>
+                      <EditSessionModal
+                        action={updateSessionRoom}
+                        sessionId={s.id}
+                        when={`${formatShortDay(s.starts_at, tz)} · ${formatRange(s.starts_at, s.ends_at, tz)}`}
+                        types={rowTypes}
+                        knownRooms={knownRooms}
+                        initial={{
+                          title: s.title ?? "",
+                          kind: kindLabel,
+                          room: s.room ?? "",
+                          maxPeople: s.max_people ? String(s.max_people) : "",
+                          contact: s.contact ?? "",
+                          note: s.note ?? "",
+                        }}
+                        dangerActions={
+                          <>
+                            {!past && (
+                              <Confirm
+                                label={s.cancelled ? "Restore session" : "Cancel session"}
+                                title={s.cancelled ? "Restore this session?" : "Cancel this session?"}
+                                className={s.cancelled ? "btn-secondary btn-sm" : "btn-danger btn-sm"}
+                              >
+                                {!s.cancelled && <p>All bookings in this session are cancelled and those students get an email.</p>}
+                                <form action={setSessionCancelled}>
+                                  <input type="hidden" name="sessionId" value={s.id} />
+                                  <input type="hidden" name="cancelled" value={s.cancelled ? "no" : "yes"} />
+                                  <button className={s.cancelled ? "btn-secondary" : "btn-danger"} type="submit">{s.cancelled ? "Restore session" : "Cancel session"}</button>
+                                </form>
+                              </Confirm>
+                            )}
+                            <Confirm label="Delete" title="Delete this session?">
+                              <p>This permanently deletes the session. Any students with active bookings in this session will be notified by email first.</p>
+                              <form action={deleteSession}>
+                                <input type="hidden" name="sessionId" value={s.id} />
+                                <button className="btn-danger" type="submit">Delete session</button>
+                              </form>
+                            </Confirm>
+                          </>
+                        }
+                      />
+                      <Link className="btn-secondary btn-sm" href={`${base}/admin/bookings?session=${s.id}`}>
+                        Bookings{booked > 0 && <span className="ml-1 rounded-full bg-accent-soft px-1.5 text-xs tabular-nums text-accent">{booked}</span>}
+                      </Link>
                       {!past && hardwareGroups.length > 0 && (
                         <SessionHardwareModal
                           action={updateSessionHardware}
@@ -540,13 +566,6 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           seatsPerTurn={project.seats_per_turn}
                           includedGroupIds={s.included_group_ids}
                           bookedCounts={bookedCountsBySession.get(s.id) ?? {}}
-                        />
-                      )}
-                      {!past && !s.cancelled && (
-                        <CopyLinkButton
-                          url={`${env.siteUrl()}${base}#day-${sessionDay}`}
-                          label="Copy day link"
-                          copiedLabel="Link copied"
                         />
                       )}
                       <AddSessionModal
@@ -581,23 +600,15 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           includedGroupIds: s.included_group_ids,
                         }}
                       />
-                      {!past && (
-                        <Confirm label={s.cancelled ? "Restore" : "Cancel"} title={s.cancelled ? "Restore this session?" : "Cancel this session?"} className={s.cancelled ? "btn-secondary btn-sm" : "btn-danger btn-sm"}>
-                          {!s.cancelled && <p>All bookings in this session are cancelled and those students get an email.</p>}
-                          <form action={setSessionCancelled}>
-                            <input type="hidden" name="sessionId" value={s.id} />
-                            <input type="hidden" name="cancelled" value={s.cancelled ? "no" : "yes"} />
-                            <button className={s.cancelled ? "btn-secondary" : "btn-danger"} type="submit">{s.cancelled ? "Restore session" : "Cancel session"}</button>
-                          </form>
-                        </Confirm>
+                      {!past && !s.cancelled && (
+                        <CopyLinkButton
+                          url={`${env.siteUrl()}${base}#day-${sessionDay}`}
+                          label="Copy day link"
+                          copiedLabel="Link copied"
+                          iconOnly
+                          className="btn-secondary btn-sm !w-9 !px-0"
+                        />
                       )}
-                      <Confirm label="Delete" title="Delete this session?">
-                        <p>This permanently deletes the session. Any students with active bookings in this session will be notified by email first.</p>
-                        <form action={deleteSession}>
-                          <input type="hidden" name="sessionId" value={s.id} />
-                          <button className="btn-danger" type="submit">Delete session</button>
-                        </form>
-                      </Confirm>
                     </div>
                   </li>
                 );
