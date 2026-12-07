@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AddToCalendar } from "@/components/AddToCalendar";
 import { BackLink } from "@/components/BackLink";
-import { CopyButton } from "@/components/CopyButton";
+import { CalendarSyncMenu } from "@/components/CalendarSyncMenu";
 import { Flash } from "@/components/Flash";
 import { StaffCancelledBanner } from "@/components/StaffCancelledBanner";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -118,11 +118,11 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {upcoming.length > 0 && (
-            <>
-              <a className="btn-secondary btn-sm" href={webcalHref}>Subscribe (auto-sync)</a>
-              <CopyButton text={httpsFeedUrl} label="Copy feed URL" />
-              <a className="btn-secondary btn-sm" href={`${base}/me/ics`}>Download .ics</a>
-            </>
+            <CalendarSyncMenu
+              webcalHref={webcalHref}
+              httpsFeedUrl={httpsFeedUrl}
+              icsHref={`${base}/me/ics`}
+            />
           )}
           <Link className="btn btn-sm" href={base}>Book another time</Link>
         </div>

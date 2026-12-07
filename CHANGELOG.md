@@ -7,6 +7,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 
 ## [2026-12-07]
 
+### Changed
+- **Cleaner `/[project]/me` header** (`src/components/CalendarSyncMenu.tsx`, `src/app/[project]/me/page.tsx`): merged the 3 calendar buttons (`Subscribe (auto-sync)`, `Copy feed URL`, `Download .ics`) into a single **Calendar ▾** dropdown next to **Book another time**, matching the clean 2-button header pattern on Admin → Bookings.
+
 ### Fixed
 - **Admin → Bookings scope tab counts** (`src/app/[project]/admin/bookings/page.tsx`): **Upcoming / All / Past** tabs now show actual active **booking** counts (matching the bookings in each tab) instead of session counts.
 
@@ -159,6 +162,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 - **Notify me ignored per-session hardware selection:** hardware a session doesn't include no longer counts as full or appears in that day's time slots; it's labeled **Not offered**, and the server rejects such alerts (`waitlist_not_offered`).
 
 ## [2026-12-07]
+
+### Changed
+- **Cleaner `/[project]/me` header** (`src/components/CalendarSyncMenu.tsx`, `src/app/[project]/me/page.tsx`): merged the 3 calendar buttons (`Subscribe (auto-sync)`, `Copy feed URL`, `Download .ics`) into a single **Calendar ▾** dropdown next to **Book another time**, matching the clean 2-button header pattern on Admin → Bookings.
 
 ### Fixed
 - **Admin → Bookings scope tab counts** (`src/app/[project]/admin/bookings/page.tsx`): **Upcoming / All / Past** tabs now show actual active **booking** counts (matching the bookings in each tab) instead of session counts.
