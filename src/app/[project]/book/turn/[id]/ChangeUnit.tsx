@@ -22,6 +22,7 @@ export function ChangeUnit({
 }) {
   const [kitId, setKitId] = useState(currentKitId);
   const changed = kitId !== currentKitId;
+  const selectedUnit = units.find((unit) => unit.id === kitId);
 
   return (
     <form action={action} className="flex flex-col gap-3">
@@ -40,9 +41,14 @@ export function ChangeUnit({
         </select>
       </div>
       {changed && (
-        <div>
+        <>
+          <p className="rounded-md bg-accent-soft px-3 py-2 text-sm">
+            {selectedUnit
+              ? <>Your group stays at the same time and group, switching to <b>{selectedUnit.label}</b>.</>
+              : <>Your group stays at the same time and group. Any available unit will be assigned automatically.</>}
+          </p>
           <SubmitButton className="btn-secondary" pendingLabel="Saving…">Save unit</SubmitButton>
-        </div>
+        </>
       )}
     </form>
   );
