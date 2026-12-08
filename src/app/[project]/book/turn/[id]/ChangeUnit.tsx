@@ -47,7 +47,9 @@ export function ChangeUnit({
               ? <>Your group stays at the same time and group, switching to <b>{selectedUnit.label}</b>.</>
               : <>Your group stays at the same time and group. Any available unit will be assigned automatically.</>}
           </p>
-          <SubmitButton className="btn-secondary" pendingLabel="Saving…">Save unit</SubmitButton>
+          <div>
+            <SubmitButton className="btn-secondary" pendingLabel="Saving…">Save unit</SubmitButton>
+          </div>
         </>
       )}
     </form>
