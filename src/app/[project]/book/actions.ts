@@ -108,7 +108,7 @@ export async function moveBooking(formData: FormData) {
 /** Change the physical unit for a private booking without changing its time or group. */
 export async function changeBookingUnit(formData: FormData) {
   await requireUser();
-  const parsed = z.object({ bookingId: uuid, kitId: uuid }).safeParse(Object.fromEntries(formData));
+  const parsed = z.object({ bookingId: uuid, kitId: z.union([uuid, z.literal("")]) }).safeParse(Object.fromEntries(formData));
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
   const supabase = await createClient();

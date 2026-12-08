@@ -899,7 +899,7 @@ $$;
 
 ALTER FUNCTION "public"."capacity_report"("p_project_id" "uuid") OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."change_booking_unit"("p_booking_id" "uuid", "p_kit_id" "uuid") RETURNS "void"
+CREATE OR REPLACE FUNCTION "public"."change_booking_unit"("p_booking_id" "uuid", "p_kit_id" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -927,7 +927,7 @@ begin
   if v_booking.ends_at <= now() then
     raise exception 'turn_ended' using errcode = 'P0001';
   end if;
-  if v_booking.current_kit_id = p_kit_id then
+  if p_kit_id <> '' and v_booking.current_kit_id = p_kit_id::uuid then
     return;
   end if;
 
@@ -946,7 +946,7 @@ begin
   join public.lab_groups g on g.id = k.lab_group_id
   where t.session_id = v_booking.session_id
     and t.starts_at = v_booking.starts_at
-    and k.id = p_kit_id
+    and (p_kit_id = '' or k.id = p_kit_id::uuid)
     and k.available
     and k.lab_group_id = v_booking.lab_group_id
     and g.allow_unit_choice
@@ -955,6 +955,8 @@ begin
       select 1 from public.bookings b
       where b.turn_id = t.id and b.status = 'active'
     )
+  order by k.label, k.id
+  limit 1
   for update of t;
   if not found then
     raise exception 'specific_unit_unavailable' using errcode = 'P0001';
@@ -966,7 +968,7 @@ begin
 end;
 $$;
 
-ALTER FUNCTION "public"."change_booking_unit"("p_booking_id" "uuid", "p_kit_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "public"."change_booking_unit"("p_booking_id" "uuid", "p_kit_id" "text") OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."claim_seat"("p_booking_id" "uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -2792,9 +2794,9 @@ REVOKE ALL ON FUNCTION "public"."capacity_report"("p_project_id" "uuid") FROM PU
 GRANT ALL ON FUNCTION "public"."capacity_report"("p_project_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."capacity_report"("p_project_id" "uuid") TO "authenticated";
 
-REVOKE ALL ON FUNCTION "public"."change_booking_unit"("p_booking_id" "uuid", "p_kit_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."change_booking_unit"("p_booking_id" "uuid", "p_kit_id" "uuid") TO "service_role";
-GRANT ALL ON FUNCTION "public"."change_booking_unit"("p_booking_id" "uuid", "p_kit_id" "uuid") TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."change_booking_unit"("p_booking_id" "uuid", "p_kit_id" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."change_booking_unit"("p_booking_id" "uuid", "p_kit_id" "text") TO "service_role";
+GRANT ALL ON FUNCTION "public"."change_booking_unit"("p_booking_id" "uuid", "p_kit_id" "text") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."claim_seat"("p_booking_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."claim_seat"("p_booking_id" "uuid") TO "service_role";
