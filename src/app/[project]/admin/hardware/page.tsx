@@ -6,6 +6,7 @@ import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSect
 import { Confirm } from "@/components/Confirm";
 import { EditUnitModal } from "@/components/EditUnitModal";
 import { Flash } from "@/components/Flash";
+import { HardwareSettingsModal } from "@/components/HardwareSettingsModal";
 import { HardwareUnitsPanel } from "@/components/HardwareUnitsPanel";
 import { PageHeader } from "@/components/PageHeader";
 import { EditHardwareModal } from "@/components/EditHardwareModal";
@@ -34,6 +35,7 @@ import {
   deleteKit,
   deleteLabGroup,
   returnKitLoan,
+  saveHardwareSettings,
   setKitAvailable,
   updateKit,
   updateLabGroup,
@@ -121,7 +123,12 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
     <div className="flex flex-col gap-8">
       <PageHeader
         title="Hardware"
-        actions={<AddHardwareModal action={addLabGroup} defaultSeats={project.seats_per_turn} />}
+        actions={
+          <>
+            <HardwareSettingsModal borrowingEnabled={project.borrowing_enabled} saveAction={saveHardwareSettings} />
+            <AddHardwareModal action={addLabGroup} defaultSeats={project.seats_per_turn} />
+          </>
+        }
         description={
           <>
             <p>

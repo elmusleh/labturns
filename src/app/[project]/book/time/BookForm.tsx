@@ -33,7 +33,7 @@ type Props = {
   preselectHw?: string;
   preselectSeats?: number;
   /** Optional unit specs per hardware group (only for groups with allow_unit_choice enabled). */
-  unitSpecsByGroup?: Record<string, { label: string; note: string | null }[]>;
+  unitSpecsByGroup?: Record<string, { id: string; label: string; note: string | null }[]>;
   ret: string;
   /** When moving an existing booking: its id and how many people it is for. */
   move?: { id: string; seats: number; hardwareId: string };
@@ -52,11 +52,16 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
   const [hwId, setHwId] = useState(pre?.hardwareId ?? move?.hardwareId ?? validPreHw ?? "");
   const [seats, setSeats] = useState(initialSeats);
   const [picked, setPicked] = useState(preselect ?? "");
+  const [kitId, setKitId] = useState("");
 
   const hw = hardware.find((h) => h.groupId === hwId);
   const maxGroupCap = hw ? hw.seats : anyGroupCap;
   const need = move?.seats ?? seats;
-  const group = hw ? pickDefaultGroup(groups, hw, need, picked) : undefined;
+  const group = hw
+    ? kitId
+      ? groups.find((candidate) => !candidate.turnId && !groupBlocker(candidate, hw, need))
+      : pickDefaultGroup(groups, hw, need, picked)
+    : undefined;
   const fragmented = hw && !group ? fragmentedSeatsInfo(groups, hw, need) : null;
   const totalHwFree = hw
     ? groups.reduce((n, g) => n + (g.turnId && g.hardwareId === hw.groupId ? g.free : 0), 0) + hw.unitsFree * maxGroupCap
@@ -68,6 +73,7 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
       <input type="hidden" name="sessionId" value={sessionId} />
       <input type="hidden" name="at" value={at} />
       <input type="hidden" name="hardwareId" value={hwId} />
+      <input type="hidden" name="kitId" value={kitId} />
       <input type="hidden" name="letter" value={group?.letter ?? ""} />
       {move && <input type="hidden" name="moveId" value={move.id} />}
       {move && <input type="hidden" name="seats" value={move.seats} />}
@@ -90,6 +96,7 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
           onChange={(e) => {
             setHwId(e.target.value);
             setPicked("");
+            setKitId("");
             const size = hardware.find((h) => h.groupId === e.target.value)?.seats;
             if (size && seats > size) setSeats(size);
           }}
@@ -101,17 +108,20 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
             </option>
           ))}
         </select>
-        {hw && unitSpecsByGroup[hw.groupId] && unitSpecsByGroup[hw.groupId]!.length > 0 && (
-          <div className="mt-2.5 rounded-lg border border-line bg-surface-muted/40 px-3 py-2 text-xs">
-            <p className="font-semibold text-fg">Available units &amp; specifications:</p>
-            <ul className="mt-1 flex flex-col gap-0.5">
-              {unitSpecsByGroup[hw.groupId]!.map((u) => (
-                <li key={u.label} className="muted">
-                  <b className="text-fg">{u.label}</b>
-                  {u.note ? ` — ${u.note}` : ""}
-                </li>
+        {!move && hw && unitSpecsByGroup[hw.groupId] && (
+          <div className="mt-3">
+            <label className="label text-xs" htmlFor="specific-unit">Specific unit <span className="muted font-normal">(optional)</span></label>
+            <select
+              id="specific-unit"
+              className="field mt-1.5 text-sm"
+              value={kitId}
+              onChange={(e) => setKitId(e.target.value)}
+            >
+              <option value="">Any available unit — assign automatically</option>
+              {unitSpecsByGroup[hw.groupId]!.map((unit) => (
+                <option key={unit.id} value={unit.id}>{unit.label}{unit.note ? ` — ${unit.note}` : ""}</option>
               ))}
-            </ul>
+            </select>
           </div>
         )}
       </div>
@@ -147,7 +157,9 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
         ) : (
           <>
             <p className="muted mb-2 text-sm">
-              Each letter is one {hw.short} for up to {maxGroupCap} people. Join one that already uses the {hw.short} or start an empty one.
+              {kitId
+                ? `Choose an empty group for this specific ${hw.short}. Existing groups already have their own unit.`
+                : `Each letter is one ${hw.short} for up to ${maxGroupCap} people. Join one that already uses the ${hw.short} or start an empty one.`}
             </p>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
               {groups.map((g) => {
@@ -158,7 +170,16 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
                     className={`flex flex-col gap-1 rounded-lg border-2 p-2 transition-all duration-150 ease-out ${blocker ? "border-dashed border-line-strong/75 bg-surface-muted" : selected ? "border-accent bg-accent-soft shadow-[var(--shadow-sm)] ring-1 ring-accent/25" : "cursor-pointer border-line-strong bg-surface shadow-[var(--shadow-xs)] hover:-translate-y-0.5 hover:border-accent hover:shadow-[var(--shadow-sm)]"}`}>
                     <span className="flex items-center justify-between gap-1">
                       <span className="flex items-center gap-1.5">
-                        <input type="radio" name="group-choice" checked={selected} disabled={Boolean(blocker)} onChange={() => setPicked(g.letter)} />
+                        <input
+                          type="radio"
+                          name="group-choice"
+                          checked={selected}
+                          disabled={Boolean(blocker) || Boolean(kitId && g.turnId)}
+                          onChange={() => {
+                            setPicked(g.letter);
+                            if (g.turnId) setKitId("");
+                          }}
+                        />
                         <span className="font-display text-xl font-extrabold leading-none">{g.letter}</span>
                       </span>
                       {g.short && <span className="muted text-[11px]">{g.short}</span>}

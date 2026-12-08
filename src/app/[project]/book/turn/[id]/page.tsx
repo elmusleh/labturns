@@ -16,8 +16,11 @@ import { getPublicSchedule, getPublicSettings } from "@/lib/public";
 import { groupDays, withoutBooking } from "@/lib/schedule";
 import { addDays, berlinDay, berlinMidnight, formatDay, formatRange } from "@/lib/time";
 import { cancelBooking, updateBooking } from "../../actions";
+import { changeBookingUnit } from "../../actions";
 import { getMyBookings } from "../../data";
+import { createClient } from "@/lib/supabase/server";
 import { ChangeHardware } from "./ChangeHardware";
+import { ChangeUnit } from "./ChangeUnit";
 import { projectPath } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Manage booking" };
@@ -61,6 +64,14 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
   const live = started && !ended;
   const maxSeats = group ? group.free + b.seats : b.seats;
   const others = group ? group.taken - b.seats : 0;
+  const supabase = await createClient();
+  const [{ data: unitGroup }, { data: unitRows }, { data: unitTurns }] = await Promise.all([
+    supabase.from("lab_groups").select("allow_unit_choice").eq("id", b.groupId).maybeSingle(),
+    supabase.from("kits").select("id, label, note, available").eq("lab_group_id", b.groupId).eq("available", true).order("label"),
+    supabase.from("turns").select("kit_id, letter").eq("session_id", b.sessionId).eq("starts_at", b.starts_at),
+  ]);
+  const busyUnitIds = new Set((unitTurns ?? []).filter((row) => row.letter && row.kit_id !== b.kitId).map((row) => row.kit_id));
+  const changeableUnits = (unitRows ?? []).filter((unit) => !busyUnitIds.has(unit.id));
   const when = `${formatDay(b.starts_at, tz)}, ${formatRange(b.starts_at, b.ends_at, tz)}`;
   const section = "card flex flex-col gap-4";
 
@@ -252,6 +263,22 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
                   currentLetter={b.letter}
                   hardware={freed.hardware}
                   groups={freed.groups}
+                />
+              </div>
+            )}
+            {!ended && unitGroup?.allow_unit_choice && others === 0 && changeableUnits.length > 1 && (
+              <div className="flex flex-col gap-2 border-t border-line pt-4">
+                <div className="flex flex-col gap-1">
+                  <p className="font-semibold text-sm">Specific unit</p>
+                  <p className="muted text-xs">Your group is private, so you can switch to another unused unit without changing the time or group.</p>
+                </div>
+                <ChangeUnit
+                  bookingId={b.id}
+                  currentKitId={b.kitId}
+                  currentLabel={b.kit}
+                  units={changeableUnits}
+                  returnTo={`${base}/book/turn/${b.turnId}`}
+                  action={changeBookingUnit}
                 />
               </div>
             )}

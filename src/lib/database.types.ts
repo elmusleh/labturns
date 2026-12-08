@@ -474,6 +474,12 @@ isOneToOne: false
 "book_group":
 { Args: { "p_group_id": string,"p_kind": string,"p_letter": string,"p_open"?: boolean,"p_seats"?: number,"p_session_id": string,"p_starts_at": string }; Returns: string
                            },
+"book_group_selected":
+{ Args: { "p_group_id": string,"p_kit_id"?: string,"p_kind": string,"p_letter": string,"p_open"?: boolean,"p_seats"?: number,"p_session_id": string,"p_starts_at": string }; Returns: string
+                           },
+"change_booking_unit":
+{ Args: { "p_booking_id": string,"p_kit_id": string }; Returns: undefined
+                           },
 "book_slot":
 { Args: { "p_group_id": string,"p_kind": string,"p_lab_id": string,"p_open"?: boolean,"p_seats"?: number,"p_session_id": string,"p_starts_at": string }; Returns: string
                            },

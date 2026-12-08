@@ -51,6 +51,7 @@ export async function getAvailability(labId: string, from = new Date(Date.now() 
 export type MyBooking = {
   id: string;
   turnId: string;
+  kitId: string;
   sessionId: string;
   /** Hardware type (lab group) id. */
   groupId: string;
@@ -69,17 +70,17 @@ export type MyBooking = {
 type BookingQueryRow = {
   id: string; kind: string; seats: number; open_to_join: boolean; turn_id: string;
   turns: { session_id: string; starts_at: string; ends_at: string; letter: string | null;
-    kits: { label: string; lab_group_id: string; lab_groups: { name: string; note: string | null } };
+    kits: { id: string; label: string; lab_group_id: string; lab_groups: { name: string; note: string | null } };
     sessions: { room: string | null } };
 };
 
 const MY_SELECT =
-  "id, kind, seats, open_to_join, turn_id, turns!inner(session_id, starts_at, ends_at, letter, kits!inner(label, lab_group_id, lab_groups!inner(name, note)), sessions!inner(room))";
+  "id, kind, seats, open_to_join, turn_id, turns!inner(session_id, starts_at, ends_at, letter, kits!inner(id, label, lab_group_id, lab_groups!inner(name, note)), sessions!inner(room))";
 
 function toMyBooking(b: BookingQueryRow): MyBooking {
   const hw = b.turns.kits.lab_groups.name;
   return {
-    id: b.id, turnId: b.turn_id, sessionId: b.turns.session_id, groupId: b.turns.kits.lab_group_id,
+    id: b.id, turnId: b.turn_id, kitId: b.turns.kits.id, sessionId: b.turns.session_id, groupId: b.turns.kits.lab_group_id,
     hardware: hw.includes(" · ") ? hw.slice(0, hw.indexOf(" · ")) : hw,
     hardwareNote: b.turns.kits.lab_groups.note,
     kit: b.turns.kits.label, letter: b.turns.letter,

@@ -68,22 +68,28 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const invitedOk = !access || access.staff || access.invited;
   const domainAllowed = invitedOk && isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const supabase = await createClient();
-  const [{ data: waiting }, settings, { data: choiceGroups }] = await Promise.all([
+  const [{ data: waiting }, settings, { data: choiceGroups }, { data: currentUnits }] = await Promise.all([
     supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).eq("project_id", project.id).or(`session_id.eq.${sessionId},session_id.is.null`),
     getPublicSettings(),
     supabase
       .from("lab_groups")
-      .select("id, kits(label, note, available)")
+      .select("id, kits(id, label, note, available)")
       .eq("project_id", project.id)
       .eq("allow_unit_choice", true),
+    supabase
+      .from("turns")
+      .select("kit_id, letter")
+      .eq("session_id", sessionId)
+      .eq("starts_at", at.toISOString()),
   ]);
-  const unitSpecsByGroup: Record<string, { label: string; note: string | null }[]> = {};
+  const busyKitIds = new Set((currentUnits ?? []).filter((row) => row.letter).map((row) => row.kit_id));
+  const unitSpecsByGroup: Record<string, { id: string; label: string; note: string | null }[]> = {};
   for (const cg of choiceGroups ?? []) {
-    const kits = ((cg.kits ?? []) as { label: string; note: string | null; available: boolean }[])
-      .filter((k) => k.available)
+    const kits = ((cg.kits ?? []) as { id: string; label: string; note: string | null; available: boolean }[])
+      .filter((k) => k.available && !busyKitIds.has(k.id))
       .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
     if (kits.length > 0) {
-      unitSpecsByGroup[cg.id] = kits.map((k) => ({ label: k.label, note: k.note }));
+      unitSpecsByGroup[cg.id] = kits.map((k) => ({ id: k.id, label: k.label, note: k.note }));
     }
   }
   const waitingHw = new Set((waiting ?? []).map((w) => w.lab_group_id));

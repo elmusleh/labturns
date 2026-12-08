@@ -192,6 +192,163 @@ export async function saveSettings(f: FormData) {
   go(`${projectHref(d.project_slug)}/admin/settings`, "ok", "saved");
 }
 
+/** Save only the lab identity and basic operating state. */
+export async function saveLabBasics(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z.object({
+    course_name: z.string().min(1).max(200),
+    term_label: z.string().max(60).default(""),
+    course_code: z.string().max(24).default(""),
+    project_slug: z.string().trim().toLowerCase().refine(isValidProjectSlug),
+    status: z.enum(["draft", "open", "closed", "archived"]),
+    description: z.string().max(500).default(""),
+    institution_name: z.string().max(160).default(""),
+    timezone: z.string().trim().min(1).max(60).refine(isValidTimeZone),
+  }).safeParse(Object.fromEntries(f));
+  if (!parsed.success) go(`${base}/admin/settings`, "error", parsed.error.issues.some((i) => i.path[0] === "project_slug") ? "invalid_project_code" : "unknown");
+  const d = parsed.data!;
+  const oldSlug = project.project_slug;
+  const previous = new Set(project.previous_project_slugs);
+  if (oldSlug !== d.project_slug) previous.add(oldSlug);
+  previous.delete(d.project_slug);
+  const { error } = await (await createClient()).from("projects").update({
+    course_name: d.course_name,
+    term_label: d.term_label.trim(),
+    course_code: d.course_code.trim(),
+    project_slug: d.project_slug,
+    previous_project_slugs: [...previous],
+    status: d.status,
+    description: d.description.trim(),
+    institution_name: d.institution_name.trim(),
+    timezone: d.timezone,
+  }).eq("id", project.id);
+  if (error) go(`${base}/admin/settings`, "error", error.message.includes("project_code_taken") || error.code === "23505" ? "project_code_taken" : "unknown");
+  invalidateProjectCache({ id: project.id, slugs: [oldSlug, d.project_slug, ...project.previous_project_slugs], includeSchedule: true });
+  if (d.project_slug === oldSlug) revalidatePath(projectHref(oldSlug), "layout");
+  go(`${projectHref(d.project_slug)}/admin/settings`, "ok", "saved");
+}
+
+function cappedSetting(f: FormData, key: string, min: number, max: number): number | null {
+  const raw = String(f.get(key) ?? "").trim();
+  return /^\d+$/.test(raw) && Number(raw) >= min ? Math.min(Number(raw), max) : null;
+}
+
+/** Save booking limits and waitlist behaviour without touching identity or retention settings. */
+export async function saveBookingRules(f: FormData) {
+  const { base, project } = await adminContext();
+  const { error } = await (await createClient()).from("projects").update({
+    max_upcoming_bookings: cappedSetting(f, "max_upcoming_bookings", 1, 50),
+    max_bookings_per_hardware: cappedSetting(f, "max_bookings_per_hardware", 1, 20),
+    booking_window_days: cappedSetting(f, "booking_window_days", 1, 180),
+    schedule_open_sessions_limit: cappedSetting(f, "schedule_open_sessions_limit", 1, 50),
+    waitlist_enabled: f.get("waitlist_enabled") === "on",
+  }).eq("id", project.id);
+  if (error) go(`${base}/admin/settings`, "error", "unknown");
+  await topUpProjectSeries(project.id);
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs], includeSchedule: true });
+  go(`${base}/admin/settings`, "ok", "saved");
+}
+
+/** Save only the retention policy and its dates. */
+export async function saveRetentionSettings(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z.object({
+    retention_mode: z.enum(["semester", "rolling"]),
+    rolling_retention_days: z.coerce.number().int().min(1).max(365),
+    last_regular_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")),
+    delete_after: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    delete_project_after: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")),
+  }).safeParse(Object.fromEntries(f));
+  if (!parsed.success) go(`${base}/admin/settings`, "error", "unknown");
+  const d = parsed.data!;
+  let latestUpcomingSessionDay: string | null = null;
+  if (d.retention_mode === "semester") {
+    const { data } = await (await createClient()).from("sessions").select("starts_at").eq("project_id", project.id).eq("cancelled", false).gt("ends_at", new Date().toISOString()).order("starts_at", { ascending: false }).limit(1).maybeSingle();
+    if (data?.starts_at) latestUpcomingSessionDay = berlinDay(new Date(data.starts_at), project.timezone);
+  }
+  const retentionErr = validateRetentionDates({ retentionMode: d.retention_mode, deleteAfter: d.delete_after, deleteProjectAfter: d.delete_project_after || null, latestUpcomingSessionDay });
+  if (retentionErr) go(`${base}/admin/settings`, "error", retentionErr);
+  const { error } = await (await createClient()).from("projects").update({
+    retention_mode: d.retention_mode,
+    rolling_retention_days: d.rolling_retention_days,
+    last_regular_day: d.last_regular_day || null,
+    delete_after: d.delete_after,
+    delete_project_after: d.delete_project_after || null,
+  }).eq("id", project.id);
+  if (error) go(`${base}/admin/settings`, "error", "unknown");
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs], includeSchedule: true });
+  go(`${base}/admin/settings`, "ok", "saved");
+}
+
+/** Save the schedule intro, end banner, and submission details. */
+export async function saveScheduleContent(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z.object({
+    submission_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
+    submission_label: z.string().max(120).default("Final report submission"),
+    schedule_intro: z.string().min(1).max(300),
+    schedule_end_eyebrow: z.string().max(120).default(""),
+    schedule_end_title: z.string().max(200).default(""),
+    schedule_end_note: z.string().max(1000).default(""),
+  }).safeParse(Object.fromEntries(f));
+  if (!parsed.success) go(`${base}/admin/settings`, "error", "unknown");
+  const d = parsed.data!;
+  const { error } = await (await createClient()).from("projects").update({
+    submission_date: d.submission_date || null,
+    submission_label: d.submission_label.trim(),
+    schedule_intro: d.schedule_intro.trim(),
+    schedule_end_enabled: f.get("schedule_end_enabled") === "on",
+    schedule_end_eyebrow: d.schedule_end_eyebrow.trim(),
+    schedule_end_title: d.schedule_end_title.trim(),
+    schedule_end_note: d.schedule_end_note.trim(),
+  }).eq("id", project.id);
+  if (error) go(`${base}/admin/settings`, "error", "unknown");
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs], includeSchedule: true });
+  revalidatePath(projectHref(project.project_slug), "layout");
+  go(`${base}/admin/settings`, "ok", "saved");
+}
+
+/** Save the Guide copy and FAQ content. */
+export async function saveGuideContent(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z.object({
+    guide_intro: z.string().min(1).max(300),
+    guide_key_points: z.string().max(2000).default(""),
+    guide_extra_note: z.string().max(1000).default(""),
+    guide_faqs: z.string().max(40000).default("[]"),
+  }).safeParse(Object.fromEntries(f));
+  if (!parsed.success) go(`${base}/admin/settings`, "error", "unknown");
+  const d = parsed.data!;
+  let parsedFaqs: { q: string; a: string }[] = [];
+  try {
+    const faqSchema = z.array(z.object({ q: z.string().trim().min(1).max(300), a: z.string().trim().min(1).max(1500) })).max(50);
+    const result = faqSchema.safeParse(JSON.parse(d.guide_faqs));
+    if (!result.success) go(`${base}/admin/settings`, "error", "unknown");
+    parsedFaqs = result.data!;
+  } catch {
+    go(`${base}/admin/settings`, "error", "unknown");
+  }
+  const { error } = await (await createClient()).from("projects").update({
+    guide_intro: d.guide_intro.trim(),
+    guide_key_points: d.guide_key_points.trim(),
+    guide_extra_note: d.guide_extra_note.trim() || null,
+    guide_faqs: parsedFaqs,
+  }).eq("id", project.id);
+  if (error) go(`${base}/admin/settings`, "error", "unknown");
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs], includeSchedule: true });
+  revalidatePath(projectHref(project.project_slug), "layout");
+  go(`${base}/admin/settings`, "ok", "saved");
+}
+
+/** Lab-wide hardware borrowing switch, kept with the hardware administration UI. */
+export async function saveHardwareSettings(f: FormData) {
+  const { base, project } = await adminContext();
+  const { error } = await (await createClient()).from("projects").update({ borrowing_enabled: f.get("borrowing_enabled") === "on" }).eq("id", project.id);
+  if (error) go(`${base}/admin/hardware`, "error", "unknown");
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs], includeSchedule: true });
+  go(`${base}/admin/hardware`, "ok", "saved");
+}
+
 /** "" → null (no default); otherwise a whole number in range, else undefined (invalid). */
 function optionalInt(v: FormDataEntryValue | null, min: number, max: number): number | null | undefined {
   const raw = String(v ?? "").trim();

@@ -36,6 +36,7 @@ const bookingFields = z.object({
   at: z.iso.datetime({ offset: true }),
   letter: z.string().regex(/^[A-Z]{1,2}$/),
   hardwareId: uuid,
+  kitId: uuid.or(z.literal("")).default(""),
   seats: z.coerce.number().int().min(1).max(20).default(1),
 });
 
@@ -53,7 +54,7 @@ export async function bookGroup(formData: FormData) {
   if (!(await sessionInProject(d.sessionId))) redirect(back(ret, { error: "group_not_found" }));
 
   const supabase = await createClient();
-  const { data: bookingId, error } = await supabase.rpc("book_group", {
+  const bookingArgs = {
     p_session_id: d.sessionId,
     p_starts_at: d.at,
     p_letter: d.letter,
@@ -61,7 +62,11 @@ export async function bookGroup(formData: FormData) {
     p_kind: d.seats > 1 ? "team" : "solo",
     p_seats: d.seats,
     p_open: true,
-  });
+  };
+  const result = d.kitId
+    ? await supabase.rpc("book_group_selected", { ...bookingArgs, p_kit_id: d.kitId })
+    : await supabase.rpc("book_group", bookingArgs);
+  const { data: bookingId, error } = result;
   if (error) redirect(back(ret, { error: ruleCode(error) }));
   const project = await requireProject();
   await rememberProject(project.id, user.id);
@@ -98,6 +103,22 @@ export async function moveBooking(formData: FormData) {
   await notifyWaitlistForBooking(d.moveId, user.id);
   const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
   redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=moved` : "/me?ok=moved"));
+}
+
+/** Change the physical unit for a private booking without changing its time or group. */
+export async function changeBookingUnit(formData: FormData) {
+  await requireUser();
+  const parsed = z.object({ bookingId: uuid, kitId: uuid }).safeParse(Object.fromEntries(formData));
+  const ret = await safeReturn(formData.get("return"));
+  if (!parsed.success) redirect(back(ret, { error: "unknown" }));
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("change_booking_unit", {
+    p_booking_id: parsed.data.bookingId,
+    p_kit_id: parsed.data.kitId,
+  });
+  if (error) redirect(back(ret, { error: ruleCode(error) }));
+  invalidateScheduleCache((await requireProject()).id);
+  redirect(back(ret, { ok: "unit_updated" }));
 }
 
 /** Change how many people a booking is for (1 = just me). */

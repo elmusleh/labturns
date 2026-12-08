@@ -16,7 +16,7 @@ import { projectPath, requireProject } from "@/lib/project";
 import { createClient } from "@/lib/supabase/server";
 import { addAdmin, addAllowlistEmails, clearAllowlist, removeAdmin, removeAllowlistEmail, saveAccess, saveContact, setCoordinator, setMyContactVisibility, updateStaffProfile } from "../actions";
 
-export const metadata: Metadata = { title: "Staff & access" };
+export const metadata: Metadata = { title: "People & access" };
 
 export default async function StaffPage({ searchParams }: PageProps<"/[project]/admin/staff">) {
   const [me, sp, project, base] = await Promise.all([requireAdmin(), searchParams, requireProject(), projectPath()]);
@@ -37,19 +37,25 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
   return (
     <div className="flex flex-col gap-8">
       <PageHeader
-        title="Staff & access"
-        description="Who runs this lab, how students can reach it, and who can book."
-        actions={<AddStaffModal action={addAdmin} allowedDomains={project.allowed_domains} titleSuggestions={titleSuggestions} />}
+        title="People & access"
+        description="Manage staff, the student-facing lab contact page, and who can book this lab."
       />
 
       <Flash ok={sp.ok} error={sp.error} />
 
-      <section className="flex flex-col gap-3" aria-labelledby="s-staff">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 id="s-staff" className="text-xl font-semibold">Staff</h2>
-          <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">{list.length}</span>
+      <section className="card flex flex-col gap-4" aria-labelledby="s-staff">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="s-staff" className="text-xl font-semibold">Staff</h2>
+              <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">{list.length}</span>
+            </div>
+            <p className="muted mt-1 text-sm">Staff can manage everything in this lab. Each person decides whether they appear on the Lab contact page.</p>
+          </div>
+          <div className="no-print">
+            <AddStaffModal action={addAdmin} allowedDomains={project.allowed_domains} titleSuggestions={titleSuggestions} />
+          </div>
         </div>
-        <p className="muted text-sm">Staff can manage everything in this lab. Each person decides whether they appear on the Lab contact page.</p>
         <ul className="card flex flex-col divide-y divide-line !py-1">
           {list.map((a) => {
             const isMe = a.email === myEmail;
@@ -120,9 +126,12 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
         )}
       </section>
 
-      <section className="flex flex-col gap-3" aria-labelledby="s-contact">
+      <section className="card flex flex-col gap-4" aria-labelledby="s-contact">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="s-contact" className="text-xl font-semibold">Lab contact page</h2>
+          <div>
+            <h2 id="s-contact" className="text-xl font-semibold">Lab contact</h2>
+            <p className="muted mt-1 text-sm">What students see on the Lab contact page. Emails to students reply to the coordinator.</p>
+          </div>
           <div className="no-print flex flex-wrap items-center gap-2">
             <Link className="btn-secondary btn-sm" href={`${base}/contact`}>View page</Link>
             <EditLabContactModal
@@ -133,8 +142,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
             />
           </div>
         </div>
-        <p className="muted text-sm">What students see under Lab contact. Emails to students reply to the coordinator.</p>
-        <dl className="card grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
           <dt className="muted font-semibold">Coordinator</dt>
           <dd className="min-w-0 break-all">
             {project.coordinator_email ?? <span className="muted">Not set: use Make coordinator on a staff row</span>}
@@ -157,9 +165,12 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
         </dl>
       </section>
 
-      <section id="access" className="flex scroll-mt-20 flex-col gap-3" aria-labelledby="s-access">
+      <section id="access" className="card flex scroll-mt-20 flex-col gap-4" aria-labelledby="s-access">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="s-access" className="text-xl font-semibold">Who can book</h2>
+          <div>
+            <h2 id="s-access" className="text-xl font-semibold">Booking access</h2>
+            <p className="muted mt-1 text-sm">Usually set once per lab. Staff can always book and manage it.</p>
+          </div>
           <div className="no-print flex flex-wrap items-center gap-2">
             <EditAccessModal
               action={saveAccess}
@@ -170,8 +181,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
             />
           </div>
         </div>
-        <p className="muted text-sm">Usually set once per lab. Staff can always book and manage it.</p>
-        <dl className="card grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
           <dt className="muted font-semibold">Access</dt>
           <dd>
             <span className="font-semibold">{accessInfo.title}</span>
