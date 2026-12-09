@@ -7,6 +7,9 @@ using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-
 
 ## [Unreleased]
 
+### Documentation
+- **Suggestion logged** (`SUGGESTIONS.md`): collapse empty group boxes in busy slots (deferred).
+
 ### Added
 - **Smoother unit changes in Manage booking** (`src/app/[project]/book/turn/[id]/ChangeUnit.tsx`, `src/app/[project]/book/actions.ts`, `supabase/migrations/20261208003000_any_available_unit.sql`): the unit selector now matches the hardware switch control, previews the result, includes automatic assignment, and only shows a content-sized Save action after the selection changes.
 - **Optional specific unit selection** (`supabase/migrations/20261208002524_optional_unit_selection.sql`, `src/app/[project]/book/time/*`, `src/app/[project]/book/turn/[id]/*`): students can keep automatic assignment or choose a free physical unit when a hardware type allows it; the assigned unit appears in Manage booking, and private bookings can switch to another unused unit safely.
