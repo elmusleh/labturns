@@ -20,6 +20,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Load exceljs (and its unzipper dependency) with Node's require instead of bundling it:
+  // unzipper 0.12 has an optional, lazily required S3 helper (@aws-sdk/client-s3) we never use.
+  serverExternalPackages: ["exceljs"],
   env: {
     NEXT_PUBLIC_BUILD_DATE: buildDate,
   },
