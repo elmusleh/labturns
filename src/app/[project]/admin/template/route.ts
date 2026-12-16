@@ -21,9 +21,10 @@ export async function GET(_req: Request, ctx: RouteContext<"/[project]/admin/tem
     { data: kits },
     { data: series },
     { data: sessions },
+    { data: holidays },
   ] = await Promise.all([
     admin.from("projects").select("*").eq("id", p.id).single(),
-    admin.from("lab_groups").select("id, name, sort, note, seats_per_turn").eq("project_id", p.id).order("sort"),
+    admin.from("lab_groups").select("id, name, sort, note, seats_per_turn, booking_mode, max_team_size, turns_needed").eq("project_id", p.id).order("sort"),
     admin.from("kits").select("lab_group_id, label, available").eq("project_id", p.id).order("label"),
     admin
       .from("session_series")
@@ -35,6 +36,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/[project]/admin/tem
       .select("starts_at, ends_at, kind, room, title, contact, note, max_people, turn_minutes, gap_minutes, series_id, cancelled, included_group_ids")
       .eq("project_id", p.id)
       .order("starts_at"),
+    admin.from("project_holidays").select("label, start_date, end_date").eq("project_id", p.id).order("start_date"),
   ]);
 
   if (!project) return new NextResponse("Not found", { status: 404 });
@@ -45,6 +47,8 @@ export async function GET(_req: Request, ctx: RouteContext<"/[project]/admin/tem
     kits ?? [],
     series ?? [],
     sessions ?? [],
+    new Date(),
+    holidays ?? [],
   );
 
   return new NextResponse(`${JSON.stringify(template, null, 2)}\n`, {

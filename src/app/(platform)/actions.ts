@@ -142,6 +142,8 @@ export async function deleteMyPlatformAccount(f: FormData) {
     .eq("user_id", user.id)
     .eq("status", "active");
   await admin.from("bookings").delete().eq("user_id", user.id);
+  await admin.from("booking_members").delete().eq("user_id", user.id);
+  await admin.from("booking_members").delete().eq("email", email);
   for (const pid of new Set((userBookings ?? []).map((b) => b.project_id))) {
     invalidateScheduleCache(pid);
   }

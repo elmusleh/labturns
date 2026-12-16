@@ -103,7 +103,7 @@ export function NotifyMeButton({
             </p>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className={`grid gap-3 ${Math.max(1, hardware.find((h) => h.id === selectedHw)?.seats ?? seatsPerTurn) > 1 ? "sm:grid-cols-2" : ""}`}>
             <div>
               <label className="label" htmlFor={hwId}>Hardware</label>
               <select
@@ -124,23 +124,27 @@ export function NotifyMeButton({
                 ))}
               </select>
             </div>
-            <div>
-              <label className="label" htmlFor={seatsId}>Seats needed</label>
-              <select
-                id={seatsId}
-                name="minSeats"
-                className="field"
-                value={minSeats}
-                onChange={(e) => setMinSeats(Number(e.target.value))}
-                required
-              >
-                {Array.from({ length: Math.max(1, hardware.find((h) => h.id === selectedHw)?.seats ?? seatsPerTurn) }, (_, i) => i + 1).map((n) => (
-                  <option key={n} value={n}>
-                    {n === 1 ? "1 — just me" : `${n} seats together`}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {Math.max(1, hardware.find((h) => h.id === selectedHw)?.seats ?? seatsPerTurn) > 1 ? (
+              <div>
+                <label className="label" htmlFor={seatsId}>Seats needed</label>
+                <select
+                  id={seatsId}
+                  name="minSeats"
+                  className="field"
+                  value={minSeats}
+                  onChange={(e) => setMinSeats(Number(e.target.value))}
+                  required
+                >
+                  {Array.from({ length: Math.max(1, hardware.find((h) => h.id === selectedHw)?.seats ?? seatsPerTurn) }, (_, i) => i + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? "1 — just me" : `${n} seats together`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <input type="hidden" name="minSeats" value="1" />
+            )}
           </div>
 
           <div>

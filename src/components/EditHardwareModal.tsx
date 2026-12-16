@@ -2,19 +2,29 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/Icon";
+import type { BookingMode } from "@/lib/schedule";
 
 type Props = {
   action: (formData: FormData) => Promise<void>;
   labGroupId: string;
   seatsPerTurn: number;
-  initial: { name: string; labs: string; note: string; inService: number; allowUnitChoice?: boolean };
+  initial: {
+    name: string;
+    labs: string;
+    note: string;
+    inService: number;
+    allowUnitChoice?: boolean;
+    bookingMode?: BookingMode;
+    maxTeamSize?: number;
+    turnsNeeded?: number;
+  };
   /** Delete-hardware confirm button, shown bottom-left away from Save. */
   dangerAction?: ReactNode;
 };
 
 /**
- * One dialog for everything about a hardware type: name, "used for" label, note, and how many units
- * are in service. Replaces the separate Save count / Save details forms with a single Save.
+ * Unified dialog for a hardware type: name, "used for" label, booking mode (1 person / 1 team / shared bench),
+ * units in service, turns needed for capacity forecasting, note, and specific-unit choice.
  */
 export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, dangerAction }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -22,18 +32,27 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
   const formId = `${uid}-form`;
   const headingId = `${uid}-heading`;
   const field = "field !min-h-10 !py-1.5 text-sm";
+
+  const initMode: BookingMode = initial.bookingMode ?? (seatsPerTurn === 1 ? "solo" : "seats");
   const [units, setUnits] = useState(String(initial.inService));
-  const [seatsText, setSeatsText] = useState(String(seatsPerTurn));
+  const [bookingMode, setBookingMode] = useState<BookingMode>(initMode);
+  const [seatsText, setSeatsText] = useState(String(seatsPerTurn > 1 ? seatsPerTurn : 5));
+  const [maxTeamText, setMaxTeamText] = useState(String(initial.maxTeamSize ?? 5));
+  const [turnsNeededText, setTurnsNeededText] = useState(String(initial.turnsNeeded ?? 1));
   const [formKey, setFormKey] = useState(0);
 
   const count = Math.max(0, Math.min(50, Math.trunc(Number(units) || 0)));
-  const seats = Math.max(1, Math.min(50, Math.trunc(Number(seatsText) || seatsPerTurn)));
+  const seats = bookingMode === "seats" ? Math.max(2, Math.min(50, Math.trunc(Number(seatsText) || 5))) : 1;
+  const maxTeam = Math.max(2, Math.min(50, Math.trunc(Number(maxTeamText) || 5)));
   const step = (d: number) => setUnits(String(Math.max(0, Math.min(50, count + d))));
 
   const open = () => {
     setUnits(String(initial.inService));
-    setSeatsText(String(seatsPerTurn));
-    setFormKey((k) => k + 1); // reset any unsaved edits from a previous opening
+    setBookingMode(initMode);
+    setSeatsText(String(seatsPerTurn > 1 ? seatsPerTurn : 5));
+    setMaxTeamText(String(initial.maxTeamSize ?? 5));
+    setTurnsNeededText(String(initial.turnsNeeded ?? 1));
+    setFormKey((k) => k + 1);
     dialog.current?.showModal();
   };
 
@@ -45,11 +64,23 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
     }
   };
 
+  const modeBtn = (active: boolean) =>
+    `flex-1 cursor-pointer rounded-md px-2.5 py-2 text-xs font-semibold transition-colors ${
+      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    }`;
+
+  const capacityNote =
+    bookingMode === "team_unit"
+      ? `Up to ${count} ${count === 1 ? "team" : "teams"} (of up to ${maxTeam}) per time slot.`
+      : bookingMode === "solo"
+        ? `Up to ${count} ${count === 1 ? "student" : "students"} per time slot (1 per unit).`
+        : `Up to ${count * seats} students per time slot (${count} ${count === 1 ? "bench" : "benches"} of ${seats}).`;
+
   const consequence =
     count === initial.inService
-      ? `Up to ${count * seats} students per time slot (${count} ${count === 1 ? "group" : "groups"} of ${seats}).`
+      ? capacityNote
       : count > initial.inService
-        ? `Adds ${count - initial.inService} ${count - initial.inService === 1 ? "unit" : "units"}: up to ${count * seats} students per time slot. People waiting for a spot are notified.`
+        ? `Adds ${count - initial.inService} ${count - initial.inService === 1 ? "unit" : "units"}: ${capacityNote} People waiting for a spot are notified.`
         : count === 0
           ? "Pauses this hardware: students can't book it, its details are kept. To remove it for good, use Delete hardware."
           : `Parks ${initial.inService - count} ${initial.inService - count === 1 ? "unit" : "units"} without upcoming bookings. Existing bookings are never cancelled.`;
@@ -67,13 +98,13 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
         onClick={(e) => {
           if (e.target === dialog.current) dialog.current?.close();
         }}
-        className="m-auto max-h-[94dvh] w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl ring-1 ring-black/5 backdrop:bg-black/55 backdrop:backdrop-blur-[2px] sm:w-[min(34rem,calc(100vw-3rem))] dark:ring-white/10"
+        className="m-auto max-h-[94dvh] w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl ring-1 ring-black/5 backdrop:bg-black/55 backdrop:backdrop-blur-[2px] sm:w-[min(36rem,calc(100vw-3rem))] dark:ring-white/10"
       >
         <div className="flex max-h-[92vh] flex-col">
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 pt-4 pb-3.5">
             <div className="min-w-0 flex-1">
               <h2 id={headingId} className="text-lg font-bold">Edit hardware</h2>
-              <p className="muted mt-0.5 text-xs">Each unit in service is one group per time slot. Set how many students share a unit here.</p>
+              <p className="muted mt-0.5 text-xs">Changes apply safely without cancelling any existing student bookings.</p>
             </div>
             <button
               type="button"
@@ -87,31 +118,97 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
 
           <form key={formKey} id={formId} action={handleAction} className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
             <input type="hidden" name="lab_group_id" value={labGroupId} />
-            <div>
-              <label className="label text-xs" htmlFor={`${uid}-name`}>Hardware name</label>
-              <input id={`${uid}-name`} name="name" required maxLength={60} defaultValue={initial.name} className={field} />
-            </div>
-            <div>
-              <label className="label text-xs" htmlFor={`${uid}-labs`}>Used for (optional, shown on the booking form)</label>
-              <input id={`${uid}-labs`} name="labs" maxLength={40} defaultValue={initial.labs} placeholder="e.g. Labs 1–2" className={field} />
+            <input type="hidden" name="booking_mode" value={bookingMode} />
+            {bookingMode !== "seats" && <input type="hidden" name="seats_per_turn" value="1" />}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.35fr_1fr]">
+              <div>
+                <label className="label text-xs" htmlFor={`${uid}-name`}>Hardware name</label>
+                <input id={`${uid}-name`} name="name" required maxLength={60} defaultValue={initial.name} className={field} />
+              </div>
+              <div>
+                <label className="label text-xs" htmlFor={`${uid}-labs`}>Used for (optional)</label>
+                <input id={`${uid}-labs`} name="labs" maxLength={40} defaultValue={initial.labs} placeholder="e.g. Labs 1–2" className={field} />
+              </div>
             </div>
 
-            <div>
-              <label className="label text-xs" htmlFor={`${uid}-seats`}>Students per group</label>
-              <input
-                id={`${uid}-seats`}
-                name="seats_per_turn"
-                type="number"
-                min={1}
-                max={50}
-                required
-                value={seatsText}
-                onChange={(e) => setSeatsText(e.target.value)}
-                className={`${field} !w-24 tabular-nums`}
-              />
-              <p className="muted mt-1 text-xs">
-                How many students share one unit in a time slot. Lowering it never cancels bookings already made.
+            <div className="flex flex-col gap-2">
+              <span className="label text-xs">How each unit is booked</span>
+              <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Booking mode">
+                <button type="button" aria-pressed={bookingMode === "solo"} onClick={() => setBookingMode("solo")} className={modeBtn(bookingMode === "solo")}>
+                  1 person / unit
+                </button>
+                <button type="button" aria-pressed={bookingMode === "team_unit"} onClick={() => setBookingMode("team_unit")} className={modeBtn(bookingMode === "team_unit")}>
+                  1 team / unit
+                </button>
+                <button type="button" aria-pressed={bookingMode === "seats"} onClick={() => setBookingMode("seats")} className={modeBtn(bookingMode === "seats")}>
+                  Shared bench
+                </button>
+              </div>
+              <p className="muted text-xs">
+                {bookingMode === "solo"
+                  ? "One student books one unit alone. No seat-count picker is shown."
+                  : bookingMode === "team_unit"
+                    ? "One person reserves the whole unit for their team and lists teammates (or shares a join link) so teammates get reminders and don't double-book."
+                    : "Open bench: multiple students or teams can share one unit up to the seat limit."}
               </p>
+              {initMode === "seats" && bookingMode !== "seats" && (
+                <p className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
+                  Switching from shared bench to 1 booking per unit will not cancel existing multi-seat bookings; those already-booked benches stay full and new bookings follow the new rule.
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {bookingMode === "seats" && (
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-seats`}>Students per bench</label>
+                  <input
+                    id={`${uid}-seats`}
+                    name="seats_per_turn"
+                    type="number"
+                    min={2}
+                    max={50}
+                    required
+                    value={seatsText}
+                    onChange={(e) => setSeatsText(e.target.value)}
+                    className={`${field} tabular-nums`}
+                  />
+                </div>
+              )}
+              {bookingMode === "team_unit" && (
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-team-size`}>Max people per team</label>
+                  <input
+                    id={`${uid}-team-size`}
+                    name="max_team_size"
+                    type="number"
+                    min={2}
+                    max={50}
+                    required
+                    value={maxTeamText}
+                    onChange={(e) => setMaxTeamText(e.target.value)}
+                    className={`${field} tabular-nums`}
+                  />
+                </div>
+              )}
+              <div>
+                <label className="label text-xs" htmlFor={`${uid}-turns-needed`}>
+                  Turns needed per {bookingMode === "team_unit" ? "team" : "student"}
+                </label>
+                <input
+                  id={`${uid}-turns-needed`}
+                  name="turns_needed"
+                  type="number"
+                  min={1}
+                  max={20}
+                  required
+                  value={turnsNeededText}
+                  onChange={(e) => setTurnsNeededText(e.target.value)}
+                  className={`${field} tabular-nums`}
+                />
+                <p className="muted mt-1 text-[11px]">Used for the Capacity forecast (e.g. 2 if this hardware covers Labs 1 &amp; 2).</p>
+              </div>
             </div>
 
             <div>

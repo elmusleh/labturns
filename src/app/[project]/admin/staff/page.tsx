@@ -50,7 +50,9 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
               <h2 id="s-staff" className="text-xl font-semibold">Staff</h2>
               <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">{list.length}</span>
             </div>
-            <p className="muted mt-1 text-sm">Staff can manage everything in this lab. Each person decides whether they appear on the Lab contact page.</p>
+            <p className="muted mt-1 text-sm">
+              Staff have full admin access to this lab (you can add, edit, or remove staff here as long as at least one remains). Each person decides whether they appear on the public Lab contact page.
+            </p>
           </div>
           <div className="no-print">
             <AddStaffModal action={addAdmin} allowedDomains={project.allowed_domains} titleSuggestions={titleSuggestions} />
@@ -130,7 +132,9 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 id="s-contact" className="text-xl font-semibold">Lab contact</h2>
-            <p className="muted mt-1 text-sm">What students see on the Lab contact page. Emails to students reply to the coordinator.</p>
+            <p className="muted mt-1 text-sm">
+              What students see on the Lab contact page. Choosing a Coordinator only sets the contact email and Reply-To address — it does not add or remove admin access.
+            </p>
           </div>
           <div className="no-print flex flex-wrap items-center gap-2">
             <Link className="btn-secondary btn-sm" href={`${base}/contact`}>View page</Link>

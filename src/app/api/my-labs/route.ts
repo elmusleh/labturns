@@ -19,25 +19,19 @@ export async function GET(request: NextRequest) {
   const currentSlug = request.nextUrl.searchParams.get("current")?.trim().toLowerCase() || null;
   const allProjects = await listProjectsSummary();
 
-  let staffOf = new Set<string>();
-  let memberOf = new Set<string>();
-  let bookedIn = new Set<string>();
+  const admin = createAdminClient();
+  const email = user.email.toLowerCase();
+  const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
+    admin.from("project_staff").select("project_id").eq("email", email),
+    admin.from("project_members").select("project_id").eq("user_id", user.id),
+    admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active"),
+  ]);
+  const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
+  const memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
+  const bookedIn = new Set((bookingRows ?? []).map((r) => r.project_id));
 
-  if (!user.isPlatformAdmin) {
-    const admin = createAdminClient();
-    const email = user.email.toLowerCase();
-    const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
-      admin.from("project_staff").select("project_id").eq("email", email),
-      admin.from("project_members").select("project_id").eq("user_id", user.id),
-      admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active"),
-    ]);
-    staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
-    memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
-    bookedIn = new Set((bookingRows ?? []).map((r) => r.project_id));
-  }
-
-  const canManage = (id: string) => user.isPlatformAdmin || staffOf.has(id);
-
+  // Keep the top-left switcher personal even for platform admins: show labs you are staff/member/booked in,
+  // plus whichever lab is currently open in the URL (never clutter with every student sandbox-* demo).
   const labs: SwitcherLab[] = allProjects
     .filter((p) => p.status !== "archived")
     .filter(
@@ -45,9 +39,9 @@ export async function GET(request: NextRequest) {
         (currentSlug !== null && p.project_slug === currentSlug) ||
         memberOf.has(p.id) ||
         bookedIn.has(p.id) ||
-        canManage(p.id),
+        staffOf.has(p.id),
     )
-    .filter((p) => p.status !== "draft" || canManage(p.id))
+    .filter((p) => p.status !== "draft" || staffOf.has(p.id) || (user.isPlatformAdmin && currentSlug === p.project_slug))
     .sort(
       (a, b) =>
         Number(Boolean(currentSlug && b.project_slug === currentSlug)) -

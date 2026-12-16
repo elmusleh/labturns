@@ -240,7 +240,7 @@ export function LabSwitcher({
         id={menuId}
         role="menu"
         aria-hidden={!open}
-        className={`absolute left-0 right-0 top-full z-40 -mt-px flex w-full origin-top flex-col gap-1 rounded-b-xl border border-line-strong bg-surface p-2 shadow-xl transition-all duration-150 ease-out ${
+        className={`absolute left-0 top-full z-40 -mt-px flex min-w-full w-max max-w-[min(20rem,calc(100vw-2rem))] origin-top flex-col gap-1 rounded-b-xl rounded-tr-xl border border-line-strong bg-surface p-2 shadow-xl transition-all duration-150 ease-out ${
           open
             ? "pointer-events-auto translate-y-0 scale-y-100 opacity-100"
             : "pointer-events-none -translate-y-1 scale-y-95 opacity-0"

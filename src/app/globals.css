@@ -287,7 +287,9 @@ details > summary svg {
 }
 
 @media print {
+  @page { size: A4; margin: 10mm; }
   .no-print { display: none !important; }
   body { background: #fff; color: #000; }
   .card, .table-wrap { border-color: #999; box-shadow: none; }
+  .table-card { break-inside: avoid; page-break-inside: avoid; box-shadow: none; background: #fff; color: #000; }
 }

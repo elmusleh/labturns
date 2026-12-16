@@ -209,3 +209,52 @@ describe("estimateTurnCount", () => {
   });
 });
 
+
+describe("holiday exclusions in generateOccurrences", () => {
+  it("skips single-day holidays and multi-day breaks without consuming endsCount", () => {
+    const rule: RecurrenceRule = {
+      freq: "weekly",
+      interval: 1,
+      weekdays: [3], // Wednesdays
+      startDate: "2026-12-16",
+      endsType: "count",
+      endsCount: 4,
+    };
+    const dates = generateOccurrences(rule, {
+      maxDate: "2027-03-01",
+      maxCount: 10,
+      excludedRanges: [
+        { start: "2026-12-23", end: "2027-01-03" }, // skips Dec 23 & Dec 30
+        { start: "2027-01-13", end: "2027-01-13" }, // single-day holiday
+      ],
+    });
+    expect(dates).toEqual([
+      "2026-12-16",
+      "2027-01-06",
+      "2027-01-20",
+      "2027-01-27",
+    ]);
+  });
+
+  it("skips holiday ranges for until-date weekly series", () => {
+    const rule: RecurrenceRule = {
+      freq: "weekly",
+      interval: 1,
+      weekdays: [2, 4], // Tue, Thu
+      startDate: "2026-12-15",
+      endsType: "until",
+      endsOn: "2027-01-07",
+    };
+    const dates = generateOccurrences(rule, {
+      maxDate: "2027-02-01",
+      maxCount: 20,
+      excludedRanges: [{ start: "2026-12-22", end: "2027-01-03" }],
+    });
+    expect(dates).toEqual([
+      "2026-12-15",
+      "2026-12-17",
+      "2027-01-05",
+      "2027-01-07",
+    ]);
+  });
+});

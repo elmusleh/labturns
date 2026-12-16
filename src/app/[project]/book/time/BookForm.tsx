@@ -34,16 +34,30 @@ type Props = {
   preselectSeats?: number;
   /** Optional unit specs per hardware group (only for groups with allow_unit_choice enabled). */
   unitSpecsByGroup?: Record<string, { id: string; label: string; note: string | null }[]>;
+  /** Optional emails of teammates from the student's most recent team booking in this lab. */
+  recentTeammates?: string[];
   ret: string;
   /** When moving an existing booking: its id and how many people it is for. */
   move?: { id: string; seats: number; hardwareId: string };
 };
 
 /**
- * 1. Hardware. 2. How many people (for new bookings). 3. Group (smart best-fit default, never forced).
- * Groups stay open until full: teammates can also book the same letter themselves.
+ * 1. Hardware. 2. How many people (only for multi-seat open benches). 3. Group (smart best-fit default).
+ * For `team_unit` hardware, includes an optional teammate email list (with 1-click reuse from last booking).
  */
-export function BookForm({ sessionId, at, hardware, groups, preselect, preselectHw, preselectSeats, unitSpecsByGroup = {}, ret, move }: Props) {
+export function BookForm({
+  sessionId,
+  at,
+  hardware,
+  groups,
+  preselect,
+  preselectHw,
+  preselectSeats,
+  unitSpecsByGroup = {},
+  recentTeammates = [],
+  ret,
+  move,
+}: Props) {
   const pre = groups.find((g) => g.letter === preselect);
   const validPreHw = preselectHw && hardware.some((h) => h.groupId === preselectHw && h.units > 0) ? preselectHw : undefined;
   // Largest group at this time (before hardware is chosen); afterwards the chosen hardware's own size.
@@ -53,10 +67,13 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
   const [seats, setSeats] = useState(initialSeats);
   const [picked, setPicked] = useState(preselect ?? "");
   const [kitId, setKitId] = useState("");
+  const [teammatesText, setTeammatesText] = useState("");
 
   const hw = hardware.find((h) => h.groupId === hwId);
   const maxGroupCap = hw ? hw.seats : anyGroupCap;
-  const need = move?.seats ?? seats;
+  const isTeamUnit = hw?.bookingMode === "team_unit";
+  const showSeatPicker = !move && maxGroupCap > 1;
+  const need = move?.seats ?? (showSeatPicker ? seats : 1);
   const group = hw
     ? kitId
       ? groups.find((candidate) => !candidate.turnId && !groupBlocker(candidate, hw, need))
@@ -67,6 +84,9 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
     ? groups.reduce((n, g) => n + (g.turnId && g.hardwareId === hw.groupId ? g.free : 0), 0) + hw.unitsFree * maxGroupCap
     : 0;
 
+  const pickGroupStep = showSeatPicker ? 3 : 2;
+  const maxExtraTeammates = Math.max(1, (hw?.maxTeamSize ?? 5) - 1);
+
   return (
     <form action={move ? moveBooking : bookGroup} className="card flex flex-col gap-6">
       <input type="hidden" name="return" value={ret} />
@@ -76,7 +96,7 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
       <input type="hidden" name="kitId" value={kitId} />
       <input type="hidden" name="letter" value={group?.letter ?? ""} />
       {move && <input type="hidden" name="moveId" value={move.id} />}
-      {move && <input type="hidden" name="seats" value={move.seats} />}
+      {(move || !showSeatPicker) && <input type="hidden" name="seats" value={need} />}
 
       <div>
         <label className="label" htmlFor="hardware">1. Which hardware will you use?</label>
@@ -126,7 +146,7 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
         )}
       </div>
 
-      {!move && (
+      {showSeatPicker && (
         <div className={hw ? "" : "opacity-60"}>
           <label className="label" htmlFor="seats">2. How many people are you booking for?</label>
           <select
@@ -151,7 +171,7 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
       )}
 
       <fieldset disabled={!hw} className={hw ? "" : "opacity-60"}>
-        <legend className="label">{move ? "2. Pick a group" : "3. Pick a group"}</legend>
+        <legend className="label">{pickGroupStep}. Pick a group</legend>
         {!hw ? (
           <p className="muted text-sm">Choose your hardware first. Then you see which groups can take it.</p>
         ) : (
@@ -159,7 +179,11 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
             <p className="muted mb-2 text-sm">
               {kitId
                 ? `Choose an empty group for this specific ${hw.short}. Existing groups already have their own unit.`
-                : `Each letter is one ${hw.short} for up to ${maxGroupCap} people. Join one that already uses the ${hw.short} or start an empty one.`}
+                : isTeamUnit
+                  ? `Each letter reserves one ${hw.short} exclusively for your team (up to ${hw.maxTeamSize ?? 5} people). Pick an empty group.`
+                  : maxGroupCap === 1
+                    ? `Each letter reserves one ${hw.short} for this turn. Pick an empty group.`
+                    : `Each letter is one ${hw.short} for up to ${maxGroupCap} people. Join one that already uses the ${hw.short} or start an empty one.`}
             </p>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
               {groups.map((g) => {
@@ -187,7 +211,7 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
                     <Boxes total={g.total} taken={g.taken} />
                     <span className={`inline-flex items-center gap-1.5 text-xs ${blocker ? "muted" : "font-semibold text-fg"}`}>
                       {!blocker && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-good-dot" />}
-                      {blocker ?? `${g.free} free`}
+                      {blocker ?? (g.total === 1 ? "free" : `${g.free} free`)}
                     </span>
                   </label>
                 );
@@ -195,8 +219,11 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
             </div>
             {group && (
               <p className="muted mt-2 text-xs">
-                Group {group.letter} has {group.free} free {group.free === 1 ? "place" : "places"}
-                {group.taken > 0 ? ` (${group.taken} already booked)` : " (empty bench)"}. Teammates can also book group {group.letter} themselves; it is full at {group.turnId ? group.total : hw.seats}.
+                {isTeamUnit
+                  ? `Group ${group.letter} reserves one ${hw.short} exclusively for your team. Add teammates below or share a team link after booking so nobody double-books.`
+                  : maxGroupCap === 1
+                    ? `Group ${group.letter} reserves one ${hw.short} for this turn.`
+                    : `Group ${group.letter} has ${group.free} free ${group.free === 1 ? "place" : "places"}${group.taken > 0 ? ` (${group.taken} already booked)` : " (empty bench)"}. Teammates can also book group ${group.letter} themselves; it is full at ${group.turnId ? group.total : hw.seats}.`}
               </p>
             )}
             {!group && fragmented && (
@@ -228,12 +255,47 @@ export function BookForm({ sessionId, at, hardware, groups, preselect, preselect
         )}
       </fieldset>
 
+      {!move && isTeamUnit && (
+        <div className="flex flex-col gap-2 border-t border-line pt-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <label className="label" htmlFor="teammates">
+              {pickGroupStep + 1}. Teammates <span className="muted font-normal">(optional, up to {maxExtraTeammates})</span>
+            </label>
+            {recentTeammates.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setTeammatesText(recentTeammates.slice(0, maxExtraTeammates).join("\n"))}
+                className="link text-xs font-semibold"
+              >
+                Use teammates from last booking ({Math.min(recentTeammates.length, maxExtraTeammates)})
+              </button>
+            )}
+          </div>
+          <textarea
+            id="teammates"
+            name="teammates"
+            rows={2}
+            value={teammatesText}
+            onChange={(e) => setTeammatesText(e.target.value)}
+            placeholder="teammate1@uni.edu, teammate2@uni.edu (one per line or comma-separated)"
+            className="field !min-h-[4.25rem] !py-2 text-sm"
+          />
+          <p className="muted text-xs">
+            Listed teammates see this booking in <b>My bookings</b>, receive reminders, and won&apos;t accidentally book a second slot. You can also add teammates or share a join link afterwards.
+          </p>
+        </div>
+      )}
+
       {group && hw ? (
         <SubmitButton pendingLabel={move ? "Moving…" : "Booking…"}>
-          {move ? `Move my booking to group ${group.letter}` : `Book group ${group.letter} · ${hw.name.toLowerCase()}`}
+          {move
+            ? `Move my booking to group ${group.letter}`
+            : isTeamUnit
+              ? `Book group ${group.letter} for my team · ${hw.name.toLowerCase()}`
+              : `Book group ${group.letter} · ${hw.name.toLowerCase()}`}
         </SubmitButton>
       ) : (
-        <p className="muted text-sm">{hw ? "Adjust the number of people above or pick another time." : "Choose your hardware to continue."}</p>
+        <p className="muted text-sm">{hw ? (showSeatPicker ? "Adjust the number of people above or pick another time." : "All units are taken at this time — pick another time.") : "Choose your hardware to continue."}</p>
       )}
     </form>
   );

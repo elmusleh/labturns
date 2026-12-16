@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { SubmitButton } from "@/components/SubmitButton";
+import type { BookingMode } from "@/lib/schedule";
 
 type Props = {
   action: (formData: FormData) => Promise<void>;
@@ -12,7 +13,7 @@ type Props = {
 
 /**
  * Modal for adding a new hardware type and its initial physical units.
- * Matches AddSessionModal's <dialog> design and keyboard/backdrop behavior.
+ * Lets staff choose clearly between 1 person per unit, 1 team per unit, or a shared open bench.
  */
 export function AddHardwareModal({ action, defaultSeats }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -20,21 +21,27 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
   const uid = useId();
   const headingId = `${uid}-heading`;
 
+  const initMode: BookingMode = defaultSeats === 1 ? "solo" : "seats";
   const [name, setName] = useState("");
   const [labs, setLabs] = useState("");
   const [units, setUnits] = useState("1");
   const [note, setNote] = useState("");
-  const [seats, setSeats] = useState(defaultSeats ? String(defaultSeats) : "");
+  const [bookingMode, setBookingMode] = useState<BookingMode>(initMode);
+  const [seats, setSeats] = useState(defaultSeats && defaultSeats > 1 ? String(defaultSeats) : "5");
+  const [maxTeamSize, setMaxTeamSize] = useState("5");
 
   const unitCount = Math.max(0, Math.min(50, Math.trunc(Number(units) || 0)));
-  const seatCount = Math.max(0, Math.min(50, Math.trunc(Number(seats) || 0)));
+  const seatCount = bookingMode === "seats" ? Math.max(2, Math.min(50, Math.trunc(Number(seats) || 0))) : 1;
+  const teamCap = Math.max(2, Math.min(50, Math.trunc(Number(maxTeamSize) || 5)));
 
   const open = () => {
     setName("");
     setLabs("");
     setUnits("1");
     setNote("");
-    setSeats(defaultSeats ? String(defaultSeats) : "");
+    setBookingMode(initMode);
+    setSeats(defaultSeats && defaultSeats > 1 ? String(defaultSeats) : "5");
+    setMaxTeamSize("5");
     dialog.current?.showModal();
     window.requestAnimationFrame(() => nameInput.current?.focus());
   };
@@ -46,6 +53,11 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
       dialog.current?.close();
     }
   };
+
+  const modeBtn = (active: boolean) =>
+    `flex-1 cursor-pointer rounded-md px-2.5 py-2 text-xs font-semibold transition-colors ${
+      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    }`;
 
   return (
     <>
@@ -60,14 +72,17 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
         onClick={(e) => {
           if (e.target === dialog.current) dialog.current?.close();
         }}
-        className="m-auto max-h-[94dvh] w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl ring-1 ring-black/5 backdrop:bg-black/55 backdrop:backdrop-blur-[2px] sm:w-[min(34rem,calc(100vw-3rem))] dark:ring-white/10"
+        className="m-auto max-h-[94dvh] w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl ring-1 ring-black/5 backdrop:bg-black/55 backdrop:backdrop-blur-[2px] sm:w-[min(36rem,calc(100vw-3rem))] dark:ring-white/10"
       >
         <form action={handleAction} className="flex max-h-[92vh] flex-col">
+          <input type="hidden" name="booking_mode" value={bookingMode} />
+          {bookingMode !== "seats" && <input type="hidden" name="seats_per_turn" value="1" />}
+
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 pt-4 pb-3.5">
             <div className="min-w-0 flex-1">
               <h2 id={headingId} className="text-lg font-bold">Add hardware</h2>
               <p className="muted mt-0.5 text-xs">
-                Each unit in service is one group per time slot; choose how many students share a unit.
+                Each unit in service is one bench per time slot. Choose how students reserve each unit.
               </p>
             </div>
             <button
@@ -81,22 +96,21 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
           </div>
 
           <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
-            <div>
-              <label className="label text-xs" htmlFor={`${uid}-name`}>Hardware name</label>
-              <input
-                ref={nameInput}
-                id={`${uid}-name`}
-                name="name"
-                required
-                maxLength={60}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Inverted pendulum"
-                className="field !min-h-10 !py-1.5 text-sm"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_7.5rem_7.5rem]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.35fr_1fr]">
+              <div>
+                <label className="label text-xs" htmlFor={`${uid}-name`}>Hardware name</label>
+                <input
+                  ref={nameInput}
+                  id={`${uid}-name`}
+                  name="name"
+                  required
+                  maxLength={60}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Inverted pendulum"
+                  className="field !min-h-10 !py-1.5 text-sm"
+                />
+              </div>
               <div>
                 <label className="label text-xs" htmlFor={`${uid}-labs`}>Used for (optional)</label>
                 <input
@@ -109,23 +123,33 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
                   className="field !min-h-10 !py-1.5 text-sm"
                 />
               </div>
-              <div>
-                <label className="label text-xs" htmlFor={`${uid}-seats`}>Students / group</label>
-                <input
-                  id={`${uid}-seats`}
-                  name="seats_per_turn"
-                  type="number"
-                  min={1}
-                  max={50}
-                  required
-                  value={seats}
-                  onChange={(e) => setSeats(e.target.value)}
-                  placeholder="e.g. 5"
-                  className="field !min-h-10 !py-1.5 text-sm tabular-nums"
-                />
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <span className="label text-xs">How each unit is booked</span>
+              <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Booking mode">
+                <button type="button" aria-pressed={bookingMode === "solo"} onClick={() => setBookingMode("solo")} className={modeBtn(bookingMode === "solo")}>
+                  1 person / unit
+                </button>
+                <button type="button" aria-pressed={bookingMode === "team_unit"} onClick={() => setBookingMode("team_unit")} className={modeBtn(bookingMode === "team_unit")}>
+                  1 team / unit
+                </button>
+                <button type="button" aria-pressed={bookingMode === "seats"} onClick={() => setBookingMode("seats")} className={modeBtn(bookingMode === "seats")}>
+                  Shared bench
+                </button>
               </div>
+              <p className="muted text-xs">
+                {bookingMode === "solo"
+                  ? "One student books one unit alone. No seat-count picker is shown."
+                  : bookingMode === "team_unit"
+                    ? "One person books the whole unit exclusively for their team and lists teammates (or shares a join link) so nobody double-books."
+                    : "Open bench: teams book multiple seats together and solo students can fill remaining seats."}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="label text-xs" htmlFor={`${uid}-units`}>Units</label>
+                <label className="label text-xs" htmlFor={`${uid}-units`}>Units in service</label>
                 <input
                   id={`${uid}-units`}
                   name="units"
@@ -138,12 +162,49 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
                   className="field !min-h-10 !py-1.5 text-sm tabular-nums"
                 />
               </div>
+              {bookingMode === "seats" && (
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-seats`}>Students per bench</label>
+                  <input
+                    id={`${uid}-seats`}
+                    name="seats_per_turn"
+                    type="number"
+                    min={2}
+                    max={50}
+                    required
+                    value={seats}
+                    onChange={(e) => setSeats(e.target.value)}
+                    placeholder="e.g. 5"
+                    className="field !min-h-10 !py-1.5 text-sm tabular-nums"
+                  />
+                </div>
+              )}
+              {bookingMode === "team_unit" && (
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-team-size`}>Max people per team</label>
+                  <input
+                    id={`${uid}-team-size`}
+                    name="max_team_size"
+                    type="number"
+                    min={2}
+                    max={50}
+                    required
+                    value={maxTeamSize}
+                    onChange={(e) => setMaxTeamSize(e.target.value)}
+                    className="field !min-h-10 !py-1.5 text-sm tabular-nums"
+                  />
+                </div>
+              )}
             </div>
 
             <p className="muted -mt-2 text-xs tabular-nums">
-              {unitCount > 0
-                ? `Creates ${unitCount} ${unitCount === 1 ? "unit" : "units"}${seatCount ? ` · up to ${unitCount * seatCount} students per time slot` : ""}.`
-                : "Starts with 0 units — you can add units anytime."}
+              {unitCount === 0
+                ? "Starts with 0 units — you can add units anytime."
+                : bookingMode === "team_unit"
+                  ? `Creates ${unitCount} ${unitCount === 1 ? "unit" : "units"} · up to ${unitCount} ${unitCount === 1 ? "team" : "teams"} (of up to ${teamCap}) per time slot.`
+                  : bookingMode === "solo"
+                    ? `Creates ${unitCount} ${unitCount === 1 ? "unit" : "units"} · up to ${unitCount} ${unitCount === 1 ? "student" : "students"} per time slot.`
+                    : `Creates ${unitCount} ${unitCount === 1 ? "unit" : "units"} · up to ${unitCount * seatCount} students per time slot.`}
             </p>
 
             <div>

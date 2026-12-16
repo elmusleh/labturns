@@ -5,10 +5,18 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth";
 import { invalidateScheduleCache } from "@/lib/cache";
-import { isAllowedForProject } from "@/lib/domain";
+import { extractEmails, hasPlusAlias, isAllowedForProject } from "@/lib/domain";
 import { getLabAccess } from "@/lib/public";
 import { ruleCode } from "@/lib/errors";
-import { clearMatchingWaitlist, computeAvailableSeats, notifyWaitlistForBooking, sendBookingConfirmation } from "@/lib/notify";
+import {
+  clearMatchingWaitlist,
+  computeAvailableSeats,
+  notifyTeammatesAdded,
+  notifyTeammatesOfChange,
+  notifyWaitlistForBooking,
+  sendBookingConfirmation,
+} from "@/lib/notify";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { topUpSeriesForSession } from "@/lib/series";
 import { projectPath, rememberProject, requireProject } from "@/lib/project";
 
@@ -71,6 +79,25 @@ export async function bookGroup(formData: FormData) {
   const project = await requireProject();
   await rememberProject(project.id, user.id);
   await clearMatchingWaitlist(user.id, project.id, d.hardwareId, d.sessionId, d.at);
+
+  // Optional teammate emails submitted during a team_unit booking.
+  const rawTeammates = String(formData.get("teammates") ?? "").trim();
+  if (rawTeammates && bookingId) {
+    const { valid } = extractEmails(rawTeammates);
+    const addedMemberIds: string[] = [];
+    for (const email of valid.slice(0, 20)) {
+      if (email === user.email.toLowerCase()) continue;
+      const { data: memberId } = await supabase.rpc("add_booking_member", {
+        p_booking_id: bookingId,
+        p_email: email,
+      });
+      if (memberId) addedMemberIds.push(memberId);
+    }
+    if (addedMemberIds.length > 0) {
+      await notifyTeammatesAdded(bookingId, addedMemberIds);
+    }
+  }
+
   const added = await topUpSeriesForSession(d.sessionId);
   invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
   await sendBookingConfirmation(bookingId);
@@ -88,6 +115,10 @@ export async function moveBooking(formData: FormData) {
   if (!(await sessionInProject(d.sessionId))) redirect(back(ret, { error: "group_not_found" }));
 
   const supabase = await createClient();
+  const { data: oldMembers } = await createAdminClient()
+    .from("booking_members")
+    .select("email")
+    .eq("booking_id", d.moveId);
   const { data: bookingId, error } = await supabase.rpc("move_booking", {
     p_booking_id: d.moveId,
     p_session_id: d.sessionId,
@@ -100,7 +131,15 @@ export async function moveBooking(formData: FormData) {
   const added = await topUpSeriesForSession(d.sessionId);
   invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
   await clearMatchingWaitlist(user.id, project.id, d.hardwareId, d.sessionId, d.at);
-  await notifyWaitlistForBooking(d.moveId, user.id);
+  await Promise.all([
+    notifyWaitlistForBooking(d.moveId, user.id),
+    notifyTeammatesOfChange(
+      d.moveId,
+      (oldMembers ?? []).map((m) => m.email),
+      "moved",
+      bookingId ?? undefined,
+    ),
+  ]);
   const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
   redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=moved` : "/me?ok=moved"));
 }
@@ -157,11 +196,69 @@ export async function cancelBooking(formData: FormData) {
   const ret = await safeReturn(formData.get("return"));
   if (!id.success) redirect(back(ret, { error: "unknown" }));
   const supabase = await createClient();
+  const { data: oldMembers } = await createAdminClient()
+    .from("booking_members")
+    .select("email")
+    .eq("booking_id", id.data);
   const { error } = await supabase.rpc("cancel_booking", { p_booking_id: id.data });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
   invalidateScheduleCache((await requireProject()).id);
-  await notifyWaitlistForBooking(id.data, user.id);
+  await Promise.all([
+    notifyWaitlistForBooking(id.data, user.id),
+    notifyTeammatesOfChange(
+      id.data,
+      (oldMembers ?? []).map((m) => m.email),
+      "cancelled",
+    ),
+  ]);
   redirect(back(ret, { ok: "cancelled" }));
+}
+
+/** Add one or more teammate emails to an active team_unit booking from Manage booking. */
+export async function addBookingTeammate(formData: FormData) {
+  const user = await requireUser();
+  const bookingId = uuid.safeParse(formData.get("bookingId"));
+  const ret = await safeReturn(formData.get("return"));
+  if (!bookingId.success) redirect(back(ret, { error: "unknown" }));
+  const raw = String(formData.get("email") ?? "").trim();
+  const { valid, invalid } = extractEmails(raw);
+  if (valid.length === 0) {
+    const hasAlias = invalid.some((s) => hasPlusAlias(s));
+    redirect(back(ret, { error: hasAlias ? "email_alias_not_allowed" : "invalid_email" }));
+  }
+
+  const supabase = await createClient();
+  const addedIds: string[] = [];
+  let firstError: string | null = null;
+  for (const email of valid.slice(0, 10)) {
+    const { data: memberId, error } = await supabase.rpc("add_booking_member", {
+      p_booking_id: bookingId.data,
+      p_email: email,
+    });
+    if (error) {
+      if (!firstError) firstError = ruleCode(error);
+    } else if (memberId) {
+      addedIds.push(memberId);
+    }
+  }
+  if (addedIds.length === 0) {
+    redirect(back(ret, { error: firstError ?? "unknown" }));
+  }
+  if (user) await notifyTeammatesAdded(bookingId.data, addedIds);
+  redirect(back(ret, { ok: "teammate_added" }));
+}
+
+/** Remove a teammate from a booking (owner removes teammate, or teammate leaves on their own). */
+export async function removeBookingTeammate(formData: FormData) {
+  await requireUser();
+  const memberId = uuid.safeParse(formData.get("memberId"));
+  const selfLeave = formData.get("selfLeave") === "yes";
+  const ret = await safeReturn(formData.get("return"));
+  if (!memberId.success) redirect(back(ret, { error: "unknown" }));
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("remove_booking_member", { p_member_id: memberId.data });
+  if (error) redirect(back(ret, { error: ruleCode(error) }));
+  redirect(back(ret, { ok: selfLeave ? "team_left" : "teammate_removed" }));
 }
 
 /**

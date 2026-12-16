@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { projectLabel } from "@/lib/brand";
+import { deriveDisplayName, formatEmailListNames } from "@/lib/display-name";
 import { buildAdminExportWorkbook, safeCell, type AdminBookingExportRow } from "@/lib/excel";
 import { projectForSegment } from "@/lib/project";
 import { getPublicSchedule } from "@/lib/public";
@@ -27,6 +28,7 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   const url = new URL(req.url);
   const scope = url.searchParams.get("scope") === "all" ? "all" : "upcoming";
   const format = url.searchParams.get("format") === "xlsx" ? "xlsx" : "csv";
+  const includeNames = url.searchParams.get("names") !== "0";
   const rawSession = url.searchParams.get("session");
   const sessionId = rawSession && /^[0-9a-f-]{36}$/i.test(rawSession) ? rawSession : null;
 
@@ -34,7 +36,7 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   let query = supabase
     .from("bookings")
     .select(
-      "id, kind, seats, open_to_join, admin_note, user_id, lab:labs(title), turn:turns!inner(session_id, starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
+      "id, kind, seats, open_to_join, admin_note, user_id, booking_members(email), lab:labs(title), turn:turns!inner(session_id, starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
     )
     .eq("project_id", p.id)
     .eq("status", "active");
@@ -54,6 +56,7 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
     open_to_join: boolean;
     admin_note: string | null;
     user_id: string | null;
+    booking_members?: { email: string }[];
     lab: { title: string } | null;
     turn: {
       starts_at: string;
@@ -72,19 +75,26 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   const { data: emails } = ids.length ? await createAdminClient().rpc("emails_for_users", { p_ids: ids }) : { data: [] };
   const emailOf = new Map((emails ?? []).map((e) => [e.user_id, e.email]));
 
-  const rows: AdminBookingExportRow[] = rawRows.map((r) => ({
-    startsAt: r.turn.starts_at,
-    endsAt: r.turn.ends_at,
-    groupLetter: r.turn.letter ?? "",
-    hardware: r.turn.kit?.lab_group?.name ? splitGroupName(r.turn.kit.lab_group.name).name : "",
-    kit: r.turn.kit?.label ?? "",
-    lab: r.lab?.title ?? "",
-    seats: r.seats,
-    kind: r.kind,
-    openToJoin: r.open_to_join,
-    email: r.user_id ? emailOf.get(r.user_id) ?? "" : "",
-    note: r.admin_note ?? "",
-  }));
+  const rows: AdminBookingExportRow[] = rawRows.map((r) => {
+    const email = r.user_id ? emailOf.get(r.user_id) ?? "" : "";
+    const teammateList = (r.booking_members ?? []).map((m) => m.email);
+    return {
+      startsAt: r.turn.starts_at,
+      endsAt: r.turn.ends_at,
+      groupLetter: r.turn.letter ?? "",
+      hardware: r.turn.kit?.lab_group?.name ? splitGroupName(r.turn.kit.lab_group.name).name : "",
+      kit: r.turn.kit?.label ?? "",
+      lab: r.lab?.title ?? "",
+      seats: r.seats,
+      kind: r.kind,
+      openToJoin: r.open_to_join,
+      email,
+      studentName: includeNames ? deriveDisplayName(email) : "",
+      teammates: teammateList.join(", "),
+      teammateNames: includeNames ? formatEmailListNames(teammateList) : "",
+      note: r.admin_note ?? "",
+    };
+  });
 
   const tz = p.timezone;
   const dateStamp = berlinDay(new Date(), tz);
@@ -96,7 +106,7 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
     const schedRows = await getPublicSchedule(berlinMidnight(addDays(today, -60), tz), berlinMidnight(addDays(today, 139), tz), p.id, { fresh: true });
     const allDays = groupDays(schedRows, now, tz);
     const days = sessionId ? allDays.filter((d) => d.sessionId === sessionId) : scope === "all" ? allDays : allDays.filter((d) => !d.past);
-    const buf = await buildAdminExportWorkbook(projectLabel(p), rows, days, tz);
+    const buf = await buildAdminExportWorkbook(projectLabel(p), rows, days, tz, { includeNames });
     return new NextResponse(new Uint8Array(buf), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -107,20 +117,43 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   }
 
   const lines = [
-    ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Student email", "Note"].map(csv).join(","),
+    (includeNames
+      ? ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Name (from email)", "Student email", "Teammate names", "Teammates", "Note"]
+      : ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Student email", "Teammates", "Note"]
+    )
+      .map(csv)
+      .join(","),
     ...rows.map((r) =>
-      [
-        formatShortDay(r.startsAt, tz),
-        formatRange(r.startsAt, r.endsAt, tz),
-        r.groupLetter ? `Group ${r.groupLetter}` : "",
-        r.hardware,
-        r.kit,
-        r.seats,
-        r.kind,
-        r.openToJoin ? "yes" : "no",
-        r.email,
-        r.note,
-      ]
+      (includeNames
+        ? [
+            formatShortDay(r.startsAt, tz),
+            formatRange(r.startsAt, r.endsAt, tz),
+            r.groupLetter ? `Group ${r.groupLetter}` : "",
+            r.hardware,
+            r.kit,
+            r.seats,
+            r.kind,
+            r.openToJoin ? "yes" : "no",
+            r.studentName ?? "",
+            r.email,
+            r.teammateNames ?? "",
+            r.teammates ?? "",
+            r.note,
+          ]
+        : [
+            formatShortDay(r.startsAt, tz),
+            formatRange(r.startsAt, r.endsAt, tz),
+            r.groupLetter ? `Group ${r.groupLetter}` : "",
+            r.hardware,
+            r.kit,
+            r.seats,
+            r.kind,
+            r.openToJoin ? "yes" : "no",
+            r.email,
+            r.teammates ?? "",
+            r.note,
+          ]
+      )
         .map(csv)
         .join(","),
     ),

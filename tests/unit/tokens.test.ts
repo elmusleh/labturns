@@ -20,6 +20,14 @@ describe("signed email-link tokens", () => {
     expect(verifyToken(t, "another-secret")).toBeNull();
     expect(verifyToken("garbage", secret)).toBeNull();
   });
+  it("supports join_team and leave_team tokens and requires member id on leave_team", () => {
+    const join = signToken({ b: "b-1", a: "join_team", exp: Date.now() + 60_000 }, secret);
+    expect(verifyToken(join, secret)?.a).toBe("join_team");
+    const leave = signToken({ b: "b-1", a: "leave_team", m: "m-1", exp: Date.now() + 60_000 }, secret);
+    expect(verifyToken(leave, secret)).toMatchObject({ b: "b-1", a: "leave_team", m: "m-1" });
+    const leaveMissingM = signToken({ b: "b-1", a: "leave_team", exp: Date.now() + 60_000 }, secret);
+    expect(verifyToken(leaveMissingM, secret)).toBeNull();
+  });
   it("hashes rate-limit keys deterministically without exposing input", () => {
     expect(hashKey("a@b.de", secret)).toBe(hashKey("a@b.de", secret));
     expect(hashKey("a@b.de", secret)).not.toContain("a@b");

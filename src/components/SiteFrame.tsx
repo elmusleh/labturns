@@ -41,6 +41,7 @@ async function Nav({ slug }: { slug: string | null }) {
       signedIn={Boolean(user)}
       email={user?.email ?? null}
       isAdmin={Boolean(user?.isAdmin)}
+      teamsEnabled={Boolean(matched && matched.teams_mode !== "off")}
     />
   );
 }

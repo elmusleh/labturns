@@ -25,7 +25,7 @@ import {
   shouldShowPageSize,
 } from "@/lib/admin-prefs";
 import { projectPath, requireProject } from "@/lib/project";
-import { splitGroupName } from "@/lib/schedule";
+import { splitGroupName, type BookingMode } from "@/lib/schedule";
 import { createClient } from "@/lib/supabase/server";
 import {
   addLabGroup,
@@ -258,13 +258,36 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                 const inService = groupKits.filter((k) => k.available).length;
                 const outOfService = groupKits.length - inService;
                 const { name: cleanName, labs: labsLabel } = splitGroupName(g.name);
+                const mode: BookingMode =
+                  g.booking_mode === "team_unit" || g.booking_mode === "solo" ? g.booking_mode : g.seats_per_turn === 1 ? "solo" : "seats";
+                const modeSummary =
+                  mode === "team_unit"
+                    ? `1 team / unit (up to ${g.max_team_size})`
+                    : mode === "solo"
+                      ? "1 person / unit"
+                      : `${g.seats_per_turn} students / bench`;
+                const slotSummary =
+                  inService === 0
+                    ? ""
+                    : mode === "team_unit"
+                      ? ` · up to ${inService} ${inService === 1 ? "team" : "teams"} per slot`
+                      : ` · up to ${inService * g.seats_per_turn} per slot`;
                 const edit = (
                   <EditHardwareModal
-                    key={`${g.id}-${inService}-${g.seats_per_turn}-${g.name}-${g.note ?? ""}-${g.allow_unit_choice}`}
+                    key={`${g.id}-${inService}-${g.seats_per_turn}-${mode}-${g.max_team_size}-${g.turns_needed}-${g.name}-${g.note ?? ""}-${g.allow_unit_choice}`}
                     action={updateLabGroup}
                     labGroupId={g.id}
                     seatsPerTurn={g.seats_per_turn}
-                    initial={{ name: cleanName, labs: labsLabel ?? "", note: g.note ?? "", inService, allowUnitChoice: g.allow_unit_choice }}
+                    initial={{
+                      name: cleanName,
+                      labs: labsLabel ?? "",
+                      note: g.note ?? "",
+                      inService,
+                      allowUnitChoice: g.allow_unit_choice,
+                      bookingMode: mode,
+                      maxTeamSize: g.max_team_size,
+                      turnsNeeded: g.turns_needed,
+                    }}
                     dangerAction={
                       <Confirm label="Delete hardware" title={`Delete ${cleanName}?`}>
                         <p>
@@ -290,8 +313,8 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                       </div>
                       <span className="muted text-sm tabular-nums">
                         <b className="text-fg">{inService}</b> in service{outOfService > 0 ? ` · ${outOfService} out` : ""}
-                        {` · ${g.seats_per_turn} per group`}
-                        {inService > 0 ? ` · ${inService * g.seats_per_turn} per slot` : ""}
+                        {` · ${modeSummary}`}
+                        {slotSummary}
                       </span>
                       <div className="self-start sm:self-auto">{edit}</div>
                     </li>
@@ -319,8 +342,8 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                       <p className="muted text-sm tabular-nums">
                         <b className="text-fg">{inService}</b> {inService === 1 ? "unit" : "units"} in service
                         {outOfService > 0 ? ` · ${outOfService} out of service` : ""}
-                        {` · ${g.seats_per_turn} ${g.seats_per_turn === 1 ? "student" : "students"} per group`}
-                        {inService > 0 ? ` · up to ${inService * g.seats_per_turn} per slot` : ""}
+                        {` · ${modeSummary}`}
+                        {slotSummary}
                       </p>
                     </div>
                     {g.note && (

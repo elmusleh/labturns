@@ -99,15 +99,17 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
     bookingCountByProject.set(b.project_id, (bookingCountByProject.get(b.project_id) ?? 0) + 1);
   }
 
-  const canManage = (id: string) => user.isPlatformAdmin || staffOf.has(id);
+  const isDirectStaff = (id: string) => staffOf.has(id);
   const activeProjects = projects.filter((p) => p.status !== "archived");
 
+  // Only show labs where the user is explicitly listed in project_staff under "Administering".
+  // Never list other users' labs or student sandbox-* demos — even for platform admins.
   const adminLabs = activeProjects
-    .filter((p) => canManage(p.id))
+    .filter((p) => isDirectStaff(p.id))
     .sort((a, b) => a.course_name.localeCompare(b.course_name));
 
   const joinedLabs = activeProjects
-    .filter((p) => !canManage(p.id) && p.status !== "draft" && (memberOf.has(p.id) || bookingCountByProject.has(p.id)))
+    .filter((p) => !isDirectStaff(p.id) && p.status !== "draft" && (memberOf.has(p.id) || bookingCountByProject.has(p.id)))
     .sort((a, b) => a.course_name.localeCompare(b.course_name));
 
   const adminTotalPages = Math.max(1, Math.ceil(adminLabs.length / PAGE_SIZE));

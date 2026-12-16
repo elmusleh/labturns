@@ -1,5 +1,7 @@
 import { berlinDay } from "@/lib/time";
 
+export type BookingMode = "solo" | "team_unit" | "seats";
+
 /** One row of `public_schedule()`: one unit's turn with seat counts, no names. */
 export type ScheduleRow = {
   turn_id: string;
@@ -24,6 +26,10 @@ export type ScheduleRow = {
   closed: boolean;
   /** Group letter while the unit has bookings; null when free. */
   letter: string | null;
+  /** solo = 1 person/unit; team_unit = 1 team/unit; seats = shared open bench. */
+  booking_mode?: BookingMode;
+  /** Max team members (including primary booker) when booking_mode === "team_unit". */
+  max_team_size?: number;
 };
 
 /** One hardware type at one time. */
@@ -38,8 +44,12 @@ export type HardwareAtTime = {
   units: number;
   /** Units nobody has booked yet: each can start a new group. */
   unitsFree: number;
-  /** Students one group of this hardware holds. */
+  /** Students one group of this hardware holds (1 for solo / team_unit). */
   seats: number;
+  /** Booking mode for this hardware type. */
+  bookingMode?: BookingMode;
+  /** Max team size when bookingMode === "team_unit". */
+  maxTeamSize?: number;
 };
 
 /**
@@ -128,7 +138,19 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
   const hardware = new Map<string, HardwareAtTime>();
   for (const r of rows) {
     const { name, labs } = splitGroupName(r.lab_group);
-    const h = hardware.get(r.lab_group_id) ?? { groupId: r.lab_group_id, name, short: shortWord(name), labs, sort: r.lab_group_sort, units: 0, unitsFree: 0, seats: r.seats_total };
+    const mode: BookingMode = r.booking_mode ?? (r.seats_total === 1 ? "solo" : "seats");
+    const h = hardware.get(r.lab_group_id) ?? {
+      groupId: r.lab_group_id,
+      name,
+      short: shortWord(name),
+      labs,
+      sort: r.lab_group_sort,
+      units: 0,
+      unitsFree: 0,
+      seats: r.seats_total,
+      bookingMode: mode,
+      maxTeamSize: r.max_team_size ?? 5,
+    };
     if (r.kit_available) {
       h.units += 1;
       if (!r.letter && r.seats_taken === 0) h.unitsFree += 1;

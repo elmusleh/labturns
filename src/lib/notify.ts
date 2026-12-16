@@ -10,8 +10,8 @@ import { googleCalendarUrl } from "@/lib/ics";
 import { groupDays, type ScheduleRow } from "@/lib/schedule";
 import { filterEligibleWaitlist, isOfferedInSlot, maxFreeSeatsForHardware } from "@/lib/waitlist";
 
-type ProjectRef = { id: string; project_slug: string; course_name: string; course_code: string; term_label: string; waitlist_enabled: boolean; coordinator_email: string | null; timezone: string };
-const PROJECT_REF = "project:projects(id, project_slug, course_name, course_code, term_label, waitlist_enabled, coordinator_email, timezone)";
+type ProjectRef = { id: string; project_slug: string; course_name: string; course_code: string; term_label: string; waitlist_enabled: boolean; notify_teammates?: boolean; coordinator_email: string | null; timezone: string };
+const PROJECT_REF = "project:projects(id, project_slug, course_name, course_code, term_label, waitlist_enabled, notify_teammates, coordinator_email, timezone)";
 
 /** "[MRO-M-1] …" subject, project in the footer, and per-lab Reply-To (works without a URL, e.g. in cron). */
 function forProject(email: Email, p: ProjectRef | null | undefined): Email {
@@ -43,6 +43,83 @@ export function manageUrl(bookingId: string, turnEndsAt: string): string {
 export function claimUrl(bookingId: string, turnEndsAt: string): string {
   const exp = new Date(turnEndsAt).getTime();
   return `${env.siteUrl()}/claim/${signToken({ b: bookingId, a: "claim", exp }, env.appSecret())}`;
+}
+
+/** Signed link a team_unit booker can share so teammates attach themselves as co-attendees on the turn. */
+export function joinTeamUrl(bookingId: string, turnEndsAt: string): string {
+  const exp = new Date(turnEndsAt).getTime();
+  return `${env.siteUrl()}/claim/${signToken({ b: bookingId, a: "join_team", exp }, env.appSecret())}`;
+}
+
+/** Signed 1-click link letting a listed teammate remove themselves from a team booking without signing in. */
+export function leaveTeamUrl(bookingId: string, memberId: string, turnEndsAt: string): string {
+  const exp = new Date(turnEndsAt).getTime();
+  return `${env.siteUrl()}/r/${signToken({ b: bookingId, a: "leave_team", m: memberId, exp }, env.appSecret())}`;
+}
+
+/** Loads teammate member rows (`booking_members`) for a list of booking IDs. */
+async function membersForBookings(bookingIds: string[]): Promise<Map<string, { id: string; email: string }[]>> {
+  const ids = [...new Set(bookingIds.filter(Boolean))];
+  const map = new Map<string, { id: string; email: string }[]>();
+  if (ids.length === 0) return map;
+  const { data } = await createAdminClient()
+    .from("booking_members")
+    .select("id, booking_id, email")
+    .in("booking_id", ids);
+  for (const r of data ?? []) {
+    const list = map.get(r.booking_id) ?? [];
+    list.push({ id: r.id, email: r.email });
+    map.set(r.booking_id, list);
+  }
+  return map;
+}
+
+/** Emails newly added teammates on a team_unit booking (respecting project.notify_teammates). */
+export async function notifyTeammatesAdded(bookingId: string, memberIds: string[]): Promise<number> {
+  if (memberIds.length === 0) return 0;
+  const [b] = await loadBookings([bookingId]);
+  const project = b?.turn?.session?.project;
+  if (!b?.turn || !project || project.notify_teammates === false) return 0;
+  const admin = createAdminClient();
+  const [{ data: members }, ownerEmails] = await Promise.all([
+    admin.from("booking_members").select("id, email").eq("booking_id", bookingId).in("id", memberIds),
+    b.user_id ? emailsFor([b.user_id]) : Promise.resolve(new Map<string, string>()),
+  ]);
+  const ownerEmail = b.user_id ? ownerEmails.get(b.user_id) ?? null : null;
+  const info = turnInfo(b);
+  const viewUrl = `${env.siteUrl()}/${project.project_slug}/me`;
+  const gUrl = googleCalendarUrl({
+    start: b.turn.starts_at,
+    end: b.turn.ends_at,
+    summary: `${projectShortName(project) || "Lab"}: ${info.lab} (${info.kit})`,
+    location: info.room,
+    description: `Team booking (${ownerEmail ?? "teammate"}). View in LabTurns: ${viewUrl}`,
+  });
+  const messages = (members ?? []).map((m) =>
+    forProject(
+      tpl.teammateAdded(m.email, info, ownerEmail, viewUrl, leaveTeamUrl(bookingId, m.id, b.turn!.ends_at), gUrl),
+      project,
+    ),
+  );
+  return sendMany(messages);
+}
+
+/** Emails teammates when the primary booker cancels or moves their team_unit booking. */
+export async function notifyTeammatesOfChange(
+  oldBookingId: string,
+  teammateEmails: string[],
+  change: "cancelled" | "moved",
+  newBookingId?: string,
+): Promise<number> {
+  const recipients = [...new Set(teammateEmails.map((e) => e.toLowerCase()).filter(Boolean))];
+  if (recipients.length === 0) return 0;
+  const [b] = await loadBookings([change === "moved" && newBookingId ? newBookingId : oldBookingId]);
+  const project = b?.turn?.session?.project;
+  if (!b?.turn || !project || project.notify_teammates === false) return 0;
+  const targetUrl = change === "moved" ? `${env.siteUrl()}/${project.project_slug}/me` : projectHome(project);
+  return sendMany(
+    recipients.map((addr) => forProject(tpl.teammateBookingChanged(addr, turnInfo(b), change, targetUrl), project)),
+  );
 }
 
 /** Emails the original booker when a teammate claims 1 seat from their multi-seat booking. */
@@ -297,31 +374,73 @@ export async function clearMatchingWaitlist(
   }
 }
 
-/** Emails students whose bookings staff cancelled (kit out of service / session cancelled or deleted / admin cancelled). */
-export async function notifyStaffCancellation(bookingIds: string[], reason: tpl.StaffCancelReason): Promise<number> {
-  const rows = (await loadBookings(bookingIds)).filter((b) => b.user_id && b.turn);
-  const emails = await emailsFor(rows.map((b) => b.user_id!));
-  const messages = rows
-    .map((b) => {
-      const to = emails.get(b.user_id!);
-      const p = b.turn?.session?.project;
-      return to ? forProject(tpl.bookingCancelledByStaff(to, turnInfo(b), reason, projectHome(p)), p) : null;
-    })
-    .filter((m): m is Email => m !== null);
-  return sendMany(messages);
-}
+export type EmailDeliveryResult = { attempted: number; sent: number; failed: number };
 
-/** Emails a student when the lab coordinator moves their booking to another group at the same time/hardware. */
-export async function notifyBookingMovedByStaff(bookingId: string, oldLetter: string | null): Promise<void> {
-  const [b] = await loadBookings([bookingId]);
-  if (!b?.user_id || !b.turn) return;
-  const email = (await emailsFor([b.user_id])).get(b.user_id);
-  if (email) {
-    await sendEmail(forProject(tpl.bookingMovedByStaff(email, turnInfo(b), oldLetter, manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project));
+/** Emails students (and listed teammates) whose bookings staff cancelled, returning detailed delivery counts. */
+export async function notifyStaffCancellationDetailed(
+  bookingIds: string[],
+  reason: tpl.StaffCancelReason,
+  staffMessage?: string | null,
+): Promise<EmailDeliveryResult> {
+  const rows = (await loadBookings(bookingIds)).filter((b) => b.turn);
+  const [emails, membersByBooking] = await Promise.all([
+    emailsFor(rows.map((b) => b.user_id ?? "").filter(Boolean)),
+    membersForBookings(rows.map((b) => b.id)),
+  ]);
+  const messages: Email[] = [];
+  for (const b of rows) {
+    const p = b.turn?.session?.project;
+    const recipients = new Set<string>();
+    if (b.user_id) {
+      const owner = emails.get(b.user_id);
+      if (owner) recipients.add(owner.toLowerCase());
+    }
+    for (const m of membersByBooking.get(b.id) ?? []) recipients.add(m.email.toLowerCase());
+    for (const to of recipients) {
+      messages.push(forProject(tpl.bookingCancelledByStaff(to, turnInfo(b), reason, projectHome(p), staffMessage), p));
+    }
   }
+  const sent = await sendMany(messages);
+  return { attempted: messages.length, sent, failed: messages.length - sent };
 }
 
-/** Emails all students with upcoming active bookings in a session when its room changes. */
+/** Emails students (and listed teammates) whose bookings staff cancelled (kit out of service / session cancelled or deleted / admin cancelled). */
+export async function notifyStaffCancellation(
+  bookingIds: string[],
+  reason: tpl.StaffCancelReason,
+  staffMessage?: string | null,
+): Promise<number> {
+  const res = await notifyStaffCancellationDetailed(bookingIds, reason, staffMessage);
+  return res.sent;
+}
+
+/** Emails a student (and listed teammates) when the lab coordinator moves their booking to another group at the same time/hardware. */
+export async function notifyBookingMovedByStaff(
+  bookingId: string,
+  oldLetter: string | null,
+  staffMessage?: string | null,
+): Promise<EmailDeliveryResult> {
+  const [b] = await loadBookings([bookingId]);
+  if (!b?.turn) return { attempted: 0, sent: 0, failed: 0 };
+  const [emails, membersByBooking] = await Promise.all([
+    b.user_id ? emailsFor([b.user_id]) : Promise.resolve(new Map<string, string>()),
+    membersForBookings([bookingId]),
+  ]);
+  const p = b.turn.session?.project;
+  const recipients = new Set<string>();
+  if (b.user_id) {
+    const owner = emails.get(b.user_id);
+    if (owner) recipients.add(owner.toLowerCase());
+  }
+  for (const m of membersByBooking.get(bookingId) ?? []) recipients.add(m.email.toLowerCase());
+  const messages = [...recipients].map((to) =>
+    forProject(tpl.bookingMovedByStaff(to, turnInfo(b), oldLetter, manageUrl(b.id, b.turn!.ends_at), staffMessage), p),
+  );
+  const sent = await sendMany(messages);
+  return { attempted: messages.length, sent, failed: messages.length - sent };
+}
+
+/** Emails all students (and listed teammates) with upcoming active bookings in a session when its room changes. */
 export async function notifySessionRoomChanged(sessionId: string, oldRoom: string | null): Promise<number> {
   const admin = createAdminClient();
   const { data } = await admin
@@ -329,32 +448,50 @@ export async function notifySessionRoomChanged(sessionId: string, oldRoom: strin
     .select(`${BOOKING_SELECT}, turns!inner(session_id, ends_at)`)
     .eq("status", "active")
     .eq("turns.session_id", sessionId)
-    .not("user_id", "is", null)
     .gt("turns.ends_at", new Date().toISOString());
   const rows = (data ?? []) as unknown as BookingRow[];
   if (rows.length === 0) return 0;
-  const emails = await emailsFor(rows.map((b) => b.user_id!));
-  const messages = rows
-    .map((b) => {
-      const to = emails.get(b.user_id!);
-      if (!to || !b.turn) return null;
-      return forProject(tpl.bookingRoomChanged(to, turnInfo(b), oldRoom, manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project);
-    })
-    .filter((m): m is Email => m !== null);
+  const [emails, membersByBooking] = await Promise.all([
+    emailsFor(rows.map((b) => b.user_id ?? "").filter(Boolean)),
+    membersForBookings(rows.map((b) => b.id)),
+  ]);
+  const messages: Email[] = [];
+  for (const b of rows) {
+    if (!b.turn) continue;
+    const p = b.turn.session?.project;
+    const recipients = new Set<string>();
+    if (b.user_id) {
+      const owner = emails.get(b.user_id);
+      if (owner) recipients.add(owner.toLowerCase());
+    }
+    for (const m of membersByBooking.get(b.id) ?? []) recipients.add(m.email.toLowerCase());
+    for (const to of recipients) {
+      messages.push(forProject(tpl.bookingRoomChanged(to, turnInfo(b), oldRoom, manageUrl(b.id, b.turn.ends_at)), p));
+    }
+  }
   return sendMany(messages);
 }
 
 /** Day-before reminders (every project) for turns starting between `from` and `to`. Idempotent via reminded_at. */
 export async function sendReminders(from: Date, to: Date): Promise<number> {
   const admin = createAdminClient();
-  const { data } = await admin
-    .from("bookings")
-    .select(`${BOOKING_SELECT}, turns!inner(starts_at)`)
-    .eq("status", "active")
-    .is("reminded_at", null)
-    .not("user_id", "is", null)
-    .gte("turns.starts_at", from.toISOString())
-    .lt("turns.starts_at", to.toISOString());
+  const [{ data }, { data: memberData }] = await Promise.all([
+    admin
+      .from("bookings")
+      .select(`${BOOKING_SELECT}, turns!inner(starts_at)`)
+      .eq("status", "active")
+      .is("reminded_at", null)
+      .not("user_id", "is", null)
+      .gte("turns.starts_at", from.toISOString())
+      .lt("turns.starts_at", to.toISOString()),
+    admin
+      .from("booking_members")
+      .select("id, booking_id, email, bookings!inner(status, turns!inner(starts_at))")
+      .is("reminded_at", null)
+      .eq("bookings.status", "active")
+      .gte("bookings.turns.starts_at", from.toISOString())
+      .lt("bookings.turns.starts_at", to.toISOString()),
+  ]);
   const rows = (data ?? []) as unknown as BookingRow[];
   const emails = await emailsFor(rows.map((b) => b.user_id!));
   const remindedIds: string[] = [];
@@ -377,5 +514,34 @@ export async function sendReminders(from: Date, to: Date): Promise<number> {
   if (remindedIds.length > 0) {
     await admin.from("bookings").update({ reminded_at: new Date().toISOString() }).in("id", remindedIds);
   }
-  return remindedIds.length;
+
+  // Also remind listed teammates on team_unit bookings.
+  const memberRows = (memberData ?? []) as unknown as { id: string; booking_id: string; email: string }[];
+  const remindedMemberIds: string[] = [];
+  if (memberRows.length > 0) {
+    const memberBookings = await loadBookings(memberRows.map((m) => m.booking_id));
+    const bookingById = new Map(memberBookings.map((b) => [b.id, b]));
+    for (const m of memberRows) {
+      const b = bookingById.get(m.booking_id);
+      const p = b?.turn?.session?.project;
+      if (!b?.turn || !p) continue;
+      const info = turnInfo(b);
+      const viewUrl = `${env.siteUrl()}/${p.project_slug}/me`;
+      const gUrl = googleCalendarUrl({
+        start: b.turn.starts_at,
+        end: b.turn.ends_at,
+        summary: `${projectShortName(p) || "Lab"}: ${info.lab} (${info.kit})`,
+        location: info.room,
+        description: `Team booking. View in LabTurns: ${viewUrl}`,
+      });
+      if (await sendEmail(forProject(tpl.reminder(m.email, info, viewUrl, gUrl), p))) {
+        remindedMemberIds.push(m.id);
+      }
+    }
+    if (remindedMemberIds.length > 0) {
+      await admin.from("booking_members").update({ reminded_at: new Date().toISOString() }).in("id", remindedMemberIds);
+    }
+  }
+
+  return remindedIds.length + remindedMemberIds.length;
 }

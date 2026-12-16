@@ -23,6 +23,7 @@ export function parseGuideFaqs(raw: unknown): GuideFaq[] {
 export type ProjectStatus = "draft" | "open" | "closed" | "archived";
 export type RetentionMode = "semester" | "rolling";
 export type AccessMode = "open" | "domains" | "invite_only";
+export type TeamsMode = "off" | "optional" | "required";
 
 /** One project (course run or lab): its identity, public texts and booking rules. No personal data. */
 export type PublicSettings = {
@@ -76,18 +77,25 @@ export type PublicSettings = {
   guide_faqs: GuideFaq[];
   waitlist_enabled: boolean;
   borrowing_enabled: boolean;
+  expected_students: number | null;
+  capacity_alerts_enabled: boolean;
+  notify_teammates: boolean;
+  teams_mode: TeamsMode;
+  teams_max_size: number;
+  teams_lock_on_book: boolean;
 };
 export type Project = PublicSettings;
 
 const PROJECT_COLUMNS =
-  "id, status, is_default, description, course_name, term_label, course_code, project_slug, previous_project_slugs, institution_name, lecturer_name, dpo_contact, supervisory_authority, coordinator_email, contact_note, retention_mode, rolling_retention_days, delete_after, delete_project_after, allowed_domains, access_mode, private_schedule, seats_per_turn, turn_minutes, default_gap_minutes, timezone, submission_date, submission_label, max_upcoming_bookings, max_bookings_per_hardware, booking_window_days, schedule_open_sessions_limit, session_types, schedule_intro, schedule_end_enabled, schedule_end_eyebrow, schedule_end_title, schedule_end_note, guide_intro, guide_key_points, guide_prep_note, guide_extra_note, guide_faqs, waitlist_enabled, borrowing_enabled";
+  "id, status, is_default, description, course_name, term_label, course_code, project_slug, previous_project_slugs, institution_name, lecturer_name, dpo_contact, supervisory_authority, coordinator_email, contact_note, retention_mode, rolling_retention_days, delete_after, delete_project_after, allowed_domains, access_mode, private_schedule, seats_per_turn, turn_minutes, default_gap_minutes, timezone, submission_date, submission_label, max_upcoming_bookings, max_bookings_per_hardware, booking_window_days, schedule_open_sessions_limit, session_types, schedule_intro, schedule_end_enabled, schedule_end_eyebrow, schedule_end_title, schedule_end_note, guide_intro, guide_key_points, guide_prep_note, guide_extra_note, guide_faqs, waitlist_enabled, borrowing_enabled, expected_students, capacity_alerts_enabled, notify_teammates, teams_mode, teams_max_size, teams_lock_on_book";
 
-type ProjectRow = Omit<PublicSettings, "guide_faqs" | "status" | "retention_mode" | "access_mode"> & { guide_faqs: unknown; status: string; retention_mode: string; access_mode: string };
+type ProjectRow = Omit<PublicSettings, "guide_faqs" | "status" | "retention_mode" | "access_mode" | "teams_mode"> & { guide_faqs: unknown; status: string; retention_mode: string; access_mode: string; teams_mode: string };
 const toProject = (row: ProjectRow): Project => ({
   ...row,
   status: row.status as ProjectStatus,
   retention_mode: row.retention_mode === "rolling" ? "rolling" : "semester",
   access_mode: row.access_mode === "invite_only" || row.access_mode === "domains" ? row.access_mode : "open",
+  teams_mode: row.teams_mode === "required" || row.teams_mode === "optional" ? row.teams_mode : "off",
   guide_faqs: parseGuideFaqs(row.guide_faqs),
 });
 

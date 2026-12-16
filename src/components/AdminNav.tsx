@@ -7,6 +7,7 @@ const LINKS = [
   ["/admin/bookings", "Bookings"],
   ["/admin/sessions", "Sessions"],
   ["/admin/hardware", "Hardware"],
+  ["/admin/teams", "Teams"],
   ["/admin/settings", "Settings"],
   ["/admin/staff", "People & access"],
   ["/admin/advanced", "Advanced"],

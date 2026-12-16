@@ -148,7 +148,7 @@ export function ReserveSeatsModal({
               </select>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_7.5rem]">
+            <div className={maxSeats > 1 ? "grid grid-cols-1 gap-3 sm:grid-cols-[1fr_7.5rem]" : ""}>
               <div>
                 <label className="label text-xs" htmlFor={`${uid}-hw`}>Hardware</label>
                 <select
@@ -169,22 +169,26 @@ export function ReserveSeatsModal({
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="label text-xs" htmlFor={`${uid}-seats`}>Students</label>
-                <select
-                  id={`${uid}-seats`}
-                  name="seats"
-                  value={seats}
-                  onChange={(e) => setSeats(e.target.value)}
-                  className="field !min-h-10 !py-1.5 text-sm tabular-nums"
-                >
-                  {Array.from({ length: maxSeats }, (_, i) => i + 1).map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {maxSeats > 1 ? (
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-seats`}>Students</label>
+                  <select
+                    id={`${uid}-seats`}
+                    name="seats"
+                    value={seats}
+                    onChange={(e) => setSeats(e.target.value)}
+                    className="field !min-h-10 !py-1.5 text-sm tabular-nums"
+                  >
+                    {Array.from({ length: maxSeats }, (_, i) => i + 1).map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <input type="hidden" name="seats" value="1" />
+              )}
             </div>
 
             <div>

@@ -159,13 +159,15 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         timezone: b.timezone,
       };
     });
-  const canManage = (id: string) => Boolean(user?.isPlatformAdmin) || staffOf.has(id);
+  const isDirectStaff = (id: string) => staffOf.has(id);
+  const canManage = (id: string) => Boolean(user?.isPlatformAdmin) || isDirectStaff(id);
 
-  // Single deduplicated list of active labs the user has opened, booked in, or administers.
+  // "Your labs" ONLY includes labs the user explicitly administers (project_staff), joined, or has bookings in.
+  // Never surface other users' labs or student sandbox-* demos — even for platform admins.
   const yourLabs = projects
     .filter((p) => p.status !== "archived")
-    .filter((p) => memberOf.has(p.id) || bookedIn.has(p.id) || canManage(p.id))
-    .filter((p) => p.status !== "draft" || canManage(p.id))
+    .filter((p) => memberOf.has(p.id) || bookedIn.has(p.id) || isDirectStaff(p.id))
+    .filter((p) => p.status !== "draft" || isDirectStaff(p.id))
     .sort((a, b) => Number(b.status === "open") - Number(a.status === "open") || a.course_name.localeCompare(b.course_name));
 
   const typedCode = typeof sp.code === "string" ? sp.code.slice(0, 60) : "";

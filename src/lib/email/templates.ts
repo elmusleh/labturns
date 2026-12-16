@@ -112,24 +112,40 @@ export function waitlistOffer(
 
 export type StaffCancelReason = "kit_unavailable" | "session_cancelled" | "session_deleted" | "admin_cancelled";
 
-export function bookingCancelledByStaff(to: string, t: TurnInfo, reason: StaffCancelReason, bookUrl: string): Email {
+export function bookingCancelledByStaff(
+  to: string,
+  t: TurnInfo,
+  reason: StaffCancelReason,
+  bookUrl: string,
+  staffMessage?: string | null,
+): Email {
   const why =
     reason === "kit_unavailable" ? "The hardware unit for your turn is out of service."
     : reason === "session_cancelled" ? "The lab session was cancelled."
     : reason === "session_deleted" ? "The lab session was removed from the schedule."
     : "Your booking was cancelled by the lab coordinator.";
+  const extra = staffMessage?.trim();
   const { html, text } = wrap("Your lab turn was cancelled", [
     where(t),
     `${why} Sorry for the trouble. Please pick another turn, or walk in to a session.`,
+    ...(extra ? [`Message from lab staff: ${extra}`] : []),
   ], { label: "Pick another turn", url: bookUrl });
   return { to, subject: `Cancelled: ${t.lab}, ${t.day} ${t.time}`, html, text };
 }
 
-export function bookingMovedByStaff(to: string, t: TurnInfo, oldLetter: string | null, manageUrl: string): Email {
+export function bookingMovedByStaff(
+  to: string,
+  t: TurnInfo,
+  oldLetter: string | null,
+  manageUrl: string,
+  staffMessage?: string | null,
+): Email {
   const from = oldLetter ? ` from Group ${oldLetter}` : "";
+  const extra = staffMessage?.trim();
   const { html, text } = wrap("Your lab group was updated", [
     where(t),
     `The lab coordinator moved your booking${from} to help balance groups in the room. Your time and hardware stay the same.`,
+    ...(extra ? [`Message from lab staff: ${extra}`] : []),
     "If this doesn't work for you, you can change or free your seat anytime.",
   ], { label: "View my booking", url: manageUrl });
   return { to, subject: `Group updated: ${t.lab}, ${t.day} ${t.time}`, html, text };
@@ -152,12 +168,15 @@ export function seatClaimed(to: string, t: TurnInfo, remainingSeats: number, man
   return { to, subject: `Seat claimed: ${t.lab}, ${t.day} ${t.time}`, html, text };
 }
 
-export function capacityWarning(to: string, lines: string[], adminUrl: string): Email {
+export function capacityWarning(to: string, lines: string[], settingsUrl: string, expectedStudents?: number | null): Email {
+  const basis = expectedStudents
+    ? `Based on your lab's configured class size of ${expectedStudents} expected ${expectedStudents === 1 ? "student" : "students"} (including upcoming recurring sessions). You can adjust this number or turn off capacity alerts anytime in Admin → Settings.`
+    : "Consider adding an extra session or adjusting the expected student count in Admin → Settings.";
   const { html, text } = wrap("Capacity warning", [
-    "Some lab groups may not have enough seats left before the last regular lab day:",
+    "Some hardware types may not have enough open slots left before the last regular lab day:",
     ...lines,
-    "Students who never signed in are not counted, so the real demand may be higher. Consider asking for an extra optional slot.",
-  ], { label: "Open admin dashboard", url: adminUrl });
+    basis,
+  ], { label: "Review capacity settings", url: settingsUrl });
   return { to, subject: `${PLATFORM_NAME}: capacity warning`, html, text };
 }
 
@@ -211,4 +230,43 @@ export function prePurgeWarning(
     url: settingsUrl,
   });
   return { to, subject: `Action needed: data cleanup ${when} (${deleteAfterLabel})`, html, text };
+}
+
+export function teammateAdded(
+  to: string,
+  t: TurnInfo,
+  bookerEmail: string | null,
+  manageUrl: string,
+  leaveUrl: string,
+  googleCalUrl?: string,
+): Email {
+  const who = bookerEmail ? `${bookerEmail} booked a team turn and listed you as a teammate.` : "Your teammate booked a turn and listed you on the team.";
+  const lines = [
+    where(t),
+    who,
+    "You do NOT need to book another slot — this turn is already reserved for your team and now appears in your My bookings.",
+    ...(t.note ? [`Note: ${t.note}`] : []),
+    ...(googleCalUrl ? [`Add to Google Calendar: ${googleCalUrl}`] : []),
+    `Added by mistake or not your team? Remove yourself in one click: ${leaveUrl}`,
+  ];
+  const { html, text } = wrap("You're listed on a team lab booking", lines, { label: "View team booking", url: manageUrl });
+  return { to, subject: `Team booking: ${t.lab}, ${t.day} ${t.time}`, html, text };
+}
+
+export function teammateBookingChanged(
+  to: string,
+  t: TurnInfo,
+  change: "cancelled" | "moved",
+  targetUrl: string,
+): Email {
+  const heading = change === "moved" ? "Your team booking was moved" : "Your team booking was cancelled";
+  const detail =
+    change === "moved"
+      ? "The team member who booked this turn moved it to a new time or hardware. Open the link below to see the updated details."
+      : "The team member who booked this turn freed the slot. If your team still needs hardware, please book another time.";
+  const { html, text } = wrap(heading, [where(t), detail], {
+    label: change === "moved" ? "View updated booking" : "Open schedule",
+    url: targetUrl,
+  });
+  return { to, subject: `${change === "moved" ? "Team booking moved" : "Team booking cancelled"}: ${t.lab}, ${t.day} ${t.time}`, html, text };
 }

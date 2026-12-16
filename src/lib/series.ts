@@ -4,6 +4,7 @@ import { getPublicSchedule } from "@/lib/public";
 import {
   generateOccurrences,
   type EndsType,
+  type HolidayRange,
   type MonthlyMode,
   type RecurrenceFreq,
   type RecurrenceRule,
@@ -61,7 +62,11 @@ export function seriesToRule(s: SeriesRow): RecurrenceRule {
 }
 
 /** True when a finite series has already emitted its last occurrence (or passed its end date). */
-export function isSeriesExhausted(s: SeriesRow, today = localDay(new Date())): boolean {
+export function isSeriesExhausted(
+  s: SeriesRow,
+  today = localDay(new Date()),
+  holidays?: HolidayRange[],
+): boolean {
   if (s.ends_type === "count" && s.ends_count !== null) {
     return s.generated_count >= s.ends_count;
   }
@@ -75,17 +80,35 @@ export function isSeriesExhausted(s: SeriesRow, today = localDay(new Date())): b
       maxDate: s.ends_on,
       maxCount: 1,
       alreadyGenerated: s.generated_count,
+      excludedRanges: holidays,
     });
     return probe.length === 0;
   }
   return false;
 }
 
+/** Loads all holiday ranges configured for one project. */
+export async function getProjectHolidayRanges(projectId: string): Promise<HolidayRange[]> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("project_holidays")
+    .select("start_date, end_date")
+    .eq("project_id", projectId)
+    .order("start_date");
+  return (data ?? []).map((h) => ({ start: h.start_date, end: h.end_date }));
+}
+
 /**
  * Ensures an active recurring series has up to `targetOpen` upcoming non-full sessions materialized
- * (within SERIES_LOOKAHEAD_DAYS). Idempotent and race-safe via the unique (series_id, series_occurrence_date) key.
+ * (within SERIES_LOOKAHEAD_DAYS), skipping configured lab holidays.
+ * Idempotent and race-safe via the unique (series_id, series_occurrence_date) key.
+ * Pass `resyncFromToday: true` only when the admin changes the series' recurrence pattern itself
+ * (e.g. adding weekdays) so newly matching dates between today and the old watermark are filled.
  */
-export async function materializeSeries(seriesId: string): Promise<number> {
+export async function materializeSeries(
+  seriesId: string,
+  opts?: { resyncFromToday?: boolean; onlyDatesInRange?: HolidayRange },
+): Promise<number> {
   const admin = createAdminClient();
   const { data: series } = await admin
     .from("session_series")
@@ -95,11 +118,14 @@ export async function materializeSeries(seriesId: string): Promise<number> {
 
   if (!series || !series.active) return 0;
 
-  const { data: project } = await admin
-    .from("projects")
-    .select("id, status, timezone, schedule_open_sessions_limit, retention_mode, delete_after")
-    .eq("id", series.project_id)
-    .maybeSingle();
+  const [{ data: project }, holidays] = await Promise.all([
+    admin
+      .from("projects")
+      .select("id, status, timezone, schedule_open_sessions_limit, retention_mode, delete_after")
+      .eq("id", series.project_id)
+      .maybeSingle(),
+    getProjectHolidayRanges(series.project_id),
+  ]);
 
   if (!project || project.status === "archived") return 0;
 
@@ -116,7 +142,7 @@ export async function materializeSeries(seriesId: string): Promise<number> {
   const [{ data: upcomingRows }, { count: availableKitsCount }] = await Promise.all([
     admin
       .from("sessions")
-      .select("id, starts_at, ends_at")
+      .select("id, starts_at, ends_at, series_occurrence_date")
       .eq("series_id", series.id)
       .eq("project_id", series.project_id)
       .eq("cancelled", false)
@@ -129,6 +155,9 @@ export async function materializeSeries(seriesId: string): Promise<number> {
   ]);
 
   const upcoming = upcomingRows ?? [];
+  const existingUpcomingDates = new Set(
+    upcoming.map((u) => u.series_occurrence_date).filter((d): d is string => Boolean(d)),
+  );
   let openUpcomingCount = upcoming.length;
 
   // When hardware units are configured, count only upcoming sessions that still have free seats.
@@ -143,17 +172,46 @@ export async function materializeSeries(seriesId: string): Promise<number> {
     openUpcomingCount = upcoming.filter((u) => (freeBySession.get(u.id) ?? 0) > 0).length;
   }
 
-  const needed = Math.max(0, targetOpen - openUpcomingCount);
-  const allowed = Math.max(0, Math.min(needed, maxFutureCeiling - upcoming.length));
-  if (allowed === 0) return 0;
+  let dates: string[];
+  if (opts?.onlyDatesInRange) {
+    // Reopening a removed holiday: only fill valid dates strictly inside that range (>= today) that don't exist yet.
+    const rangeStart = opts.onlyDatesInRange.start > today ? opts.onlyDatesInRange.start : today;
+    const rangeEnd = opts.onlyDatesInRange.end < maxDate ? opts.onlyDatesInRange.end : maxDate;
+    if (rangeEnd < rangeStart) return 0;
+    dates = generateOccurrences(seriesToRule(series), {
+      afterDate: null,
+      minDate: rangeStart,
+      maxDate: rangeEnd,
+      maxCount: Math.max(0, maxFutureCeiling - upcoming.length),
+      alreadyGenerated: 0,
+      excludedRanges: holidays,
+    }).filter((d) => !existingUpcomingDates.has(d));
+  } else {
+    const needed = Math.max(0, targetOpen - openUpcomingCount);
+    const allowed = Math.max(0, Math.min(needed, maxFutureCeiling - upcoming.length));
+    if (allowed === 0) return 0;
 
-  const dates = generateOccurrences(seriesToRule(series), {
-    afterDate: series.last_generated_date,
-    minDate: series.last_generated_date ? today : null,
-    maxDate,
-    maxCount: allowed,
-    alreadyGenerated: series.generated_count,
-  });
+    if (opts?.resyncFromToday) {
+      const candidates = generateOccurrences(seriesToRule(series), {
+        afterDate: null,
+        minDate: today,
+        maxDate,
+        maxCount: allowed + existingUpcomingDates.size,
+        alreadyGenerated: 0,
+        excludedRanges: holidays,
+      });
+      dates = candidates.filter((d) => !existingUpcomingDates.has(d)).slice(0, allowed);
+    } else {
+      dates = generateOccurrences(seriesToRule(series), {
+        afterDate: series.last_generated_date,
+        minDate: series.last_generated_date ? today : null,
+        maxDate,
+        maxCount: allowed,
+        alreadyGenerated: series.generated_count,
+        excludedRanges: holidays,
+      });
+    }
+  }
   if (dates.length === 0) return 0;
 
   const toInsert = dates.map((day) => ({
@@ -202,7 +260,10 @@ export async function materializeSeries(seriesId: string): Promise<number> {
 }
 
 /** Tops up every active recurring series in one project (used by cron and when admin increases the rolling limit). */
-export async function topUpProjectSeries(projectId: string): Promise<number> {
+export async function topUpProjectSeries(
+  projectId: string,
+  opts?: { onlyDatesInRange?: HolidayRange },
+): Promise<number> {
   const admin = createAdminClient();
   const { data: rows } = await admin
     .from("session_series")
@@ -211,7 +272,7 @@ export async function topUpProjectSeries(projectId: string): Promise<number> {
     .eq("active", true);
   let total = 0;
   for (const r of rows ?? []) {
-    total += await materializeSeries(r.id);
+    total += await materializeSeries(r.id, opts);
   }
   return total;
 }

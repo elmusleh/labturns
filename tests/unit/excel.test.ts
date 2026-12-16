@@ -59,6 +59,9 @@ describe("excel export helpers", () => {
           kind: "student",
           openToJoin: true,
           email: "student@stud.th-deg.de",
+          studentName: "Student",
+          teammates: "teammate@stud.th-deg.de",
+          teammateNames: "Teammate",
           note: "=EVIL()",
         },
       ],
@@ -70,8 +73,41 @@ describe("excel export helpers", () => {
     expect(wb.worksheets.map((w) => w.name)[1]).toBe("Utilization (anonymous)");
     expect(wb.worksheets.length).toBe(3);
     const bookingsSheet = wb.getWorksheet("Bookings")!;
-    expect(bookingsSheet.getRow(2).getCell(9).value).toBe("student@stud.th-deg.de");
-    expect(bookingsSheet.getRow(2).getCell(10).value).toBe("'=EVIL()");
+    expect(bookingsSheet.getRow(2).getCell(9).value).toBe("Student");
+    expect(bookingsSheet.getRow(2).getCell(10).value).toBe("student@stud.th-deg.de");
+    expect(bookingsSheet.getRow(2).getCell(11).value).toBe("Teammate");
+    expect(bookingsSheet.getRow(2).getCell(12).value).toBe("teammate@stud.th-deg.de");
+    expect(bookingsSheet.getRow(2).getCell(13).value).toBe("'=EVIL()");
+
+    // Also verify includeNames: false omits derived name columns
+    const bufNoNames = await buildAdminExportWorkbook(
+      "MRO-M-1 · Fall 2026/2027",
+      [
+        {
+          startsAt: "2026-12-09T08:00:00.000Z",
+          endsAt: "2026-12-09T09:30:00.000Z",
+          groupLetter: "A",
+          hardware: "Pendulum cart",
+          kit: "Cart 1",
+          lab: "Lab 1",
+          seats: 3,
+          kind: "student",
+          openToJoin: true,
+          email: "student@stud.th-deg.de",
+          teammates: "teammate@stud.th-deg.de",
+          note: "=EVIL()",
+        },
+      ],
+      [sampleDay],
+      undefined,
+      { includeNames: false },
+    );
+    const wbNoNames = new ExcelJS.Workbook();
+    await wbNoNames.xlsx.load(bufNoNames as unknown as ArrayBuffer);
+    const b2 = wbNoNames.getWorksheet("Bookings")!;
+    expect(b2.getRow(2).getCell(9).value).toBe("student@stud.th-deg.de");
+    expect(b2.getRow(2).getCell(10).value).toBe("teammate@stud.th-deg.de");
+    expect(b2.getRow(2).getCell(11).value).toBe("'=EVIL()");
 
     // Anonymous utilization sheet must aggregate counts and contain zero email addresses
     const utilSheet = wb.getWorksheet("Utilization (anonymous)")!;

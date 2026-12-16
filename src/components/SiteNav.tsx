@@ -2,10 +2,11 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "@/components/Icon";
 import { signInHref } from "@/lib/login";
 import { pathInProject } from "@/lib/paths";
+import { useViewportMenu } from "@/lib/use-viewport-menu";
 
 /** Zero-layout-shift inline pending cue while a nav destination loads. */
 function NavLinkContent({ icon, label }: { icon: IconName; label: string }) {
@@ -68,18 +69,24 @@ export function SiteNav({
   signedIn,
   email,
   isAdmin,
+  teamsEnabled = false,
 }: {
   base: string | null;
   labLabel: string | null;
   signedIn: boolean;
   email: string | null;
   isAdmin: boolean;
+  teamsEnabled?: boolean;
 }) {
   const full = usePathname();
   const inProject = base !== null;
   const path = inProject ? pathInProject(full, base.slice(1)) : full;
   const href = (p: string) => (!inProject ? p : p === "/" ? (base ?? "/") : `${base ?? ""}${p}`);
+  const [menuOpen, setMenuOpen] = useState(false);
   const account = useCloseOnNavigate(full);
+  const summaryRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuStyle = useViewportMenu(menuOpen, summaryRef, menuRef, "right");
   const signOutDialog = useRef<HTMLDialogElement>(null);
 
   const labItems: Item[] =
@@ -87,6 +94,9 @@ export function SiteNav({
       ? [
           { href: "/", label: "Schedule", icon: "calendar", match: (p) => p === "/" || p.startsWith("/book") },
           { href: "/me", label: "My bookings", icon: "bookings", match: (p) => p.startsWith("/me") },
+          ...(teamsEnabled
+            ? [{ href: "/team", label: "My team", icon: "user" as const, match: (p: string) => p.startsWith("/team") }]
+            : []),
           { href: "/guide", label: "Guide", icon: "help", match: (p) => p.startsWith("/guide") },
           { href: "/contact", label: "Lab contact", icon: "mail", match: (p) => p.startsWith("/contact") },
           ...(isAdmin
@@ -120,8 +130,13 @@ export function SiteNav({
     <>
       <nav aria-label="Main" className="flex items-center">
         {signedIn ? (
-          <details ref={account} className="group relative">
+          <details
+            ref={account}
+            onToggle={(e) => setMenuOpen(e.currentTarget.open)}
+            className="group relative"
+          >
             <summary
+              ref={summaryRef}
               aria-label="Account menu"
               className={`${navBtn} ${accountActive ? triggerActive : triggerIdle} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
             >
@@ -152,7 +167,11 @@ export function SiteNav({
               </svg>
             </summary>
 
-            <div className="absolute right-0 mt-2 flex w-64 max-w-[calc(100vw-2rem)] flex-col gap-0.5 rounded-xl border border-line-strong bg-surface p-2 shadow-xl">
+            <div
+              ref={menuRef}
+              style={menuStyle}
+              className="z-50 flex w-64 max-w-[calc(100vw-1rem)] flex-col gap-0.5 rounded-xl border border-line-strong bg-surface p-2 shadow-xl"
+            >
               {email && (
                 <div className="mb-1 border-b border-line px-2.5 pb-2 pt-1">
                   <p className="muted text-[11px] font-semibold uppercase tracking-wider">Signed in as</p>

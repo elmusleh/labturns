@@ -7,6 +7,7 @@ import { Confirm } from "@/components/Confirm";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { EditSeriesModal } from "@/components/EditSeriesModal";
 import { Flash } from "@/components/Flash";
+import { HolidaysModal } from "@/components/HolidaysModal";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
@@ -34,8 +35,10 @@ import { DEFAULT_OPEN_SESSIONS_LIMIT, isSeriesExhausted, seriesToRule, type Seri
 import { createClient } from "@/lib/supabase/server";
 import { addDays, berlinDay, formatRange, formatShortDay, formatTime } from "@/lib/time";
 import {
+  addHoliday,
   addSession,
   addSessionType,
+  deleteHoliday,
   deleteSeries,
   deleteSession,
   removeSessionType,
@@ -88,6 +91,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
     { data: sessions },
     { count: otherScopeCount },
     { data: seriesRows },
+    { data: upcomingSeriesSessions },
+    { data: holidayRows },
     { data: groupRows },
     { data: kitRows },
     { data: staffRows },
@@ -103,10 +108,25 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
       .select("*")
       .eq("project_id", project.id)
       .order("created_at", { ascending: false }),
+    // Always fetch upcoming recurring sessions independently of the active tab so EditSeriesModal counts stay accurate on Past tab too.
+    supabase
+      .from("sessions")
+      .select("id, series_id")
+      .eq("project_id", project.id)
+      .not("series_id", "is", null)
+      .eq("cancelled", false)
+      .gt("ends_at", nowIso),
+    supabase
+      .from("project_holidays")
+      .select("id, label, start_date, end_date")
+      .eq("project_id", project.id)
+      .order("start_date"),
     supabase.from("lab_groups").select("id, name, sort, seats_per_turn").eq("project_id", project.id).order("sort"),
     supabase.from("kits").select("id, lab_group_id, available").eq("project_id", project.id).eq("available", true),
     supabase.from("project_staff").select("email, title, room").eq("project_id", project.id).order("added_at"),
   ]);
+  const holidays = holidayRows ?? [];
+  const holidayRanges = holidays.map((h) => ({ start: h.start_date, end: h.end_date }));
   // Session contact suggestions: "Lab assistant · email (B 1.23)". Admin-only page, so all staff are offered.
   const contactSuggestions = (staffRows ?? []).map(
     (m) => `${m.title ? `${m.title} · ` : ""}${m.email}${m.room ? ` (${m.room})` : ""}`.slice(0, 160),
@@ -127,6 +147,34 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const savedTypes = normaliseSessionTypes(project.session_types ?? []);
 
   const upcomingBySeries = new Map<string, number>();
+  const upcomingBookedBySeries = new Map<string, number>();
+  const upcomingSeriesSessList = upcomingSeriesSessions ?? [];
+  for (const us of upcomingSeriesSessList) {
+    if (us.series_id) {
+      upcomingBySeries.set(us.series_id, (upcomingBySeries.get(us.series_id) ?? 0) + 1);
+    }
+  }
+  if (upcomingSeriesSessList.length > 0) {
+    const usIds = upcomingSeriesSessList.map((u) => u.id);
+    const seriesBySessId = new Map(upcomingSeriesSessList.map((u) => [u.id, u.series_id]));
+    const { data: bookedInSeries } = await supabase
+      .from("bookings")
+      .select("turns!inner(session_id)")
+      .eq("project_id", project.id)
+      .eq("status", "active")
+      .in("turns.session_id", usIds);
+    const bookedSessIds = new Set(
+      (bookedInSeries ?? [])
+        .map((r) => (r.turns as unknown as { session_id?: string } | null)?.session_id)
+        .filter((x): x is string => Boolean(x)),
+    );
+    for (const sid of bookedSessIds) {
+      const seriesId = seriesBySessId.get(sid);
+      if (seriesId) {
+        upcomingBookedBySeries.set(seriesId, (upcomingBookedBySeries.get(seriesId) ?? 0) + 1);
+      }
+    }
+  }
   const upcomingByType = new Map<string, number>();
   const roomSet = new Set<string>();
   let upcomingTotal = filter === "past" ? (otherScopeCount ?? 0) : 0;
@@ -140,9 +188,6 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
     } else {
       if (filter !== "past") upcomingTotal += 1;
       if (!s.cancelled) {
-        if (s.series_id) {
-          upcomingBySeries.set(s.series_id, (upcomingBySeries.get(s.series_id) ?? 0) + 1);
-        }
         const label = sessionKindLabel(s.kind).toLowerCase();
         if (label) {
           upcomingByType.set(label, (upcomingByType.get(label) ?? 0) + 1);
@@ -233,6 +278,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
         description="Each session splits into turns for every unit of hardware. Cancelling a session cancels its bookings and emails those students."
         actions={
           <>
+            <HolidaysModal holidays={holidays} today={today} addAction={addHoliday} deleteAction={deleteHoliday} />
             <SessionSettingsModal
               defaults={{ turnMinutes: project.turn_minutes, gapMinutes: project.default_gap_minutes }}
               saveDefaultsAction={saveSessionDefaults}
@@ -259,6 +305,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
               retentionMode={project.retention_mode}
               deleteAfter={project.delete_after}
               timezone={tz}
+              holidays={holidayRanges}
             />
           </>
         }
@@ -282,8 +329,9 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
           </div>
           <ul className="flex flex-col gap-3">
             {seriesList.map((sr) => {
-              const completed = isSeriesExhausted(sr, today);
+              const completed = isSeriesExhausted(sr, today, holidayRanges);
               const upcomingCount = upcomingBySeries.get(sr.id) ?? 0;
+              const upcomingBookedCount = upcomingBookedBySeries.get(sr.id) ?? 0;
               const kindLabel = sessionKindLabel(sr.kind);
               const srHw = summarizeHardwareSelection(sr.included_group_ids, hardwareGroups);
               return (
@@ -343,6 +391,18 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           id: sr.id,
                           title: sr.title,
                           kind: sr.kind,
+                          start_time: sr.start_time,
+                          end_time: sr.end_time,
+                          turn_minutes: sr.turn_minutes,
+                          gap_minutes: sr.gap_minutes,
+                          freq: sr.freq,
+                          interval_n: sr.interval_n,
+                          weekdays: sr.weekdays,
+                          monthly_mode: sr.monthly_mode,
+                          start_date: sr.start_date,
+                          ends_type: sr.ends_type,
+                          ends_on: sr.ends_on,
+                          ends_count: sr.ends_count,
                           room: sr.room,
                           max_people: sr.max_people,
                           contact: sr.contact,
@@ -351,6 +411,14 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           scheduleLabel: `${shortTime(sr.start_time)}–${shortTime(sr.end_time)} · ${describeRecurrence(seriesToRule(sr))}`,
                         }}
                         upcomingCount={upcomingCount}
+                        upcomingBookedCount={upcomingBookedCount}
+                        defaultTurnMinutes={project.turn_minutes}
+                        defaultGapMinutes={project.default_gap_minutes}
+                        retentionMode={project.retention_mode}
+                        deleteAfter={project.delete_after}
+                        timezone={tz}
+                        today={today}
+                        holidays={holidayRanges}
                         sessionTypes={savedTypes}
                         knownRooms={knownRooms}
                         hardwareGroups={hardwareGroups}
@@ -621,6 +689,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         retentionMode={project.retention_mode}
                         deleteAfter={project.delete_after}
                         timezone={tz}
+                        holidays={holidayRanges}
                         triggerLabel="Duplicate"
                         triggerClassName="btn-secondary btn-sm"
                         triggerIcon="copy"

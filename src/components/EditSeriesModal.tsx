@@ -5,14 +5,57 @@ import { Icon } from "@/components/Icon";
 import { HardwarePickerField } from "@/components/HardwarePicker";
 import { SubmitButton } from "@/components/SubmitButton";
 import type { HardwareOption } from "@/lib/hardware-selection";
+import {
+  describeRecurrence,
+  estimateTurnCount,
+  generateOccurrences,
+  isoWeekday,
+  monthlyNthLabel,
+  type EndsType,
+  type HolidayRange,
+  type MonthlyMode,
+  type RecurrenceFreq,
+  type RecurrenceRule,
+} from "@/lib/recurrence";
+import type { RetentionMode } from "@/lib/retention";
 import { sessionKindLabel } from "@/lib/schedule";
+import { addDays, berlinMidnight, formatShortDay } from "@/lib/time";
 
 const ADD_NEW_TYPE = "__add_new__";
+
+const WEEKDAYS = [
+  { iso: 1, short: "M", label: "Monday" },
+  { iso: 2, short: "T", label: "Tuesday" },
+  { iso: 3, short: "W", label: "Wednesday" },
+  { iso: 4, short: "T", label: "Thursday" },
+  { iso: 5, short: "F", label: "Friday" },
+  { iso: 6, short: "S", label: "Saturday" },
+  { iso: 7, short: "S", label: "Sunday" },
+] as const;
+
+const FREQ_UNITS: Record<RecurrenceFreq, [string, string]> = {
+  daily: ["day", "days"],
+  weekly: ["week", "weeks"],
+  monthly: ["month", "months"],
+  yearly: ["year", "years"],
+};
 
 export type EditableSeries = {
   id: string;
   title: string | null;
   kind: string;
+  start_time: string;
+  end_time: string;
+  turn_minutes: number | null;
+  gap_minutes: number;
+  freq: string;
+  interval_n: number;
+  weekdays: number[] | null;
+  monthly_mode: string;
+  start_date: string;
+  ends_type: string;
+  ends_on: string | null;
+  ends_count: number | null;
   room: string | null;
   max_people: number | null;
   contact: string | null;
@@ -25,6 +68,14 @@ type Props = {
   action: (formData: FormData) => Promise<void>;
   series: EditableSeries;
   upcomingCount: number;
+  upcomingBookedCount?: number;
+  defaultTurnMinutes?: number | null;
+  defaultGapMinutes?: number | null;
+  retentionMode?: RetentionMode;
+  deleteAfter?: string | null;
+  timezone?: string | null;
+  today: string;
+  holidays?: HolidayRange[];
   sessionTypes: string[];
   knownRooms: string[];
   hardwareGroups?: HardwareOption[];
@@ -32,32 +83,83 @@ type Props = {
   contactSuggestions?: string[];
 };
 
+const shortTime = (t: string) => t.slice(0, 5);
+
 /**
- * Framed modal dialog to edit a recurring schedule's shared metadata (title, type, room,
- * room limit, contact, note) and optionally propagate those changes to all upcoming sessions.
+ * Full recurring schedule editor: edits time window, turn length, break, repeat pattern,
+ * end condition, hardware, and metadata. Syncs unbooked upcoming sessions safely while
+ * never cancelling or rescheduling any session that already has active bookings.
  */
 export function EditSeriesModal({
   action,
   series,
   upcomingCount,
+  upcomingBookedCount = 0,
+  defaultTurnMinutes = null,
+  defaultGapMinutes = null,
+  retentionMode = "semester",
+  deleteAfter = null,
+  timezone = null,
+  today,
+  holidays = [],
   sessionTypes,
   knownRooms,
   hardwareGroups = [],
   contactSuggestions = [],
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const titleInput = useRef<HTMLInputElement>(null);
+  const startInput = useRef<HTMLInputElement>(null);
   const customTypeInput = useRef<HTMLInputElement>(null);
   const uid = useId();
   const headingId = `${uid}-heading`;
   const roomListId = `${uid}-rooms`;
 
   const initKindLabel = sessionKindLabel(series.kind);
+  const initStart = shortTime(series.start_time);
+  const initEnd = shortTime(series.end_time);
   const availableTypes = useMemo(() => {
     if (!initKindLabel) return sessionTypes;
     if (sessionTypes.some((t) => t.toLowerCase() === initKindLabel.toLowerCase())) return sessionTypes;
     return [initKindLabel, ...sessionTypes];
   }, [sessionTypes, initKindLabel]);
+
+  const computeTurnMode = (): "default" | "whole" | "custom" => {
+    if (series.turn_minutes === null) return "default";
+    const dur = Math.max(0, (Date.parse(`2000-01-01T${initEnd}:00Z`) - Date.parse(`2000-01-01T${initStart}:00Z`)) / 60_000);
+    if (
+      defaultTurnMinutes &&
+      series.turn_minutes === Math.max(15, Math.min(240, Math.round(dur) || 60)) &&
+      series.turn_minutes !== defaultTurnMinutes
+    ) {
+      return "whole";
+    }
+    return "custom";
+  };
+
+  const computeGapMode = (): "default" | "none" | "custom" => {
+    const defGap = Math.max(0, defaultGapMinutes ?? 0);
+    if (series.gap_minutes === defGap) return "default";
+    return series.gap_minutes === 0 ? "none" : "custom";
+  };
+
+  const [start, setStart] = useState(initStart);
+  const [end, setEnd] = useState(initEnd);
+  const [turnMode, setTurnMode] = useState<"default" | "whole" | "custom">(computeTurnMode);
+  const [turnVal, setTurnVal] = useState(String(series.turn_minutes ?? defaultTurnMinutes ?? 60));
+  const [gapMode, setGapMode] = useState<"default" | "none" | "custom">(computeGapMode);
+  const [gapVal, setGapVal] = useState(
+    String(series.gap_minutes > 0 ? series.gap_minutes : defaultGapMinutes && defaultGapMinutes > 0 ? defaultGapMinutes : 15),
+  );
+
+  const [freq, setFreq] = useState<RecurrenceFreq>((series.freq as RecurrenceFreq) || "weekly");
+  const [interval, setInterval] = useState(Math.max(1, series.interval_n || 1));
+  const [weekdays, setWeekdays] = useState<number[]>(
+    series.weekdays && series.weekdays.length > 0 ? [...series.weekdays].sort((a, b) => a - b) : [isoWeekday(series.start_date)],
+  );
+  const [monthlyMode, setMonthlyMode] = useState<MonthlyMode>((series.monthly_mode as MonthlyMode) || "day_of_month");
+  const [endsType, setEndsType] = useState<EndsType>((series.ends_type as EndsType) || "never");
+  const [endsOn, setEndsOn] = useState(series.ends_on ?? addDays(today, 90));
+  const [endsCount, setEndsCount] = useState(series.ends_count ?? 10);
 
   const [title, setTitle] = useState(series.title ?? "");
   const [selectedType, setSelectedType] = useState(initKindLabel);
@@ -72,9 +174,96 @@ export function EditSeriesModal({
   const addingCustomType = selectedType === ADD_NEW_TYPE;
   const effectiveKind = addingCustomType ? customType.trim() : selectedType;
   const customTypeInvalid = addingCustomType && customType.trim().length === 0;
+  const timeInvalid = end <= start;
+  const endDateInvalid = endsType === "until" && (!endsOn || endsOn < series.start_date);
   const roomChanged = (room.trim() || null) !== (series.room?.trim() || null);
 
+  const sessionMinutes = Math.max(0, (Date.parse(`2000-01-01T${end}:00Z`) - Date.parse(`2000-01-01T${start}:00Z`)) / 60_000) || 0;
+  const wholeSessionMin = Math.max(15, Math.min(240, Math.round(sessionMinutes) || 60));
+  const effectiveTurnMin =
+    turnMode === "whole"
+      ? Math.max(15, sessionMinutes)
+      : turnMode === "custom"
+        ? Number(turnVal) >= 15
+          ? Number(turnVal)
+          : defaultTurnMinutes ?? Math.max(15, sessionMinutes)
+        : defaultTurnMinutes ?? Math.max(15, sessionMinutes);
+  const submittedTurnMinutes =
+    turnMode === "default"
+      ? ""
+      : turnMode === "whole"
+        ? defaultTurnMinutes
+          ? String(wholeSessionMin)
+          : ""
+        : turnVal;
+  const effectiveGapMin =
+    gapMode === "none"
+      ? 0
+      : gapMode === "custom"
+        ? Math.max(0, Number(gapVal) || 0)
+        : Math.max(0, defaultGapMinutes ?? 0);
+
+  const turnCount = useMemo(
+    () => (!timeInvalid ? estimateTurnCount(start, end, effectiveTurnMin, effectiveGapMin) : 0),
+    [timeInvalid, start, end, effectiveTurnMin, effectiveGapMin],
+  );
+
+  const rule: RecurrenceRule = useMemo(
+    () => ({
+      freq,
+      interval,
+      weekdays: freq === "weekly" ? weekdays : undefined,
+      monthlyMode,
+      startDate: series.start_date,
+      endsType,
+      endsOn: endsType === "until" ? endsOn : null,
+      endsCount: endsType === "count" ? endsCount : null,
+    }),
+    [freq, interval, weekdays, monthlyMode, series.start_date, endsType, endsOn, endsCount],
+  );
+
+  const nextDatesPreview = useMemo(() => {
+    if (endDateInvalid) return { dates: [] as string[], skippedHolidays: 0 };
+    const horizon = addDays(today, 365);
+    const withHolidays = generateOccurrences(rule, { minDate: today, maxDate: horizon, maxCount: 4, excludedRanges: holidays });
+    const withoutHolidays = holidays.length > 0 ? generateOccurrences(rule, { minDate: today, maxDate: horizon, maxCount: 4 }) : withHolidays;
+    const withSet = new Set(withHolidays);
+    const skippedHolidays = withoutHolidays.filter((d) => !withSet.has(d)).length;
+    return { dates: withHolidays, skippedHolidays };
+  }, [rule, today, holidays, endDateInvalid]);
+
+  const [unitSingular, unitPlural] = FREQ_UNITS[freq];
+  const dayNum = Number(series.start_date.slice(8, 10)) || 1;
+  const segBtn = (active: boolean) =>
+    `flex-1 cursor-pointer rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
+      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    }`;
+
+  const toggleWeekday = (iso: number) => {
+    setWeekdays((prev) => {
+      if (prev.includes(iso)) {
+        return prev.length > 1 ? prev.filter((d) => d !== iso) : prev;
+      }
+      return [...prev, iso].sort((a, b) => a - b);
+    });
+  };
+
   const open = () => {
+    setStart(initStart);
+    setEnd(initEnd);
+    setTurnMode(computeTurnMode());
+    setTurnVal(String(series.turn_minutes ?? defaultTurnMinutes ?? 60));
+    setGapMode(computeGapMode());
+    setGapVal(
+      String(series.gap_minutes > 0 ? series.gap_minutes : defaultGapMinutes && defaultGapMinutes > 0 ? defaultGapMinutes : 15),
+    );
+    setFreq((series.freq as RecurrenceFreq) || "weekly");
+    setInterval(Math.max(1, series.interval_n || 1));
+    setWeekdays(series.weekdays && series.weekdays.length > 0 ? [...series.weekdays].sort((a, b) => a - b) : [isoWeekday(series.start_date)]);
+    setMonthlyMode((series.monthly_mode as MonthlyMode) || "day_of_month");
+    setEndsType((series.ends_type as EndsType) || "never");
+    setEndsOn(series.ends_on ?? addDays(today, 90));
+    setEndsCount(series.ends_count ?? 10);
     setTitle(series.title ?? "");
     setSelectedType(initKindLabel);
     setCustomType("");
@@ -85,7 +274,7 @@ export function EditSeriesModal({
     setIncludedGroupIds(series.included_group_ids ?? null);
     setApplyFuture(upcomingCount > 0);
     dialog.current?.showModal();
-    window.requestAnimationFrame(() => titleInput.current?.focus());
+    window.requestAnimationFrame(() => startInput.current?.focus());
   };
 
   const handleTypeSelect = (val: string) => {
@@ -103,6 +292,8 @@ export function EditSeriesModal({
     }
   };
 
+  const unbookedUpcoming = Math.max(0, upcomingCount - upcomingBookedCount);
+
   return (
     <>
       <button type="button" className="btn-secondary btn-sm" onClick={open}>
@@ -116,12 +307,21 @@ export function EditSeriesModal({
         onClick={(e) => {
           if (e.target === dialog.current) dialog.current?.close();
         }}
-        className="m-auto max-h-[94dvh] w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl ring-1 ring-black/5 backdrop:bg-black/55 backdrop:backdrop-blur-[2px] sm:w-[min(38rem,calc(100vw-3rem))] dark:ring-white/10"
+        className="m-auto max-h-[94dvh] w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl ring-1 ring-black/5 backdrop:bg-black/55 backdrop:backdrop-blur-[2px] sm:w-[min(42rem,calc(100vw-3rem))] dark:ring-white/10"
       >
         <form action={handleAction} className="flex max-h-[94dvh] flex-col">
           <input type="hidden" name="seriesId" value={series.id} />
           <input type="hidden" name="kind" value={effectiveKind} />
           <input type="hidden" name="apply_future" value={applyFuture ? "yes" : "no"} />
+          <input type="hidden" name="turn_minutes" value={submittedTurnMinutes} />
+          <input type="hidden" name="gap_minutes" value={String(effectiveGapMin)} />
+          <input type="hidden" name="freq" value={freq} />
+          <input type="hidden" name="interval" value={String(interval)} />
+          <input type="hidden" name="weekdays" value={weekdays.join(",")} />
+          <input type="hidden" name="monthly_mode" value={monthlyMode} />
+          <input type="hidden" name="ends_type" value={endsType} />
+          <input type="hidden" name="ends_on" value={endsType === "until" ? endsOn : ""} />
+          <input type="hidden" name="ends_count" value={endsType === "count" ? String(endsCount) : ""} />
 
           <div className="flex items-start justify-between gap-3 border-b border-line bg-surface-muted/35 px-4 py-3.5 sm:px-6 sm:py-4">
             <div className="min-w-0">
@@ -139,137 +339,383 @@ export function EditSeriesModal({
             </button>
           </div>
 
-          <div className="flex flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-[1.35fr_1fr]">
-              <div>
-                <label className="label text-xs" htmlFor={`${uid}-title`}>Title (optional)</label>
-                <input
-                  ref={titleInput}
-                  id={`${uid}-title`}
-                  name="title"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  maxLength={80}
-                  placeholder="e.g. Lab 3: Balance Control"
-                  className="field text-sm"
-                />
+          <div className="flex flex-col gap-5 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+            {/* Section 1: Time & Turns */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted">
+                <Icon name="clock" className="h-3.5 w-3.5" />
+                <span>Time &amp; turns</span>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-start`}>Start</label>
+                  <input
+                    ref={startInput}
+                    id={`${uid}-start`}
+                    name="start"
+                    type="time"
+                    required
+                    value={start}
+                    onChange={(e) => setStart(e.target.value)}
+                    className="field text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-end`}>End</label>
+                  <input
+                    id={`${uid}-end`}
+                    name="end"
+                    type="time"
+                    required
+                    value={end}
+                    onChange={(e) => setEnd(e.target.value)}
+                    className="field text-sm tabular-nums"
+                  />
+                </div>
+              </div>
+              {timeInvalid && <p className="text-xs font-medium text-bad">End time must be after start time.</p>}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <span className="label text-xs">Turn length</span>
+                  <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Turn length">
+                    <button type="button" aria-pressed={turnMode === "default"} onClick={() => setTurnMode("default")} className={segBtn(turnMode === "default")}>
+                      {defaultTurnMinutes ? `Default (${defaultTurnMinutes}m)` : "Whole session"}
+                    </button>
+                    {defaultTurnMinutes && (
+                      <button type="button" aria-pressed={turnMode === "whole"} onClick={() => setTurnMode("whole")} className={segBtn(turnMode === "whole")}>
+                        Whole
+                      </button>
+                    )}
+                    <button type="button" aria-pressed={turnMode === "custom"} onClick={() => setTurnMode("custom")} className={segBtn(turnMode === "custom")}>
+                      Custom
+                    </button>
+                  </div>
+                  {turnMode === "custom" && (
+                    <div className="flex items-center gap-2">
+                      <label className="sr-only" htmlFor={`${uid}-tm`}>Custom turn length in minutes</label>
+                      <input id={`${uid}-tm`} type="number" min={15} max={240} step={5} required value={turnVal} onChange={(e) => setTurnVal(e.target.value)} className="field !min-h-10 !py-1.5 text-sm tabular-nums" />
+                      <span className="muted shrink-0 text-xs">min</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <span className="label text-xs">Break between turns</span>
+                  <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Break between turns">
+                    <button type="button" aria-pressed={gapMode === "default"} onClick={() => setGapMode("default")} className={segBtn(gapMode === "default")}>
+                      {defaultGapMinutes && defaultGapMinutes > 0 ? `Default (${defaultGapMinutes}m)` : "None"}
+                    </button>
+                    {defaultGapMinutes && defaultGapMinutes > 0 && (
+                      <button type="button" aria-pressed={gapMode === "none"} onClick={() => setGapMode("none")} className={segBtn(gapMode === "none")}>
+                        None
+                      </button>
+                    )}
+                    <button type="button" aria-pressed={gapMode === "custom"} onClick={() => setGapMode("custom")} className={segBtn(gapMode === "custom")}>
+                      Custom
+                    </button>
+                  </div>
+                  {gapMode === "custom" && (
+                    <div className="flex items-center gap-2">
+                      <label className="sr-only" htmlFor={`${uid}-gap`}>Custom break in minutes</label>
+                      <input id={`${uid}-gap`} type="number" min={5} max={120} step={5} required value={gapVal} onChange={(e) => setGapVal(e.target.value)} className="field !min-h-10 !py-1.5 text-sm tabular-nums" />
+                      <span className="muted shrink-0 text-xs">min</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+              {!timeInvalid && turnCount > 0 && (
+                <p className="muted text-xs tabular-nums">
+                  Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> per unit ({Math.round(effectiveTurnMin)} min
+                  {effectiveGapMin > 0 ? ` + ${effectiveGapMin} min break` : ""})
+                </p>
+              )}
+            </div>
+
+            {/* Section 2: Repeat Pattern */}
+            <div className="flex flex-col gap-3 border-t border-line pt-4">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted">
+                <Icon name="repeat" className="h-3.5 w-3.5" />
+                <span>Repeat pattern</span>
               </div>
 
-              <div>
-                <label className="label text-xs" htmlFor={`${uid}-type`}>Session type</label>
-                <select
-                  id={`${uid}-type`}
-                  value={selectedType}
-                  onChange={(e) => handleTypeSelect(e.target.value)}
-                  className="field text-sm"
-                >
-                  {availableTypes.map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                  <option value="">No label</option>
-                  <option value={ADD_NEW_TYPE}>+ Add new type…</option>
-                </select>
+              <div className="flex flex-col gap-3.5 rounded-xl border border-accent-border/80 bg-accent-soft/30 p-3.5 text-sm">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
+                  <div>
+                    <label className="label text-xs" htmlFor={`${uid}-freq`}>Frequency</label>
+                    <select
+                      id={`${uid}-freq`}
+                      value={freq}
+                      onChange={(e) => setFreq(e.target.value as RecurrenceFreq)}
+                      className="field !min-h-10 !py-1.5 text-sm"
+                    >
+                      <option value="daily">Daily</option>
+                      <option value="weekly">Weekly</option>
+                      <option value="monthly">Monthly</option>
+                      <option value="yearly">Yearly</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label text-xs" htmlFor={`${uid}-interval`}>Repeat every</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id={`${uid}-interval`}
+                        type="number"
+                        min={1}
+                        max={52}
+                        value={interval}
+                        onChange={(e) => setInterval(Math.max(1, Math.min(52, Math.trunc(Number(e.target.value) || 1))))}
+                        className="field !min-h-10 !w-20 !py-1 text-center text-sm tabular-nums"
+                      />
+                      <span className="text-sm font-medium">{interval === 1 ? unitSingular : unitPlural}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {freq === "weekly" && (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-xs font-semibold">Repeat on</span>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Repeat on weekdays">
+                      {WEEKDAYS.map((wd) => {
+                        const active = weekdays.includes(wd.iso);
+                        return (
+                          <button
+                            key={wd.iso}
+                            type="button"
+                            aria-label={wd.label}
+                            aria-pressed={active}
+                            title={wd.label}
+                            onClick={() => toggleWeekday(wd.iso)}
+                            className={`grid h-9 w-9 cursor-pointer place-items-center rounded-full border text-xs font-bold transition-colors ${
+                              active
+                                ? "border-accent bg-accent text-accent-fg shadow-[var(--shadow-xs)]"
+                                : "border-line-strong bg-surface text-fg hover:border-accent"
+                            }`}
+                          >
+                            {wd.short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {freq === "monthly" && (
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor={`${uid}-monthly-mode`} className="text-xs font-semibold">Repeat on</label>
+                    <select
+                      id={`${uid}-monthly-mode`}
+                      value={monthlyMode}
+                      onChange={(e) => setMonthlyMode(e.target.value as MonthlyMode)}
+                      className="field !min-h-10 !py-1.5 text-sm"
+                    >
+                      <option value="day_of_month">Same day of month (day {dayNum})</option>
+                      <option value="nth_weekday">Same weekday position ({monthlyNthLabel(series.start_date).replace(/^Monthly on the /, "")})</option>
+                    </select>
+                  </div>
+                )}
+
+                <fieldset className="flex flex-col gap-2 border-t border-line/70 pt-3">
+                  <legend className="mb-1 text-xs font-semibold">Ends</legend>
+                  <label className="flex min-h-8 cursor-pointer items-center gap-2.5 text-sm">
+                    <input type="radio" name={`${uid}_ends`} checked={endsType === "never"} onChange={() => setEndsType("never")} />
+                    <span>
+                      Never{" "}
+                      <span className="muted text-xs">
+                        {retentionMode === "semester" && deleteAfter ? `(rolling · stops after ${deleteAfter})` : "(rolling)"}
+                      </span>
+                    </span>
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label className="flex min-h-8 cursor-pointer items-center gap-2.5 text-sm">
+                      <input type="radio" name={`${uid}_ends`} checked={endsType === "until"} onChange={() => setEndsType("until")} />
+                      <span>On date</span>
+                    </label>
+                    <input
+                      type="date"
+                      aria-label="Repeat end date"
+                      disabled={endsType !== "until"}
+                      min={series.start_date}
+                      max={retentionMode === "semester" && deleteAfter ? deleteAfter : undefined}
+                      value={endsOn}
+                      onChange={(e) => setEndsOn(e.target.value)}
+                      className="field !min-h-9 !w-auto !py-1 text-sm"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label className="flex min-h-8 cursor-pointer items-center gap-2.5 text-sm">
+                      <input type="radio" name={`${uid}_ends`} checked={endsType === "count"} onChange={() => setEndsType("count")} />
+                      <span>After</span>
+                    </label>
+                    <input
+                      type="number"
+                      aria-label="Number of occurrences"
+                      disabled={endsType !== "count"}
+                      min={1}
+                      max={200}
+                      value={endsCount}
+                      onChange={(e) => setEndsCount(Math.max(1, Math.min(200, Math.trunc(Number(e.target.value) || 1))))}
+                      className="field !min-h-9 !w-20 !py-1 text-center text-sm tabular-nums"
+                    />
+                    <span className="muted text-xs">{endsCount === 1 ? "occurrence" : "occurrences"}</span>
+                  </div>
+                  {endDateInvalid && (
+                    <p className="text-xs font-medium text-bad">End date must be on or after the series start date ({series.start_date}).</p>
+                  )}
+                </fieldset>
+
+                <div className="flex flex-col gap-1 border-t border-line/70 pt-2.5 text-xs">
+                  <p className="font-semibold text-fg">{describeRecurrence(rule)}</p>
+                  {nextDatesPreview.dates.length > 0 && (
+                    <p className="muted">
+                      Next dates:{" "}
+                      {nextDatesPreview.dates
+                        .slice(0, 3)
+                        .map((d) => formatShortDay(berlinMidnight(d, timezone), timezone))
+                        .join(" · ")}
+                      {nextDatesPreview.dates.length > 3 ? " …" : ""}
+                      {nextDatesPreview.skippedHolidays > 0 ? ` (skips ${nextDatesPreview.skippedHolidays} holiday ${nextDatesPreview.skippedHolidays === 1 ? "day" : "days"})` : ""}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 
-            {addingCustomType && (
-              <div className="-mt-1 rounded-xl border border-accent-border bg-accent-soft/40 p-3.5">
-                <label className="label text-xs" htmlFor={`${uid}-custom-type`}>New session type name</label>
-                <input
-                  ref={customTypeInput}
-                  id={`${uid}-custom-type`}
-                  type="text"
-                  maxLength={40}
-                  required
-                  value={customType}
-                  onChange={(e) => setCustomType(e.target.value)}
-                  placeholder="e.g. Official, Workshop, Open practice"
-                  className="field !min-h-10 !py-1.5 text-sm"
+            {/* Section 3: Hardware */}
+            {hardwareGroups.length > 0 && (
+              <div className="border-t border-line pt-4">
+                <HardwarePickerField
+                  groups={hardwareGroups}
+                  value={includedGroupIds}
+                  onChange={setIncludedGroupIds}
+                  subtitle="Choose which hardware options are available in this recurring schedule. Booked hardware on existing sessions is always preserved."
                 />
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-[1.35fr_1fr]">
+            {/* Section 4: Details */}
+            <div className="flex flex-col gap-3.5 border-t border-line pt-4">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-[1.35fr_1fr]">
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-title`}>Title (optional)</label>
+                  <input
+                    id={`${uid}-title`}
+                    name="title"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    maxLength={80}
+                    placeholder="e.g. Lab 3: Balance Control"
+                    className="field text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-type`}>Session type</label>
+                  <select
+                    id={`${uid}-type`}
+                    value={selectedType}
+                    onChange={(e) => handleTypeSelect(e.target.value)}
+                    className="field text-sm"
+                  >
+                    {availableTypes.map((t) => (
+                      <option key={t} value={t}>{t}</option>
+                    ))}
+                    <option value="">No label</option>
+                    <option value={ADD_NEW_TYPE}>+ Add new type…</option>
+                  </select>
+                </div>
+              </div>
+
+              {addingCustomType && (
+                <div className="-mt-1 rounded-xl border border-accent-border bg-accent-soft/40 p-3.5">
+                  <label className="label text-xs" htmlFor={`${uid}-custom-type`}>New session type name</label>
+                  <input
+                    ref={customTypeInput}
+                    id={`${uid}-custom-type`}
+                    type="text"
+                    maxLength={40}
+                    required
+                    value={customType}
+                    onChange={(e) => setCustomType(e.target.value)}
+                    placeholder="e.g. Official, Workshop, Open practice"
+                    className="field !min-h-10 !py-1.5 text-sm"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-[1.35fr_1fr]">
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-room`}>Room / location (optional)</label>
+                  <input
+                    id={`${uid}-room`}
+                    name="room"
+                    list={knownRooms.length > 0 ? roomListId : undefined}
+                    value={room}
+                    onChange={(e) => setRoom(e.target.value)}
+                    maxLength={80}
+                    placeholder="e.g. Room C120, Robotics Lab"
+                    className="field text-sm"
+                  />
+                  {knownRooms.length > 0 && (
+                    <datalist id={roomListId}>
+                      {knownRooms.map((r) => (
+                        <option key={r} value={r} />
+                      ))}
+                    </datalist>
+                  )}
+                </div>
+
+                <div>
+                  <label className="label text-xs" htmlFor={`${uid}-mp`}>Room limit (optional)</label>
+                  <input
+                    id={`${uid}-mp`}
+                    name="max_people"
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={maxPeople}
+                    onChange={(e) => setMaxPeople(e.target.value)}
+                    placeholder="no limit"
+                    className="field text-sm"
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="label text-xs" htmlFor={`${uid}-room`}>Room / location (optional)</label>
+                <label className="label text-xs" htmlFor={`${uid}-contact`}>Room contact (optional)</label>
                 <input
-                  id={`${uid}-room`}
-                  name="room"
-                  list={knownRooms.length > 0 ? roomListId : undefined}
-                  value={room}
-                  onChange={(e) => setRoom(e.target.value)}
-                  maxLength={80}
-                  placeholder="e.g. Room C120, Robotics Lab"
+                  id={`${uid}-contact`}
+                  name="contact"
+                  maxLength={160}
+                  value={contact}
+                  onChange={(e) => setContact(e.target.value)}
+                  list={contactSuggestions.length > 0 ? `${uid}-contacts` : undefined}
+                  placeholder="Pick a staff member or type an email"
                   className="field text-sm"
                 />
-                {knownRooms.length > 0 && (
-                  <datalist id={roomListId}>
-                    {knownRooms.map((r) => (
-                      <option key={r} value={r} />
+                {contactSuggestions.length > 0 && (
+                  <datalist id={`${uid}-contacts`}>
+                    {contactSuggestions.map((c) => (
+                      <option key={c} value={c} />
                     ))}
                   </datalist>
                 )}
               </div>
 
               <div>
-                <label className="label text-xs" htmlFor={`${uid}-mp`}>Room limit (optional)</label>
-                <input
-                  id={`${uid}-mp`}
-                  name="max_people"
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={maxPeople}
-                  onChange={(e) => setMaxPeople(e.target.value)}
-                  placeholder="no limit"
-                  className="field text-sm"
+                <label className="label text-xs" htmlFor={`${uid}-note`}>Description / note (optional)</label>
+                <textarea
+                  id={`${uid}-note`}
+                  name="note"
+                  rows={2}
+                  maxLength={500}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Optional instructions shown on the schedule…"
+                  className="field !min-h-[4.5rem] !py-2 text-sm"
                 />
               </div>
             </div>
-
-            <div>
-              <label className="label text-xs" htmlFor={`${uid}-contact`}>Room contact (optional)</label>
-              <input
-                id={`${uid}-contact`}
-                name="contact"
-                maxLength={160}
-                value={contact}
-                onChange={(e) => setContact(e.target.value)}
-                list={contactSuggestions.length > 0 ? `${uid}-contacts` : undefined}
-                placeholder="Pick a staff member or type an email"
-                className="field text-sm"
-              />
-              {contactSuggestions.length > 0 && (
-                <datalist id={`${uid}-contacts`}>
-                  {contactSuggestions.map((c) => (
-                    <option key={c} value={c} />
-                  ))}
-                </datalist>
-              )}
-            </div>
-
-            <div>
-              <label className="label text-xs" htmlFor={`${uid}-note`}>Description / note (optional)</label>
-              <textarea
-                id={`${uid}-note`}
-                name="note"
-                rows={2}
-                maxLength={500}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Optional instructions shown on the schedule…"
-                className="field !min-h-[4.5rem] !py-2 text-sm"
-              />
-            </div>
-
-            {hardwareGroups.length > 0 && (
-              <HardwarePickerField
-                groups={hardwareGroups}
-                value={includedGroupIds}
-                onChange={setIncludedGroupIds}
-                subtitle="Choose which hardware options are available in this recurring schedule."
-              />
-            )}
 
             {upcomingCount > 0 && (
               <div className="rounded-xl border border-line bg-surface-muted/45 p-3.5 text-sm">
@@ -281,13 +727,15 @@ export function EditSeriesModal({
                     className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
                   />
                   <span>
-                    Also apply to all <b>{upcomingCount} upcoming {upcomingCount === 1 ? "session" : "sessions"}</b> in this schedule
+                    Also apply to upcoming sessions ({upcomingCount} scheduled
+                    {upcomingBookedCount > 0 ? `, ${unbookedUpcoming} unbooked` : ""})
                   </span>
                 </label>
                 <p className="muted mt-1.5 pl-6 text-xs">
-                  {applyFuture && roomChanged
-                    ? "Room changed: students with active bookings in those upcoming sessions will be notified by email. Past sessions are untouched."
-                    : "Future sessions generated later will automatically inherit these details. Past sessions are never modified."}
+                  {upcomingBookedCount > 0
+                    ? `${upcomingBookedCount} upcoming ${upcomingBookedCount === 1 ? "session already has" : "sessions already have"} active bookings and will NEVER be cancelled or rescheduled — only room, details, and newly added hardware update. Unbooked sessions sync to the new time, turns, and repeat days automatically.`
+                    : "Unbooked upcoming sessions update to the new time, turns, repeat days, and details automatically. Past sessions are never modified."}
+                  {applyFuture && roomChanged ? " Students with active bookings are emailed about the room change." : ""}
                 </p>
               </div>
             )}
@@ -303,11 +751,11 @@ export function EditSeriesModal({
             </button>
             <SubmitButton
               className="btn btn-sm w-full sm:w-auto"
-              disabled={customTypeInvalid}
+              disabled={customTypeInvalid || timeInvalid || endDateInvalid}
               pendingLabel="Saving…"
             >
               {applyFuture && upcomingCount > 0
-                ? `Save & update ${upcomingCount} upcoming`
+                ? `Save & update upcoming`
                 : "Save schedule"}
             </SubmitButton>
           </div>

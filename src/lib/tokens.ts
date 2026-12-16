@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export type ActionToken = { b: string; a: "manage" | "claim"; exp: number };
+export type ActionToken = { b: string; a: "manage" | "claim" | "join_team" | "leave_team"; m?: string; exp: number };
 
 const b64url = (buf: Buffer) => buf.toString("base64url");
 
@@ -19,7 +19,10 @@ export function verifyToken(token: string, secret: string, now = Date.now()): Ac
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   try {
     const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as ActionToken;
-    if (typeof payload.b !== "string" || (payload.a !== "manage" && payload.a !== "claim") || typeof payload.exp !== "number") return null;
+    const validAction =
+      payload.a === "manage" || payload.a === "claim" || payload.a === "join_team" || payload.a === "leave_team";
+    if (typeof payload.b !== "string" || !validAction || typeof payload.exp !== "number") return null;
+    if (payload.a === "leave_team" && typeof payload.m !== "string") return null;
     if (payload.exp < now) return null;
     return payload;
   } catch {

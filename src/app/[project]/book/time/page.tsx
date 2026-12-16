@@ -13,7 +13,7 @@ import { groupDays, sessionKindLabel, withoutBooking } from "@/lib/schedule";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, berlinDay, berlinMidnight, formatDay, formatRange } from "@/lib/time";
 import { joinWaitlist } from "../actions";
-import { getMyUpcoming, manageHref } from "../data";
+import { getMyUpcoming, getRecentTeammates, manageHref } from "../data";
 import { BookForm } from "./BookForm";
 import { timeHref } from "./href";
 import { projectPath, requireProject } from "@/lib/project";
@@ -44,9 +44,10 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const project = await requireProject();
   const tz = project.timezone;
   const dayStr = berlinDay(at, tz);
-  const [rows, mine] = await Promise.all([
+  const [rows, mine, recentTeammates] = await Promise.all([
     getPublicSchedule(berlinMidnight(dayStr, tz), berlinMidnight(addDays(dayStr, 1), tz)),
     getMyUpcoming(),
+    getRecentTeammates(project.id, user.id),
   ]);
   const day = groupDays(rows.filter((r) => r.session_id === sessionId), requestTime(), tz)[0];
   const found = day?.slots.find((s) => Date.parse(s.at) === at.getTime());
@@ -68,7 +69,7 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const invitedOk = !access || access.staff || access.invited;
   const domainAllowed = invitedOk && isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const supabase = await createClient();
-  const [{ data: waiting }, settings, { data: choiceGroups }, { data: currentUnits }] = await Promise.all([
+  const [{ data: waiting }, settings, { data: choiceGroups }, { data: currentUnits }, { data: myTeamRows }] = await Promise.all([
     supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).eq("project_id", project.id).or(`session_id.eq.${sessionId},session_id.is.null`),
     getPublicSettings(),
     supabase
@@ -81,7 +82,19 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
       .select("kit_id, letter")
       .eq("session_id", sessionId)
       .eq("starts_at", at.toISOString()),
+    project.teams_mode !== "off"
+      ? supabase
+          .from("project_teams")
+          .select("id, name, members:project_team_members(email, user_id)")
+          .eq("project_id", project.id)
+          .limit(5)
+      : Promise.resolve({ data: [] }),
   ]);
+  const myEmailLower = user.email.toLowerCase();
+  const myFixedTeam = (
+    (myTeamRows ?? []) as unknown as { id: string; name: string; members: { email: string; user_id: string | null }[] }[]
+  ).find((tm) => tm.members.some((m) => m.user_id === user.id || m.email.toLowerCase() === myEmailLower));
+  const needsTeamFirst = !moving && project.teams_mode === "required" && !myFixedTeam;
   const busyKitIds = new Set((currentUnits ?? []).filter((row) => row.letter).map((row) => row.kit_id));
   const unitSpecsByGroup: Record<string, { id: string; label: string; note: string | null }[]> = {};
   for (const cg of choiceGroups ?? []) {
@@ -155,6 +168,22 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
         </p>
       )}
 
+      {!moving && mine.some((b) => b.isTeammate && t.hardware.some((h) => h.groupId === b.groupId)) && (
+        <div className="rounded-lg border border-accent/45 bg-accent-soft/60 px-4 py-3 text-sm">
+          <p className="font-semibold text-fg">Your team already has an upcoming booking here:</p>
+          <ul className="mt-1 flex flex-col gap-1 text-xs">
+            {mine
+              .filter((b) => b.isTeammate && t.hardware.some((h) => h.groupId === b.groupId))
+              .map((b) => (
+                <li key={b.id}>
+                  <b>{b.hardware}</b> — {formatDay(b.starts_at, tz)}, {formatRange(b.starts_at, b.ends_at, tz)} (Group {b.letter ?? "?"}) ·{" "}
+                  <Link className="link font-semibold" href={manageHref(base, b)}>View team booking</Link>
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
+
       {clash && !t.ended && (
         <p className="rounded-md border border-warn bg-warn-bg px-3 py-2 text-sm text-warn">
           You already have a booking at {formatRange(clash.starts_at, clash.ends_at, tz)} that day.{" "}
@@ -162,10 +191,30 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
         </p>
       )}
 
+      {myFixedTeam && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/40 bg-accent-soft/60 px-4 py-2.5 text-sm">
+          <span>
+            Booking as <b>{myFixedTeam.name}</b> ({myFixedTeam.members.length}{" "}
+            {myFixedTeam.members.length === 1 ? "member" : "members"}) — teammates see this turn automatically.
+          </span>
+          <Link href={`${base}/team`} className="link text-xs font-semibold">Manage team</Link>
+        </div>
+      )}
+
       {!invitedOk ? (
         <InviteRequiredBanner email={user.email} returnTo={ret} />
       ) : !domainAllowed ? (
         <DomainMismatchBanner email={user.email} allowedDomains={project.allowed_domains} returnTo={ret} />
+      ) : needsTeamFirst ? (
+        <section className="card flex flex-col gap-3 border-accent/40 bg-accent-soft/40">
+          <h2 className="text-lg font-bold">Join or create your lab team first</h2>
+          <p className="muted text-sm">
+            This lab uses fixed teams so booking caps apply fairly across every group. Create a team (or enter your teammate&apos;s 6-character join code) — it takes 15 seconds.
+          </p>
+          <div>
+            <Link href={`${base}/team`} className="btn btn-sm">Open My team →</Link>
+          </div>
+        </section>
       ) : t.ended ? (
         <p className="card">This time has ended. Pick a later time from the schedule.</p>
       ) : tooEarly ? (
@@ -183,6 +232,7 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
           preselectHw={preselectHw}
           preselectSeats={preselectSeats}
           unitSpecsByGroup={unitSpecsByGroup}
+          recentTeammates={recentTeammates}
           ret={ret}
           move={moving ? { id: moving.id, seats: moving.seats, hardwareId: moving.groupId } : undefined}
         />
@@ -206,14 +256,18 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
                 ))}
               </div>
             </fieldset>
-            <div className="max-w-xs">
-              <label className="label" htmlFor="wait-seats">Seats needed</label>
-              <select id="wait-seats" name="minSeats" defaultValue={1} className="field">
-                {Array.from({ length: Math.max(1, ...t.hardware.filter((h) => h.units > 0).map((h) => h.seats)) }, (_, i) => i + 1).map((n) => (
-                  <option key={n} value={n}>{n === 1 ? "1 — just me" : `${n} seats together`}</option>
-                ))}
-              </select>
-            </div>
+            {Math.max(1, ...t.hardware.filter((h) => h.units > 0).map((h) => h.seats)) > 1 ? (
+              <div className="max-w-xs">
+                <label className="label" htmlFor="wait-seats">Seats needed</label>
+                <select id="wait-seats" name="minSeats" defaultValue={1} className="field">
+                  {Array.from({ length: Math.max(1, ...t.hardware.filter((h) => h.units > 0).map((h) => h.seats)) }, (_, i) => i + 1).map((n) => (
+                    <option key={n} value={n}>{n === 1 ? "1 — just me" : `${n} seats together`}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <input type="hidden" name="minSeats" value="1" />
+            )}
             <SubmitButton className="btn-secondary" pendingLabel="Saving…">Notify me when a spot opens</SubmitButton>
           </form>
         </section>

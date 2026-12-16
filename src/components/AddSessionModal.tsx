@@ -13,6 +13,7 @@ import {
   isoWeekday,
   monthlyNthLabel,
   type EndsType,
+  type HolidayRange,
   type MonthlyMode,
   type RecurrenceFreq,
   type RecurrenceRule,
@@ -76,6 +77,7 @@ type Props = {
   retentionMode?: RetentionMode;
   deleteAfter?: string | null;
   timezone?: string | null;
+  holidays?: HolidayRange[];
   /** Optional prefilled values (used for "Duplicate" on an existing session card). */
   initial?: SessionDraft;
   triggerLabel?: string;
@@ -103,6 +105,7 @@ export function AddSessionModal({
   retentionMode = "semester",
   deleteAfter = null,
   timezone = null,
+  holidays = [],
   initial,
   triggerLabel = "Add session",
   triggerClassName = "btn btn-sm",
@@ -305,8 +308,8 @@ export function AddSessionModal({
 
   const previewDates = useMemo(() => {
     if (!repeating || !validDay || endDateInvalid) return [];
-    return generateOccurrences(rule, { maxDate: addDays(day, 365), maxCount: 4 });
-  }, [repeating, validDay, endDateInvalid, rule, day]);
+    return generateOccurrences(rule, { maxDate: addDays(day, 365), maxCount: 4, excludedRanges: holidays });
+  }, [repeating, validDay, endDateInvalid, rule, day, holidays]);
 
   const effectiveRolling = rollingLimit ?? 10;
   const [unitSingular, unitPlural] = FREQ_UNITS[freq];

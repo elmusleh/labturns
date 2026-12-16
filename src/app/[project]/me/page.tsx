@@ -42,7 +42,17 @@ function BookingCard({ b, nowMs, base, tz }: { b: MyBooking; nowMs: number; base
           </p>
           <p>{b.hardware} <span className="muted">({b.kit}){b.room ? ` · ${b.room}` : ""}</span></p>
           <p className="muted text-sm">
-            {b.seats === 1 ? "Booked for you" : `Booked for ${b.seats} people`}
+            {b.isTeammate
+              ? "Team booking · booked by teammate"
+              : b.bookingMode === "team_unit"
+                ? b.teammates.length > 0
+                  ? `Team booking · you + ${b.teammates.length} ${b.teammates.length === 1 ? "teammate" : "teammates"}`
+                  : "Team booking · add teammates in Manage"
+                : b.bookingMode === "solo"
+                  ? "1 unit reserved"
+                  : b.seats === 1
+                    ? "Booked for you"
+                    : `Booked for ${b.seats} people`}
           </p>
         </div>
       </div>
@@ -114,6 +124,11 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
         description={`Signed in as ${user.email}`}
         actions={
           <>
+            {project.teams_mode !== "off" && (
+              <Link href={`${base}/team`} className="btn-secondary btn-sm">
+                My team
+              </Link>
+            )}
             {upcoming.length > 0 && (
               <CalendarSyncMenu
                 webcalHref={webcalHref}

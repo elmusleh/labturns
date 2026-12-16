@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookingConfirmation, bookingRoomChanged, staffAdded, withProject } from "@/lib/email/templates";
+import { bookingCancelledByStaff, bookingConfirmation, bookingMovedByStaff, bookingRoomChanged, staffAdded, withProject } from "@/lib/email/templates";
 
 const turn = { lab: "Group A · Pendulum cart", kit: "Cart 1", day: "Wed 9 Dec", time: "09:45–11:15", room: "C120" };
 
@@ -56,5 +56,16 @@ describe("room change and staff invite emails", () => {
 
     const anon = staffAdded("tutor@th-deg.de", "MRO-M-1", null, "https://x/mro/admin");
     expect(anon.text).toContain("You were added as staff for MRO-M-1.");
+  });
+
+  it("includes escaped custom staff message on cancellation and move emails", () => {
+    const cancelled = bookingCancelledByStaff("s@uni.de", turn, "admin_cancelled", "https://x/mro", "Kit <2> is recalibrating");
+    expect(cancelled.text).toContain("Message from lab staff: Kit <2> is recalibrating");
+    expect(cancelled.html).toContain("Kit &lt;2&gt; is recalibrating");
+    expect(cancelled.html).not.toContain("Kit <2>");
+
+    const moved = bookingMovedByStaff("s@uni.de", turn, "A", "https://x/r/1", "Moved to balance tables");
+    expect(moved.text).toContain("Message from lab staff: Moved to balance tables");
+    expect(moved.html).toContain("Message from lab staff: Moved to balance tables");
   });
 });

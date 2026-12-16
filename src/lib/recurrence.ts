@@ -20,6 +20,13 @@ export type RecurrenceRule = {
   endsCount?: number | null;
 };
 
+export type HolidayRange = {
+  /** Inclusive YYYY-MM-DD start date. */
+  start: string;
+  /** Inclusive YYYY-MM-DD end date (equal to `start` for a single-day holiday). */
+  end: string;
+};
+
 export type GenerateOptions = {
   /** Only emit dates strictly after this YYYY-MM-DD watermark (used for incremental rolling top-ups). */
   afterDate?: string | null;
@@ -31,7 +38,18 @@ export type GenerateOptions = {
   maxCount: number;
   /** Number of occurrences previously generated for this series (used with endsType === "count"). */
   alreadyGenerated?: number;
+  /** Inclusive holiday/closure date ranges to skip completely (skipped days do not consume endsCount). */
+  excludedRanges?: HolidayRange[];
 };
+
+/** True when `day` (YYYY-MM-DD) falls inside any inclusive holiday range. */
+export function isExcludedDate(day: string, ranges?: HolidayRange[]): boolean {
+  if (!ranges || ranges.length === 0) return false;
+  for (const r of ranges) {
+    if (day >= r.start && day <= r.end) return true;
+  }
+  return false;
+}
 
 const WEEKDAY_SHORT = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 const WEEKDAY_LONG = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
@@ -113,12 +131,14 @@ export function generateOccurrences(rule: RecurrenceRule, opts: GenerateOptions)
 
   const afterDate = opts.afterDate ?? null;
   const minDate = opts.minDate ?? null;
+  const excludedRanges = opts.excludedRanges;
   const results: string[] = [];
   let seenSinceStart = 0;
 
   const emit = (candidate: string): boolean => {
     if (candidate < rule.startDate) return true;
     if (candidate > upperBound) return false;
+    if (isExcludedDate(candidate, excludedRanges)) return true;
     seenSinceStart += 1;
     if (!afterDate && seenSinceStart > totalLimit) return false;
     if (afterDate && candidate <= afterDate) return true;

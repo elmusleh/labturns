@@ -59,6 +59,12 @@ export async function applyLabTemplateToProject(
       max_bookings_per_hardware: lab.max_bookings_per_hardware,
       booking_window_days: lab.booking_window_days,
       schedule_open_sessions_limit: lab.schedule_open_sessions_limit,
+      expected_students: lab.expected_students ?? null,
+      capacity_alerts_enabled: Boolean(lab.capacity_alerts_enabled),
+      notify_teammates: lab.notify_teammates ?? true,
+      teams_mode: lab.teams_mode ?? "off",
+      teams_max_size: lab.teams_max_size ?? 4,
+      teams_lock_on_book: lab.teams_lock_on_book ?? true,
       waitlist_enabled: lab.waitlist_enabled,
       session_types: lab.session_types,
       schedule_intro: lab.schedule_intro,
@@ -80,6 +86,9 @@ export async function applyLabTemplateToProject(
   const createdGroups: { id: string; name: string; kitIds: string[] }[] = [];
   for (let i = 0; i < template.hardware.length; i++) {
     const g = template.hardware[i];
+    const resolvedSeats = g.seats_per_turn ?? lab.seats_per_turn ?? 5;
+    const resolvedMode = g.booking_mode ?? (resolvedSeats === 1 ? "solo" : "seats");
+    const effectiveSeats = resolvedMode === "seats" ? Math.max(resolvedSeats, 2) : 1;
     const { data: grp } = await admin
       .from("lab_groups")
       .insert({
@@ -87,7 +96,10 @@ export async function applyLabTemplateToProject(
         name: g.name,
         sort: g.sort || i + 1,
         note: g.note,
-        seats_per_turn: g.seats_per_turn ?? lab.seats_per_turn ?? 5,
+        seats_per_turn: effectiveSeats,
+        booking_mode: resolvedMode,
+        max_team_size: g.max_team_size ?? 4,
+        turns_needed: g.turns_needed ?? 1,
       })
       .select("id")
       .single();
@@ -124,6 +136,18 @@ export async function applyLabTemplateToProject(
     const ids = names.map((n) => groupIdByName.get(n.toLowerCase())).filter((id): id is string => Boolean(id));
     return ids.length > 0 ? ids : null;
   };
+
+  // 2b. Insert template holiday closures before materializing recurring series so series skip them.
+  for (const h of template.holidays ?? []) {
+    const startDate = addDays(today, h.start_offset_days);
+    const endDate = addDays(today, Math.max(h.start_offset_days, h.end_offset_days));
+    await admin.from("project_holidays").insert({
+      project_id: projectId,
+      label: h.label,
+      start_date: startDate,
+      end_date: endDate,
+    });
+  }
 
   // 3. Insert standalone relative sessions (turns auto-generate via sessions_generate_turns trigger).
   const createdSessionIds: string[] = [];

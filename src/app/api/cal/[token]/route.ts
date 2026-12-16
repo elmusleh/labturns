@@ -26,7 +26,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
     return new NextResponse("Invalid or expired calendar link", { status: 404 });
   }
   const nowIso = new Date().toISOString();
-  const [{ data: project }, { data: rows }] = await Promise.all([
+  const [{ data: project }, { data: ownerRows }, { data: userLookup }] = await Promise.all([
     admin.from("projects").select("project_slug, course_code, course_name").eq("id", payload.p).maybeSingle(),
     admin
       .from("bookings")
@@ -35,9 +35,35 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
       .eq("project_id", payload.p)
       .eq("status", "active")
       .gt("turns.ends_at", nowIso),
+    admin.rpc("emails_for_users", { p_ids: [payload.u] }),
   ]);
 
   if (!project) return new NextResponse("Not found", { status: 404 });
+
+  const userEmail = (userLookup?.[0]?.email ?? "").toLowerCase();
+  const memberBookingQuery = admin
+    .from("booking_members")
+    .select("booking_id")
+    .eq("project_id", payload.p);
+  const { data: memberLinks } = await (userEmail
+    ? memberBookingQuery.or(`user_id.eq.${payload.u},email.eq.${userEmail}`)
+    : memberBookingQuery.eq("user_id", payload.u));
+  const memberBookingIds = [...new Set((memberLinks ?? []).map((m) => m.booking_id))];
+  const { data: teammateRows } = memberBookingIds.length > 0
+    ? await admin
+        .from("bookings")
+        .select("id, seats, turn_id, turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name)))")
+        .in("id", memberBookingIds)
+        .eq("project_id", payload.p)
+        .eq("status", "active")
+        .gt("turns.ends_at", nowIso)
+    : { data: [] };
+
+  const dedup = new Map<string, unknown>();
+  for (const r of [...(ownerRows ?? []), ...(teammateRows ?? [])]) {
+    dedup.set((r as { id: string }).id, r);
+  }
+  const rows = [...dedup.values()];
 
   type Row = {
     id: string;

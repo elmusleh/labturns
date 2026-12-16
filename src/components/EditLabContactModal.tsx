@@ -84,8 +84,11 @@ export function EditLabContactModal({
                     {m.title ? `${m.title} · ${m.email}` : m.email}
                   </option>
                 ))}
-                <option value={OTHER}>Another address…</option>
+                <option value={OTHER}>Custom contact email (no admin login, e.g. shared inbox)…</option>
               </select>
+              <p className="muted mt-1 text-xs">
+                Picking a Coordinator only sets the public contact and email Reply-To address; it does not grant or remove staff admin permissions.
+              </p>
               {choice === OTHER && (
                 <input
                   type="email"

@@ -197,7 +197,12 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm">
           <span>
             <b>Your next turn:</b> {formatShortDay(nextBooking.starts_at, tz)}, {formatRange(nextBooking.starts_at, nextBooking.ends_at, tz)} ·{" "}
-            <b>Group {nextBooking.letter ?? "?"}</b> ({nextBooking.hardware.toLowerCase()}){" "}
+            <b>Group {nextBooking.letter ?? "?"}</b> ({nextBooking.hardware.toLowerCase()})
+            {nextBooking.isTeammate && (
+              <span className="ml-1.5 inline-block rounded bg-surface px-1.5 py-0.5 text-[11px] font-semibold text-accent">
+                Team booking
+              </span>
+            )}{" "}
             <span className="muted">· {relativeTurn(nextBooking.starts_at, nextBooking.ends_at, now, tz)}</span>
           </span>
           <Link className="btn-secondary btn-sm" href={manageHref(base, nextBooking)}>Manage</Link>

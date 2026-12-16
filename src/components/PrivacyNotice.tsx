@@ -57,7 +57,7 @@ export function PrivacyNotice({ base, retention }: Props) {
       <h2 className="text-xl font-semibold">What we store</h2>
       <ul className="list-disc space-y-1 pl-5">
         <li>Your email address, to sign you in (and verify domain eligibility when a lab restricts domains) and to send sign-in codes, reminders, and seat offers.</li>
-        <li>Your bookings: lab, kit, time, number of seats, whether others may join, and when you booked or cancelled.</li>
+        <li>Your bookings: lab, kit, time, number of seats, whether others may join, optional teammate email addresses listed on a team booking (or your lab team membership when a lab enables teams), and when you booked or cancelled.</li>
         <li>Waitlist entries and sessions you marked as &quot;done as walk-in&quot;.</li>
         <li>Which labs you opened while signed in, so they appear under &quot;Your labs&quot; on the home page (remove them there any time). Without signing in, your browser remembers them on your device only.</li>
         <li>A sign-in cookie that keeps you logged in. No tracking or analytics cookies.</li>
@@ -67,7 +67,7 @@ export function PrivacyNotice({ base, retention }: Props) {
           contact page only if that person switches it on themselves, and disappear as soon as they switch it off.
         </li>
       </ul>
-      <p>We do <b>not</b> store names, matriculation numbers, phone numbers, attendance, grades, or team member lists. Organisations requiring their own institutional data processing agreement can self-host the open-source LabTurns codebase.</p>
+      <p>We do <b>not</b> store personal names, matriculation numbers, phone numbers, attendance, or grades (readable names shown on staff spreadsheets or table cards are formatted on the fly from email addresses and never stored). Any optional teammate or team email links are automatically deleted on the same retention schedule as bookings. Organisations requiring their own institutional data processing agreement can self-host the open-source LabTurns codebase.</p>
 
       <h2 className="text-xl font-semibold">Why (purpose and legal basis)</h2>
       <p>
@@ -108,9 +108,9 @@ export function PrivacyNotice({ base, retention }: Props) {
       <ul className="list-disc space-y-1 pl-5">
         <li>
           <b>Semester mode{retention?.mode === "semester" ? " (active for this lab)" : ""}:</b> once the lab&apos;s
-          configured data-deletion date passes, all personal data for that lab (bookings, waitlist entries, walk-in marks,
-          and lab membership) is deleted automatically overnight and the lab is archived (or removed completely if a
-          lab-deletion date is also set).
+          configured data-deletion date passes, all personal data for that lab (bookings, teammate links, lab team rosters,
+          waitlist entries, walk-in marks, and lab membership) is deleted automatically overnight and the lab is archived
+          (or removed completely if a lab-deletion date is also set).
         </li>
         <li>
           <b>Rolling mode{retention?.mode === "rolling" ? ` (active for this lab — ${retention.days} days)` : ""}:</b>{" "}

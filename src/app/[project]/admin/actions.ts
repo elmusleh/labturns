@@ -7,7 +7,7 @@ import { requireAdmin, type SessionUser } from "@/lib/auth";
 import { invalidateProjectCache, invalidateScheduleCache, invalidateUserRoles } from "@/lib/cache";
 import { createClient } from "@/lib/supabase/server";
 import { ruleCode } from "@/lib/errors";
-import { extractEmails, normaliseEmail, isValidEmail } from "@/lib/domain";
+import { extractEmails, hasPlusAlias, normaliseEmail, isValidEmail } from "@/lib/domain";
 import { projectLabel, projectShortName } from "@/lib/brand";
 import { sendEmail } from "@/lib/email/send";
 import * as tpl from "@/lib/email/templates";
@@ -19,6 +19,7 @@ import {
   notifyBookingMovedByStaff,
   notifySessionRoomChanged,
   notifyStaffCancellation,
+  notifyStaffCancellationDetailed,
   notifyWaitlistForBooking,
   notifyWaitlistForNewSession,
   notifyWaitlistForRestoredHardware,
@@ -26,9 +27,10 @@ import {
 import { normaliseSessionTypes, sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { parseIncludedGroupIdsField } from "@/lib/hardware-selection";
 import { validateRetentionDates, validateSessionAgainstRetention } from "@/lib/retention";
-import { berlinInstant, materializeSeries, topUpProjectSeries, topUpSeriesForSession } from "@/lib/series";
-import { isoWeekday } from "@/lib/recurrence";
-import { berlinDay, formatDay, formatRange, isValidTimeZone } from "@/lib/time";
+import { berlinInstant, getProjectHolidayRanges, materializeSeries, topUpProjectSeries, topUpSeriesForSession } from "@/lib/series";
+import { generateOccurrences, isoWeekday, type EndsType, type MonthlyMode, type RecurrenceFreq } from "@/lib/recurrence";
+import { parseTeamRoster } from "@/lib/teams";
+import { addDays, berlinDay, formatDay, formatRange, isValidTimeZone } from "@/lib/time";
 
 const uuid = z.uuid();
 const go = (path: string, key: "ok" | "error", code: string): never => redirect(`${path}${path.includes("?") ? "&" : "?"}${key}=${code}`);
@@ -233,14 +235,18 @@ function cappedSetting(f: FormData, key: string, min: number, max: number): numb
   return /^\d+$/.test(raw) && Number(raw) >= min ? Math.min(Number(raw), max) : null;
 }
 
-/** Save booking limits and waitlist behaviour without touching identity or retention settings. */
+/** Save booking limits, class size, and notification behaviour without touching identity or retention settings. */
 export async function saveBookingRules(f: FormData) {
   const { base, project } = await adminContext();
+  const expectedStudents = cappedSetting(f, "expected_students", 1, 5000);
   const { error } = await (await createClient()).from("projects").update({
     max_upcoming_bookings: cappedSetting(f, "max_upcoming_bookings", 1, 50),
     max_bookings_per_hardware: cappedSetting(f, "max_bookings_per_hardware", 1, 20),
     booking_window_days: cappedSetting(f, "booking_window_days", 1, 180),
     schedule_open_sessions_limit: cappedSetting(f, "schedule_open_sessions_limit", 1, 50),
+    expected_students: expectedStudents,
+    capacity_alerts_enabled: f.get("capacity_alerts_enabled") === "on",
+    notify_teammates: f.get("notify_teammates") === "on",
     waitlist_enabled: f.get("waitlist_enabled") === "on",
   }).eq("id", project.id);
   if (error) go(`${base}/admin/settings`, "error", "unknown");
@@ -474,6 +480,12 @@ function groupSeats(f: FormData, fallback: number | null): number | null {
   return fallback && fallback >= 1 && fallback <= 50 ? fallback : null;
 }
 
+function parseBookingMode(f: FormData, seats: number): "solo" | "team_unit" | "seats" {
+  const raw = String(f.get("booking_mode") ?? "");
+  if (raw === "solo" || raw === "team_unit" || raw === "seats") return raw;
+  return seats === 1 ? "solo" : "seats";
+}
+
 export async function addLabGroup(f: FormData) {
   const { base, project } = await adminContext();
   const rawName = text(f, "name");
@@ -481,8 +493,11 @@ export async function addLabGroup(f: FormData) {
   const labsLabel = text(f, "labs");
   const fullName = labsLabel ? `${rawName} · ${labsLabel}` : rawName!;
   const units = Math.max(0, Math.min(50, Math.trunc(Number(f.get("units") ?? 0) || 0)));
-  const seats = groupSeats(f, project.seats_per_turn);
-  if (!seats) go(`${base}/admin/hardware`, "error", "unknown");
+  const rawSeats = groupSeats(f, project.seats_per_turn) ?? 1;
+  const bookingMode = parseBookingMode(f, rawSeats);
+  const seats = bookingMode === "seats" ? Math.max(2, rawSeats) : 1;
+  const maxTeamSize = cappedSetting(f, "max_team_size", 2, 50) ?? 5;
+  const turnsNeeded = cappedSetting(f, "turns_needed", 1, 20) ?? 1;
   const supabase = await createClient();
   const { data: created, error } = await supabase
     .from("lab_groups")
@@ -491,7 +506,10 @@ export async function addLabGroup(f: FormData) {
       name: fullName,
       note: text(f, "note"),
       sort: Number(f.get("sort") ?? 0) || 0,
-      seats_per_turn: seats!,
+      seats_per_turn: seats,
+      booking_mode: bookingMode,
+      max_team_size: maxTeamSize,
+      turns_needed: turnsNeeded,
       allow_unit_choice: f.get("allow_unit_choice") === "on",
     })
     .select("id")
@@ -514,7 +532,12 @@ export async function updateLabGroup(f: FormData) {
   if (!id.success || !rawName) go(`${base}/admin/hardware`, "error", "unknown");
   const labsLabel = text(f, "labs");
   const fullName = labsLabel ? `${rawName} · ${labsLabel}` : rawName!;
-  const seats = groupSeats(f, null);
+  const rawSeats = groupSeats(f, null);
+  const hasMode = f.has("booking_mode");
+  const bookingMode = hasMode ? parseBookingMode(f, rawSeats ?? 1) : undefined;
+  const seats = bookingMode ? (bookingMode === "seats" ? Math.max(2, rawSeats ?? 5) : 1) : rawSeats;
+  const maxTeamSize = cappedSetting(f, "max_team_size", 2, 50);
+  const turnsNeeded = cappedSetting(f, "turns_needed", 1, 20);
   const supabase = await createClient();
   const { error } = await supabase
     .from("lab_groups")
@@ -523,6 +546,9 @@ export async function updateLabGroup(f: FormData) {
       note: text(f, "note"),
       allow_unit_choice: f.get("allow_unit_choice") === "on",
       ...(seats ? { seats_per_turn: seats } : {}),
+      ...(bookingMode ? { booking_mode: bookingMode } : {}),
+      ...(maxTeamSize ? { max_team_size: maxTeamSize } : {}),
+      ...(turnsNeeded ? { turns_needed: turnsNeeded } : {}),
     })
     .eq("id", id.data!)
     .eq("project_id", project.id);
@@ -1133,7 +1159,13 @@ export async function updateSessionRoom(f: FormData) {
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : timeLockedMidEdit ? "saved_time_locked" : "saved");
 }
 
-/** Update a recurring series's metadata and optionally propagate changes to all upcoming non-cancelled sessions. */
+/**
+ * Update a recurring series's schedule (times, turns, break, repeat pattern, end rule) and metadata,
+ * optionally propagating safely to upcoming non-cancelled sessions:
+ * - Unbooked upcoming sessions sync times/turns/metadata and drop dates no longer in the rule.
+ * - Sessions with active bookings are NEVER cancelled or rescheduled (only metadata updates,
+ *   booked hardware stays preserved, and out-of-rule dates are detached into standalone sessions).
+ */
 export async function updateSeriesFuture(f: FormData) {
   const { base, project } = await adminContext();
   const parsed = z
@@ -1141,6 +1173,17 @@ export async function updateSeriesFuture(f: FormData) {
       seriesId: uuid,
       title: z.string().max(80).default(""),
       kind: z.string().max(40).default(""),
+      start: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+      end: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+      turn_minutes: z.string().optional(),
+      gap_minutes: z.coerce.number().int().min(0).max(120).optional(),
+      freq: z.enum(["daily", "weekly", "monthly", "yearly"]).optional(),
+      interval: z.coerce.number().int().min(1).max(52).optional(),
+      weekdays: z.string().optional(),
+      monthly_mode: z.enum(["day_of_month", "nth_weekday"]).optional(),
+      ends_type: z.enum(["never", "until", "count"]).optional(),
+      ends_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional(),
+      ends_count: z.string().optional(),
       room: z.string().max(80).default(""),
       max_people: z.string().default(""),
       contact: z.string().max(160).default(""),
@@ -1153,22 +1196,109 @@ export async function updateSeriesFuture(f: FormData) {
   if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
   const d = parsed.data!;
 
+  const supabase = await createClient();
+  const { data: existing } = await supabase
+    .from("session_series")
+    .select("*")
+    .eq("id", d.seriesId)
+    .eq("project_id", project.id)
+    .maybeSingle();
+  if (!existing) go(`${base}/admin/sessions`, "error", "unknown");
+  const cur = existing!;
+
   const title = d.title.trim() || null;
   const kind = sessionKindLabel(d.kind).slice(0, 40);
   const newRoom = d.room.trim() || null;
   const maxPeople = peopleLimit(d.max_people);
   const contact = d.contact.trim() || null;
   const note = d.note.trim() || null;
-  const supabase = await createClient();
+
+  const nextStart = d.start ?? cur.start_time.slice(0, 5);
+  const nextEnd = d.end ?? cur.end_time.slice(0, 5);
+  if (nextEnd <= nextStart) go(`${base}/admin/sessions`, "error", "session_times");
+
+  const nextTurnMinutes =
+    d.turn_minutes !== undefined
+      ? (() => {
+          const n = d.turn_minutes ? Number(d.turn_minutes) : null;
+          return n && n >= 15 && n <= 240 ? n : null;
+        })()
+      : cur.turn_minutes;
+  const nextGapMinutes = d.gap_minutes !== undefined ? d.gap_minutes : cur.gap_minutes;
+
+  const nextFreq: RecurrenceFreq = d.freq ?? (cur.freq as RecurrenceFreq);
+  const nextInterval = d.interval ?? cur.interval_n;
+  const parsedWeekdays = (d.weekdays ?? "")
+    .split(",")
+    .map((x) => Number(x.trim()))
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7);
+  const nextWeekdays =
+    nextFreq === "weekly"
+      ? d.weekdays !== undefined
+        ? parsedWeekdays.length > 0
+          ? [...new Set(parsedWeekdays)].sort((a, b) => a - b)
+          : [isoWeekday(cur.start_date)]
+        : cur.weekdays
+      : null;
+  const nextMonthlyMode: MonthlyMode =
+    nextFreq === "monthly" ? (d.monthly_mode ?? (cur.monthly_mode as MonthlyMode)) : "day_of_month";
+  const nextEndsType: EndsType = d.ends_type ?? (cur.ends_type as EndsType);
+  let nextEndsOn: string | null = cur.ends_on;
+  let nextEndsCount: number | null = cur.ends_count;
+  if (nextEndsType === "until") {
+    const rawEndsOn = d.ends_on !== undefined ? d.ends_on : (cur.ends_on ?? "");
+    if (!rawEndsOn || rawEndsOn < cur.start_date) go(`${base}/admin/sessions`, "error", "recurrence_end_before_start");
+    nextEndsOn = rawEndsOn;
+    nextEndsCount = null;
+  } else if (nextEndsType === "count") {
+    const n = d.ends_count !== undefined ? Number(d.ends_count) : Number(cur.ends_count ?? 10);
+    if (!Number.isInteger(n) || n < 1 || n > 200) go(`${base}/admin/sessions`, "error", "unknown");
+    nextEndsCount = n;
+    nextEndsOn = null;
+  } else {
+    nextEndsOn = null;
+    nextEndsCount = null;
+  }
+
+  const retentionErr = validateSessionAgainstRetention({
+    retentionMode: project.retention_mode,
+    deleteAfter: project.delete_after,
+    day: cur.start_date,
+    repeatEnabled: true,
+    endsType: nextEndsType,
+    endsOn: nextEndsOn,
+  });
+  if (retentionErr) go(`${base}/admin/sessions`, "error", retentionErr);
+
   const hwRes = await resolveIncludedGroupIds(supabase, project.id, d.hardware_mode, d.included_group_ids);
   if (!hwRes.ok) return go(`${base}/admin/sessions`, "error", hwRes.error);
   const includedGroupIds = hwRes.value;
+
+  const patternChanged =
+    nextFreq !== cur.freq ||
+    nextInterval !== cur.interval_n ||
+    JSON.stringify(nextWeekdays ?? []) !== JSON.stringify(cur.weekdays ?? []) ||
+    nextMonthlyMode !== cur.monthly_mode ||
+    nextEndsType !== cur.ends_type ||
+    nextEndsOn !== cur.ends_on ||
+    nextEndsCount !== cur.ends_count;
 
   const { error } = await supabase
     .from("session_series")
     .update({
       title,
       kind,
+      start_time: nextStart,
+      end_time: nextEnd,
+      turn_minutes: nextTurnMinutes,
+      gap_minutes: nextGapMinutes,
+      freq: nextFreq,
+      interval_n: nextInterval,
+      weekdays: nextWeekdays,
+      monthly_mode: nextMonthlyMode,
+      ends_type: nextEndsType,
+      ends_on: nextEndsOn,
+      ends_count: nextEndsCount,
       room: newRoom,
       max_people: maxPeople,
       contact,
@@ -1181,45 +1311,145 @@ export async function updateSeriesFuture(f: FormData) {
 
   await rememberSessionType(project, kind);
 
+  let keptBookedSchedule = false;
   if (d.apply_future === "yes") {
     const nowIso = new Date().toISOString();
-    const { data: futureSessions } = await supabase
-      .from("sessions")
-      .select("id, room")
-      .eq("series_id", d.seriesId)
-      .eq("project_id", project.id)
-      .eq("cancelled", false)
-      .gt("ends_at", nowIso);
+    const today = berlinDay(new Date(), project.timezone);
+    const [{ data: futureSessions }, { count: totalGroups }, holidays] = await Promise.all([
+      supabase
+        .from("sessions")
+        .select("id, room, starts_at, series_occurrence_date")
+        .eq("series_id", d.seriesId)
+        .eq("project_id", project.id)
+        .eq("cancelled", false)
+        .gt("ends_at", nowIso),
+      supabase.from("lab_groups").select("id", { count: "exact", head: true }).eq("project_id", project.id),
+      getProjectHolidayRanges(project.id),
+    ]);
 
     const targets = futureSessions ?? [];
-    if (targets.length > 0) {
-      const targetIds = targets.map((s) => s.id);
+    const targetIds = targets.map((s) => s.id);
+    const bookedGroupsBySession = new Map<string, Set<string>>();
+    if (targetIds.length > 0) {
+      const { data: activeRows } = await supabase
+        .from("bookings")
+        .select("turns!inner(session_id, kits!inner(lab_group_id))")
+        .eq("project_id", project.id)
+        .eq("status", "active")
+        .in("turns.session_id", targetIds);
+      for (const row of activeRows ?? []) {
+        const turn = row.turns as unknown as { session_id?: string; kits?: { lab_group_id?: string } } | null;
+        if (!turn?.session_id) continue;
+        const set = bookedGroupsBySession.get(turn.session_id) ?? new Set<string>();
+        if (turn.kits?.lab_group_id) set.add(turn.kits.lab_group_id);
+        bookedGroupsBySession.set(turn.session_id, set);
+      }
+    }
+
+    const validFutureDates = patternChanged
+      ? new Set(
+          generateOccurrences(
+            {
+              freq: nextFreq,
+              interval: nextInterval,
+              weekdays: nextWeekdays,
+              monthlyMode: nextMonthlyMode,
+              startDate: cur.start_date,
+              endsType: nextEndsType,
+              endsOn: nextEndsOn,
+              endsCount: nextEndsCount,
+            },
+            {
+              afterDate: null,
+              minDate: today,
+              maxDate: addDays(today, 365),
+              maxCount: 250,
+              alreadyGenerated: 0,
+              excludedRanges: holidays,
+            },
+          ),
+        )
+      : null;
+
+    const timingChanged =
+      nextStart !== cur.start_time.slice(0, 5) ||
+      nextEnd !== cur.end_time.slice(0, 5) ||
+      nextTurnMinutes !== cur.turn_minutes ||
+      nextGapMinutes !== cur.gap_minutes;
+
+    for (const s of targets) {
+      const occDay = s.series_occurrence_date ?? berlinDay(new Date(s.starts_at), project.timezone);
+      const bookedSet = bookedGroupsBySession.get(s.id);
+      const hasBookings = Boolean(bookedSet && bookedSet.size > 0);
+      const stillInRule = !validFutureDates || validFutureDates.has(occDay);
+
+      if (!hasBookings && !stillInRule) {
+        await supabase.from("sessions").delete().eq("id", s.id).eq("project_id", project.id);
+        continue;
+      }
+
+      let nextIncluded = includedGroupIds;
+      if (hasBookings && nextIncluded && bookedSet) {
+        const merged = new Set(nextIncluded);
+        for (const gid of bookedSet) merged.add(gid);
+        nextIncluded = totalGroups && merged.size >= totalGroups ? null : [...merged];
+      }
+
+      const patch: {
+        title: string | null;
+        kind: string;
+        room: string | null;
+        max_people: number | null;
+        contact: string | null;
+        note: string | null;
+        included_group_ids: string[] | null;
+        series_id?: string | null;
+        starts_at?: string;
+        ends_at?: string;
+        turn_minutes?: number | null;
+        gap_minutes?: number;
+      } = {
+        title,
+        kind,
+        room: newRoom,
+        max_people: maxPeople,
+        contact,
+        note,
+        included_group_ids: nextIncluded,
+      };
+      if (hasBookings) {
+        if (timingChanged || !stillInRule) keptBookedSchedule = true;
+        if (!stillInRule) patch.series_id = null;
+      } else {
+        patch.starts_at = berlinInstant(occDay, nextStart, project.timezone);
+        patch.ends_at = berlinInstant(occDay, nextEnd, project.timezone);
+        patch.turn_minutes = nextTurnMinutes;
+        patch.gap_minutes = nextGapMinutes;
+      }
+
       const { error: sessErr } = await supabase
         .from("sessions")
-        .update({
-          title,
-          kind,
-          room: newRoom,
-          max_people: maxPeople,
-          contact,
-          note,
-          included_group_ids: includedGroupIds,
-        })
-        .in("id", targetIds)
+        .update(patch)
+        .eq("id", s.id)
         .eq("project_id", project.id);
       if (sessErr) go(`${base}/admin/sessions`, "error", "unknown");
 
-      invalidateScheduleCache(project.id);
-      for (const s of targets) {
-        const oldRoom = s.room?.trim() || null;
-        if (oldRoom !== newRoom) {
-          await notifySessionRoomChanged(s.id, oldRoom);
-        }
+      const oldRoom = s.room?.trim() || null;
+      if (oldRoom !== newRoom) {
+        await notifySessionRoomChanged(s.id, oldRoom);
       }
     }
+
+    if (patternChanged) {
+      await materializeSeries(d.seriesId, { resyncFromToday: true });
+    }
+    invalidateScheduleCache(project.id, { includeDirectory: true });
+  } else if (patternChanged) {
+    await materializeSeries(d.seriesId, { resyncFromToday: true });
+    invalidateScheduleCache(project.id, { includeDirectory: true });
   }
 
-  go(`${base}/admin/sessions`, "ok", "series_updated");
+  go(`${base}/admin/sessions`, "ok", keptBookedSchedule ? "series_updated_booked_kept" : "series_updated");
 }
 
 /** Pause or resume automatic rolling generation for a recurring series. */
@@ -1279,6 +1509,89 @@ export async function deleteSeries(f: FormData) {
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "series_stopped");
 }
 
+/** Add a lab-wide holiday or multi-day closure range; optionally drops unbooked recurring sessions in that range. */
+export async function addHoliday(f: FormData) {
+  const { base, project } = await adminContext();
+  const parsed = z
+    .object({
+      label: z.string().trim().min(1).max(80),
+      start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
+      remove_unbooked: z.enum(["yes", "no"]).default("yes"),
+    })
+    .safeParse(Object.fromEntries(f));
+  if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const d = parsed.data!;
+  const endDate = d.end_date || d.start_date;
+  if (endDate < d.start_date) go(`${base}/admin/sessions`, "error", "holiday_range_invalid");
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("project_holidays").insert({
+    project_id: project.id,
+    label: d.label,
+    start_date: d.start_date,
+    end_date: endDate,
+  });
+  if (error) go(`${base}/admin/sessions`, "error", "unknown");
+
+  let keptBooked = false;
+  if (d.remove_unbooked === "yes") {
+    const nowIso = new Date().toISOString();
+    const { data: recurringUpcoming } = await supabase
+      .from("sessions")
+      .select("id, starts_at, series_occurrence_date")
+      .eq("project_id", project.id)
+      .not("series_id", "is", null)
+      .eq("cancelled", false)
+      .gt("ends_at", nowIso);
+
+    const matching = (recurringUpcoming ?? []).filter((s) => {
+      const occDay = s.series_occurrence_date ?? berlinDay(new Date(s.starts_at), project.timezone);
+      return occDay >= d.start_date && occDay <= endDate;
+    });
+
+    if (matching.length > 0) {
+      const matchIds = matching.map((s) => s.id);
+      const { data: activeBookings } = await supabase
+        .from("bookings")
+        .select("turns!inner(session_id)")
+        .eq("project_id", project.id)
+        .eq("status", "active")
+        .in("turns.session_id", matchIds);
+
+      const bookedIds = new Set(
+        (activeBookings ?? [])
+          .map((row) => (row.turns as unknown as { session_id?: string } | null)?.session_id)
+          .filter((x): x is string => Boolean(x)),
+      );
+      const toDelete = matchIds.filter((id) => !bookedIds.has(id));
+      if (bookedIds.size > 0) keptBooked = true;
+      if (toDelete.length > 0) {
+        await supabase.from("sessions").delete().in("id", toDelete).eq("project_id", project.id);
+        await topUpProjectSeries(project.id);
+        invalidateScheduleCache(project.id, { includeDirectory: true });
+      }
+    }
+  }
+
+  go(`${base}/admin/sessions`, "ok", keptBooked ? "holiday_added_booked_kept" : "holiday_added");
+}
+
+/** Remove a lab-wide holiday range. Never resurrects manually deleted sessions. */
+export async function deleteHoliday(f: FormData) {
+  const { base, project } = await adminContext();
+  const id = uuid.safeParse(f.get("holidayId"));
+  if (!id.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("project_holidays")
+    .delete()
+    .eq("id", id.data!)
+    .eq("project_id", project.id);
+  if (error) go(`${base}/admin/sessions`, "error", "unknown");
+  go(`${base}/admin/sessions`, "ok", "holiday_removed");
+}
+
 export async function setSessionCancelled(f: FormData) {
   const { base, project } = await adminContext();
   const id = uuid.safeParse(f.get("sessionId"));
@@ -1327,13 +1640,17 @@ export async function adminCancelBooking(f: FormData) {
   const id = uuid.safeParse(f.get("bookingId"));
   const ret = returnPath(f, `${base}/admin/bookings`);
   if (!id.success || !(await inProject("bookings", id.data!, project.id))) go(ret, "error", "booking_not_found");
+  const staffMessage = String(f.get("staffMessage") ?? "").trim().slice(0, 400) || null;
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("cancel_booking", { p_booking_id: id.data! });
   if (error) go(ret, "error", ruleCode(error));
   invalidateScheduleCache(project.id);
-  await notifyStaffCancellation([id.data!], "admin_cancelled");
+  const delivery = await notifyStaffCancellationDetailed([id.data!], "admin_cancelled", staffMessage);
   if (data?.[0]) await notifyWaitlistForBooking(id.data!);
-  go(ret, "ok", "cancelled");
+  if (delivery.attempted === 0) go(ret, "ok", "cancelled_no_email");
+  if (delivery.failed === 0) go(ret, "ok", delivery.sent > 1 ? "cancelled_emailed_team" : "cancelled_emailed");
+  if (delivery.sent > 0) go(ret, "error", "cancelled_email_partial");
+  go(ret, "error", "cancelled_email_failed");
 }
 
 export async function adminMoveBooking(f: FormData) {
@@ -1343,6 +1660,7 @@ export async function adminMoveBooking(f: FormData) {
   const ret = returnPath(f, `${base}/admin/bookings`);
   if (!bookingId.success || !targetTurnId.success) go(ret, "error", "unknown");
   if (!(await inProject("bookings", bookingId.data!, project.id))) go(ret, "error", "booking_not_found");
+  const staffMessage = String(f.get("staffMessage") ?? "").trim().slice(0, 400) || null;
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("admin_move_booking", {
     p_booking_id: bookingId.data!,
@@ -1351,8 +1669,11 @@ export async function adminMoveBooking(f: FormData) {
   if (error) go(ret, "error", ruleCode(error));
   invalidateScheduleCache(project.id);
   const row = data?.[0];
-  await notifyBookingMovedByStaff(bookingId.data!, row?.old_letter ?? null);
-  go(ret, "ok", "admin_moved");
+  const delivery = await notifyBookingMovedByStaff(bookingId.data!, row?.old_letter ?? null, staffMessage);
+  if (delivery.attempted === 0) go(ret, "ok", "admin_moved_no_email");
+  if (delivery.failed === 0) go(ret, "ok", delivery.sent > 1 ? "admin_moved_emailed_team" : "admin_moved_emailed");
+  if (delivery.sent > 0) go(ret, "error", "admin_moved_email_partial");
+  go(ret, "error", "admin_moved_email_failed");
 }
 
 export async function adminReserve(f: FormData) {
@@ -1532,4 +1853,176 @@ export async function removeAdmin(f: FormData) {
   invalidateUserRoles(email);
   const removedSelf = email === normaliseEmail(me.email ?? "") && !me.isPlatformAdmin;
   go(removedSelf ? base : `${base}/admin/staff`, "ok", "saved");
+}
+
+// ---------------------------------------------------------------- lab teams
+export async function saveTeamsSettings(f: FormData) {
+  const { base, project } = await adminContext();
+  const rawMode = String(f.get("teams_mode") ?? "off");
+  const mode = rawMode === "required" || rawMode === "optional" ? rawMode : "off";
+  const rawSize = Number(f.get("teams_max_size") ?? 4);
+  const maxSize = Number.isInteger(rawSize) ? Math.max(2, Math.min(20, rawSize)) : 4;
+  const lockOnBook = f.get("teams_lock_on_book") === "on";
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("projects")
+    .update({ teams_mode: mode, teams_max_size: maxSize, teams_lock_on_book: lockOnBook })
+    .eq("id", project.id);
+  if (error) go(`${base}/admin/teams`, "error", "unknown");
+
+  invalidateProjectCache({ id: project.id, slugs: [project.project_slug, ...project.previous_project_slugs], includeSchedule: false });
+  revalidatePath(projectHref(project.project_slug), "layout");
+  go(`${base}/admin/teams`, "ok", "saved");
+}
+
+function makeTeamJoinCode(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)]!;
+  return out;
+}
+
+export async function adminCreateTeam(f: FormData) {
+  const { base, project, me } = await adminContext();
+  const name = String(f.get("name") ?? "").trim().slice(0, 60);
+  if (!name) go(`${base}/admin/teams`, "error", "invalid_team_name");
+  const rawMembers = String(f.get("members") ?? "").trim();
+
+  const supabase = await createClient();
+  let teamId: string | null = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data, error } = await supabase
+      .from("project_teams")
+      .insert({ project_id: project.id, name, join_code: makeTeamJoinCode(), locked: false, created_by: me.id })
+      .select("id")
+      .single();
+    if (!error && data) {
+      teamId = data.id;
+      break;
+    }
+    if (error?.code !== "23505") break;
+  }
+  if (!teamId) go(`${base}/admin/teams`, "error", "unknown");
+
+  if (rawMembers) {
+    const { valid } = extractEmails(rawMembers);
+    for (const addr of valid) {
+      await supabase.rpc("add_project_team_member", { p_team_id: teamId!, p_email: addr });
+    }
+  }
+  revalidatePath(`${base}/admin/teams`);
+  go(`${base}/admin/teams`, "ok", "team_created");
+}
+
+export async function adminImportTeams(f: FormData) {
+  const { base, project, me } = await adminContext();
+  const raw = String(f.get("roster") ?? "");
+  const lockImported = f.get("lock_imported") === "on";
+  const supabase = await createClient();
+
+  const { count: existingCount } = await supabase
+    .from("project_teams")
+    .select("id", { count: "exact", head: true })
+    .eq("project_id", project.id);
+
+  const parsed = parseTeamRoster(raw, (existingCount ?? 0) + 1);
+  if (parsed.teams.length === 0) go(`${base}/admin/teams`, "error", "roster_empty");
+
+  for (const t of parsed.teams) {
+    let teamId: string | null = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { data, error } = await supabase
+        .from("project_teams")
+        .insert({ project_id: project.id, name: t.name, join_code: makeTeamJoinCode(), locked: lockImported, created_by: me.id })
+        .select("id")
+        .single();
+      if (!error && data) {
+        teamId = data.id;
+        break;
+      }
+      if (error?.code !== "23505") break;
+    }
+    if (!teamId) continue;
+    for (const addr of t.emails) {
+      await supabase.rpc("add_project_team_member", { p_team_id: teamId, p_email: addr });
+    }
+  }
+  revalidatePath(`${base}/admin/teams`);
+  go(`${base}/admin/teams`, "ok", "teams_imported");
+}
+
+export async function adminAddTeamMember(f: FormData) {
+  const { base } = await adminContext();
+  const teamId = uuid.safeParse(f.get("teamId"));
+  const email = normaliseEmail(String(f.get("email") ?? ""));
+  if (!teamId.success) go(`${base}/admin/teams`, "error", "team_not_found");
+  if (!email || !isValidEmail(email)) go(`${base}/admin/teams`, "error", "invalid_email");
+  if (hasPlusAlias(email)) go(`${base}/admin/teams`, "error", "email_alias_not_allowed");
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("add_project_team_member", { p_team_id: teamId.data!, p_email: email });
+  if (error) go(`${base}/admin/teams`, "error", ruleCode(error));
+  revalidatePath(`${base}/admin/teams`);
+  go(`${base}/admin/teams`, "ok", "team_member_added");
+}
+
+export async function adminRemoveTeamMember(f: FormData) {
+  const { base } = await adminContext();
+  const teamId = uuid.safeParse(f.get("teamId"));
+  const memberId = uuid.safeParse(f.get("memberId"));
+  if (!teamId.success || !memberId.success) go(`${base}/admin/teams`, "error", "team_not_found");
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("remove_project_team_member", {
+    p_team_id: teamId.data!,
+    p_member_id: memberId.data!,
+  });
+  if (error) go(`${base}/admin/teams`, "error", ruleCode(error));
+  revalidatePath(`${base}/admin/teams`);
+  go(`${base}/admin/teams`, "ok", "team_member_removed");
+}
+
+export async function adminSetTeamLocked(f: FormData) {
+  const { base, project } = await adminContext();
+  const teamId = uuid.safeParse(f.get("teamId"));
+  if (!teamId.success) go(`${base}/admin/teams`, "error", "team_not_found");
+  const locked = f.get("locked") === "yes";
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("project_teams")
+    .update({ locked })
+    .eq("id", teamId.data!)
+    .eq("project_id", project.id);
+  if (error) go(`${base}/admin/teams`, "error", "unknown");
+  revalidatePath(`${base}/admin/teams`);
+  go(`${base}/admin/teams`, "ok", locked ? "team_locked_ok" : "team_unlocked_ok");
+}
+
+export async function adminSetAllTeamsLocked(f: FormData) {
+  const { base, project } = await adminContext();
+  const locked = f.get("locked") === "yes";
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("project_teams")
+    .update({ locked })
+    .eq("project_id", project.id);
+  if (error) go(`${base}/admin/teams`, "error", "unknown");
+  revalidatePath(`${base}/admin/teams`);
+  go(`${base}/admin/teams`, "ok", locked ? "teams_locked_all" : "teams_unlocked_all");
+}
+
+export async function adminDeleteTeam(f: FormData) {
+  const { base, project } = await adminContext();
+  const teamId = uuid.safeParse(f.get("teamId"));
+  if (!teamId.success) go(`${base}/admin/teams`, "error", "team_not_found");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("project_teams")
+    .delete()
+    .eq("id", teamId.data!)
+    .eq("project_id", project.id);
+  if (error) go(`${base}/admin/teams`, "error", "unknown");
+  revalidatePath(`${base}/admin/teams`);
+  go(`${base}/admin/teams`, "ok", "team_deleted");
 }

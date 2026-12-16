@@ -146,7 +146,7 @@ export function ScheduleFilterButton({
           )}
 
           <div className="flex flex-col gap-3">
-            <span className="label text-xs">Availability &amp; team size</span>
+            <span className="label text-xs">{options.maxSeats > 1 ? "Availability & team size" : "Availability"}</span>
             <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium">
               <input
                 type="checkbox"
@@ -156,30 +156,32 @@ export function ScheduleFilterButton({
               />
               Only show times with free spots
             </label>
-            <div className="flex flex-col gap-1.5">
-              <span className="muted text-xs">Minimum free seats on one bench</span>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  aria-pressed={draft.seats === null}
-                  onClick={() => setDraft((d) => ({ ...d, seats: null }))}
-                  className={chipClass(draft.seats === null)}
-                >
-                  Any
-                </button>
-                {Array.from({ length: Math.min(options.maxSeats, 8) }, (_, i) => i + 1).map((n) => (
+            {options.maxSeats > 1 && (
+              <div className="flex flex-col gap-1.5">
+                <span className="muted text-xs">Minimum free seats on one bench</span>
+                <div className="flex flex-wrap gap-1.5">
                   <button
-                    key={n}
                     type="button"
-                    aria-pressed={draft.seats === n}
-                    onClick={() => setDraft((d) => ({ ...d, seats: d.seats === n ? null : n }))}
-                    className={chipClass(draft.seats === n)}
+                    aria-pressed={draft.seats === null}
+                    onClick={() => setDraft((d) => ({ ...d, seats: null }))}
+                    className={chipClass(draft.seats === null)}
                   >
-                    {n}+
+                    Any
                   </button>
-                ))}
+                  {Array.from({ length: Math.min(options.maxSeats, 8) }, (_, i) => i + 1).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={draft.seats === n}
+                      onClick={() => setDraft((d) => ({ ...d, seats: d.seats === n ? null : n }))}
+                      className={chipClass(draft.seats === n)}
+                    >
+                      {n}+
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {options.weekdays.length >= 2 && (

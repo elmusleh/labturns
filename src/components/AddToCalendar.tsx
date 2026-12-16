@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
+import { useViewportMenu } from "@/lib/use-viewport-menu";
 
 /**
  * 1-click "Add to calendar" dropdown offering Google Calendar, Outlook / Office 365,
- * and an Apple Calendar / .ics download so students don't have to import files manually.
+ * and an Apple Calendar / .ics download. Uses viewport-aware positioning so it never
+ * clips off the screen edges on narrow smartphones.
  */
 export function AddToCalendar({
   googleUrl,
@@ -19,12 +21,15 @@ export function AddToCalendar({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuStyle = useViewportMenu(open, triggerRef, menuRef, "left");
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -41,8 +46,9 @@ export function AddToCalendar({
     "flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-fg no-underline transition-colors hover:bg-surface-muted";
 
   return (
-    <div ref={ref} className={`relative inline-block ${className}`}>
+    <div ref={wrapRef} className={`relative inline-block ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         className="btn-secondary btn-sm"
         aria-expanded={open}
@@ -55,9 +61,11 @@ export function AddToCalendar({
       </button>
       {open && (
         <div
+          ref={menuRef}
           role="menu"
           aria-label="Choose calendar app"
-          className="absolute right-0 z-30 mt-1.5 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-[var(--shadow-md)]"
+          style={menuStyle}
+          className="z-50 w-56 rounded-xl border border-line-strong bg-surface p-1.5 shadow-xl"
         >
           <a
             role="menuitem"
@@ -83,7 +91,7 @@ export function AddToCalendar({
           </a>
           <a
             role="menuitem"
-            className={`${itemClass} border-t border-line/70 mt-1 pt-2`}
+            className={`${itemClass} mt-1 border-t border-line/70 pt-2`}
             href={icsHref}
             onClick={() => setOpen(false)}
           >

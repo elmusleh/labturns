@@ -7,7 +7,7 @@ import { getTodayEmailQuota, sendWebhookAlert } from "@/lib/email/quota-server";
 import { capacityWarning, prePurgeWarning, setupAlert, withProject } from "@/lib/email/templates";
 import { invalidateScheduleCache } from "@/lib/cache";
 import { checkHumanCheck } from "@/lib/health";
-import { summariseCapacity, type CapacityRow } from "@/lib/capacity";
+import { formatCapacityLine, projectRecurringSupply, summariseCapacity, type CapacityRow, type SeriesForProjection } from "@/lib/capacity";
 import { formatRetentionDate } from "@/lib/legal";
 import { sendReminders } from "@/lib/notify";
 import { shouldSendPrePurgeWarning } from "@/lib/retention";
@@ -40,19 +40,30 @@ export async function GET(request: NextRequest) {
 
   const admin = createAdminClient();
   const today = berlinDay(new Date());
-  const [{ data: allNonArchived }, { data: platformAdmins }, { data: staff }, { data: activeSeries }] = await Promise.all([
+  const [{ data: allNonArchived }, { data: platformAdmins }, { data: staff }, { data: activeSeries }, { data: allHolidays }] = await Promise.all([
     admin
       .from("projects")
-      .select("id, status, project_slug, course_code, course_name, term_label, coordinator_email, capacity_alert_sent_at, last_regular_day, retention_mode, delete_after, purge_warning_sent_for")
+      .select("id, status, project_slug, course_code, course_name, term_label, coordinator_email, capacity_alert_sent_at, last_regular_day, retention_mode, delete_after, purge_warning_sent_for, expected_students, capacity_alerts_enabled, turn_minutes, timezone")
       .in("status", ["open", "closed"]),
     admin.from("platform_admins").select("email"),
     admin.from("project_staff").select("project_id, email"),
-    admin.from("session_series").select("project_id").eq("active", true),
+    admin.from("session_series").select("project_id, start_time, end_time, turn_minutes, gap_minutes, included_group_ids, freq, interval_n, weekdays, monthly_mode, start_date, ends_type, ends_on, ends_count, active, generated_count, last_generated_date").eq("active", true),
+    admin.from("project_holidays").select("project_id, start_date, end_date"),
   ]);
   const projects = (allNonArchived ?? []).filter((p) => p.status === "open");
   const activeSeriesCountByProject = new Map<string, number>();
+  const activeSeriesByProject = new Map<string, SeriesForProjection[]>();
   for (const s of activeSeries ?? []) {
     activeSeriesCountByProject.set(s.project_id, (activeSeriesCountByProject.get(s.project_id) ?? 0) + 1);
+    const list = activeSeriesByProject.get(s.project_id) ?? [];
+    list.push(s as SeriesForProjection);
+    activeSeriesByProject.set(s.project_id, list);
+  }
+  const holidaysByProject = new Map<string, { start: string; end: string }[]>();
+  for (const h of allHolidays ?? []) {
+    const list = holidaysByProject.get(h.project_id) ?? [];
+    list.push({ start: h.start_date, end: h.end_date });
+    holidaysByProject.set(h.project_id, list);
   }
 
   // Rolling recurring sessions: materialize upcoming occurrences as older sessions pass.
@@ -67,21 +78,50 @@ export async function GET(request: NextRequest) {
 
   const isSandbox = (slug: string) => slug.startsWith("sandbox-");
 
-  // Capacity warning per open non-sandbox project, to its coordinator and staff (at most every 3 days).
+  // Capacity warning per open non-sandbox project with opt-in alerts & expected_students configured (at most every 3 days).
   let capacityEmails = 0;
   const shortGroups: string[] = [];
   for (const p of projects ?? []) {
     if (isSandbox(p.project_slug)) continue;
-    const { data: report } = await admin.rpc("capacity_report", { p_project_id: p.id });
-    const short = summariseCapacity((report ?? []) as CapacityRow[]).filter((g) => g.status === "short");
+    if (!p.capacity_alerts_enabled || !p.expected_students) continue;
+    const projectToday = berlinDay(new Date(), p.timezone);
+    const beforeEnd = !p.last_regular_day || projectToday <= p.last_regular_day;
     const lastSent = p.capacity_alert_sent_at ? new Date(p.capacity_alert_sent_at).getTime() : 0;
-    const beforeEnd = !p.last_regular_day || berlinDay(new Date()) <= p.last_regular_day;
-    if (!short.length || !beforeEnd || Date.now() - lastSent <= 3 * 24 * 3600_000) continue;
+    if (!beforeEnd || Date.now() - lastSent <= 3 * 24 * 3600_000) continue;
+
+    const [{ data: report }, { data: hwGroups }] = await Promise.all([
+      admin.rpc("capacity_report", { p_project_id: p.id }),
+      admin.from("lab_groups").select("id, seats_per_turn, kits(available)").eq("project_id", p.id),
+    ]);
+    const horizon = p.last_regular_day ?? addDays(projectToday, 90);
+    const projected = projectRecurringSupply({
+      series: activeSeriesByProject.get(p.id) ?? [],
+      hardware: (hwGroups ?? []).map((g) => ({
+        id: g.id,
+        seats_per_turn: g.seats_per_turn,
+        available_kits: ((g.kits as { available: boolean }[] | null) ?? []).filter((k) => k.available).length,
+      })),
+      defaultTurnMinutes: p.turn_minutes,
+      today: projectToday,
+      maxDate: horizon,
+      holidays: holidaysByProject.get(p.id),
+    });
+    const short = summariseCapacity((report ?? []) as CapacityRow[], projected).filter((g) => g.status === "short");
+    if (!short.length) continue;
     shortGroups.push(...short.map((g) => `${p.project_slug}: ${g.group}`));
-    const lines = short.map((g) => `${g.group}: about ${g.demand} students still need a turn, ${g.supply} seats remain (short by ${g.shortfall}).`);
+    const lines = short.map((g) => formatCapacityLine(g));
     const to = [...new Set([p.coordinator_email, ...(staff ?? []).filter((x) => x.project_id === p.id).map((x) => x.email)].filter((e): e is string => Boolean(e)))];
-    const adminUrl = `${env.siteUrl()}${projectHref(p.project_slug, "/admin")}`;
-    capacityEmails += await sendMany(to.map((addr) => withProject(capacityWarning(addr, lines, adminUrl), projectShortName(p), projectLabel(p), p.coordinator_email)));
+    const settingsUrl = `${env.siteUrl()}${projectHref(p.project_slug, "/admin/settings#s-booking")}`;
+    capacityEmails += await sendMany(
+      to.map((addr) =>
+        withProject(
+          capacityWarning(addr, lines, settingsUrl, p.expected_students),
+          projectShortName(p),
+          projectLabel(p),
+          p.coordinator_email,
+        ),
+      ),
+    );
     await admin.from("projects").update({ capacity_alert_sent_at: new Date().toISOString() }).eq("id", p.id);
   }
 

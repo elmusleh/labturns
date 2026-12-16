@@ -22,15 +22,18 @@ export function ExportBookingsModal({
   const headingId = `${uid}-heading`;
   const [scope, setScope] = useState<Scope>(session ? "session" : "upcoming");
   const [format, setFormat] = useState<Format>("xlsx");
+  const [includeNames, setIncludeNames] = useState(true);
 
   const open = () => {
     setScope(session ? "session" : "upcoming");
     setFormat("xlsx");
+    setIncludeNames(true);
     dialog.current?.showModal();
   };
 
   const qs = new URLSearchParams({ format, scope: scope === "session" ? "all" : scope });
   if (scope === "session" && session) qs.set("session", session.id);
+  if (!includeNames) qs.set("names", "0");
   const href = `${base}/admin/export?${qs.toString()}`;
 
   const card = (on: boolean) =>
@@ -106,6 +109,21 @@ export function ExportBookingsModal({
                 </label>
               ))}
             </fieldset>
+
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-surface-muted/40 px-3.5 py-2.5 text-sm">
+              <input
+                type="checkbox"
+                checked={includeNames}
+                onChange={(e) => setIncludeNames(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+              />
+              <span className="flex flex-col gap-0.5">
+                <span className="font-semibold">Include readable names (from email)</span>
+                <span className="muted text-xs">
+                  Formats addresses like <code>first.last@…</code> into Title Case on the fly for faster roll-call. Never stored in the database; ID-style emails stay blank.
+                </span>
+              </span>
+            </label>
 
             <p className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
               The bookings list includes student emails. Keep the file private and delete it when the lab is over.

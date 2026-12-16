@@ -9,8 +9,15 @@
     "turn_minutes": 60,
     "timezone": "Europe/Berlin",
     "max_upcoming_bookings": 3,
+    "max_bookings_per_hardware": 1,
     "booking_window_days": 21,
     "schedule_open_sessions_limit": 8,
+    "expected_students": 48,
+    "capacity_alerts_enabled": false,
+    "notify_teammates": true,
+    "teams_mode": "optional",
+    "teams_max_size": 4,
+    "teams_lock_on_book": true,
     "waitlist_enabled": true,
     "session_types": ["official", "optional", "guided visit"],
     "schedule_intro": "Sandbox lab — every feature works just like a live course. Pick any time slot to book solo or for a team, or open Admin in the top menu to customize hardware, sessions, exports, and settings.",
@@ -46,23 +53,46 @@
       "name": "Self-balancing robot · Labs 1–3",
       "sort": 1,
       "seats_per_turn": 5,
+      "booking_mode": "seats",
+      "turns_needed": 1,
       "note": "Check battery voltage (> 7.4 V) before starting the balance controller.",
       "units": ["Robot 1", "Robot 2", "Robot 3"]
     },
     {
       "name": "Pendulum cart · Labs 4–5",
       "sort": 2,
-      "seats_per_turn": 3,
-      "note": "Ensure the linear track is clear before enabling motor power. Cart 3 is out of service to demonstrate maintenance mode.",
+      "seats_per_turn": 1,
+      "booking_mode": "team_unit",
+      "max_team_size": 4,
+      "turns_needed": 1,
+      "note": "1 team per unit — one student reserves the cart for their team and lists teammates. Cart 3 is out of service to demonstrate maintenance mode.",
       "units": ["Cart 1", "Cart 2"],
       "unavailable_units": ["Cart 3"]
     },
     {
-      "name": "Lab visit · No hardware",
+      "name": "Oscilloscope bench · Solo check-off",
       "sort": 3,
+      "seats_per_turn": 1,
+      "booking_mode": "solo",
+      "turns_needed": 1,
+      "note": "1 person per unit — clean solo booking without seat picker.",
+      "units": ["Bench 1", "Bench 2"]
+    },
+    {
+      "name": "Lab visit · No hardware",
+      "sort": 4,
       "seats_per_turn": 8,
+      "booking_mode": "seats",
+      "turns_needed": 1,
       "note": "Observation & Q&A with the lab supervisor — no hardware kit assigned.",
       "units": ["Visit 1"]
+    }
+  ],
+  "holidays": [
+    {
+      "label": "Public Holiday (Demo)",
+      "start_offset_days": 14,
+      "end_offset_days": 14
     }
   ],
   "recurring_series": [
@@ -172,28 +202,27 @@
   "sample_reservations": [
     { "session_index": 0, "slot_index": 0, "hardware_index": 0, "kit_index": 0, "seats": 5, "note": "Sample full team (sandbox)" },
     { "session_index": 0, "slot_index": 0, "hardware_index": 0, "kit_index": 1, "seats": 3, "note": "Sample partial team (sandbox)" },
-    { "session_index": 0, "slot_index": 0, "hardware_index": 1, "kit_index": 0, "seats": 2, "note": "Sample pair (sandbox)" },
+    { "session_index": 0, "slot_index": 0, "hardware_index": 1, "kit_index": 0, "seats": 1, "note": "Sample team unit (sandbox)" },
+    { "session_index": 0, "slot_index": 0, "hardware_index": 2, "kit_index": 0, "seats": 1, "note": "Sample solo check-off (sandbox)" },
     { "session_index": 0, "slot_index": 1, "hardware_index": 0, "kit_index": 0, "seats": 5, "note": "Sample full bench (sandbox)" },
     { "session_index": 0, "slot_index": 1, "hardware_index": 0, "kit_index": 1, "seats": 3, "note": "Sample team of 3 — fragmented demo (sandbox)" },
     { "session_index": 0, "slot_index": 1, "hardware_index": 0, "kit_index": 2, "seats": 3, "note": "Sample team of 3 — fragmented demo (sandbox)" },
-    { "session_index": 0, "slot_index": 2, "hardware_index": 1, "kit_index": 0, "seats": 4, "note": "Sample cart team (sandbox)" },
-    { "session_index": 0, "slot_index": 2, "hardware_index": 2, "kit_index": 0, "seats": 2, "note": "Sample lab visitors (sandbox)" },
+    { "session_index": 0, "slot_index": 2, "hardware_index": 1, "kit_index": 0, "seats": 1, "note": "Sample cart team (sandbox)" },
+    { "session_index": 0, "slot_index": 2, "hardware_index": 3, "kit_index": 0, "seats": 2, "note": "Sample lab visitors (sandbox)" },
     { "session_index": 1, "slot_index": 0, "hardware_index": 0, "kit_index": 0, "seats": 4, "note": "Sample practice team (sandbox)" },
-    { "session_index": 1, "slot_index": 0, "hardware_index": 1, "kit_index": 0, "seats": 3, "note": "Sample cart practice (sandbox)" },
+    { "session_index": 1, "slot_index": 0, "hardware_index": 1, "kit_index": 0, "seats": 1, "note": "Sample cart practice (sandbox)" },
     { "session_index": 1, "slot_index": 1, "hardware_index": 0, "kit_index": 0, "seats": 2, "note": "Sample robot pair (sandbox)" },
-    { "session_index": 1, "slot_index": 1, "hardware_index": 2, "kit_index": 0, "seats": 3, "note": "Sample visit group (sandbox)" },
-    { "session_index": 1, "slot_index": 2, "hardware_index": 1, "kit_index": 0, "seats": 5, "note": "Sample full cart bench (sandbox)" },
-    { "session_index": 2, "slot_index": 0, "hardware_index": 2, "kit_index": 0, "seats": 2, "note": "Sample guided visitors (sandbox)" },
+    { "session_index": 1, "slot_index": 1, "hardware_index": 3, "kit_index": 0, "seats": 3, "note": "Sample visit group (sandbox)" },
+    { "session_index": 1, "slot_index": 2, "hardware_index": 1, "kit_index": 0, "seats": 1, "note": "Sample full cart bench (sandbox)" },
+    { "session_index": 2, "slot_index": 0, "hardware_index": 3, "kit_index": 0, "seats": 2, "note": "Sample guided visitors (sandbox)" },
     { "session_index": 2, "slot_index": 0, "hardware_index": 0, "kit_index": 0, "seats": 3, "note": "Sample robot team (sandbox)" },
     { "session_index": 2, "slot_index": 1, "hardware_index": 0, "kit_index": 0, "seats": 5, "note": "Sample team A — full slot (sandbox)" },
     { "session_index": 2, "slot_index": 1, "hardware_index": 0, "kit_index": 1, "seats": 5, "note": "Sample team B — full slot (sandbox)" },
-    { "session_index": 2, "slot_index": 1, "hardware_index": 1, "kit_index": 0, "seats": 5, "note": "Sample team C — full slot (sandbox)" },
-    { "session_index": 2, "slot_index": 1, "hardware_index": 2, "kit_index": 0, "seats": 5, "note": "Sample visitors — full slot (sandbox)" },
+    { "session_index": 2, "slot_index": 1, "hardware_index": 1, "kit_index": 0, "seats": 1, "note": "Sample team C — full slot (sandbox)" },
+    { "session_index": 2, "slot_index": 1, "hardware_index": 3, "kit_index": 0, "seats": 5, "note": "Sample visitors — full slot (sandbox)" },
     { "session_index": 3, "slot_index": 0, "hardware_index": 0, "kit_index": 0, "seats": 3, "note": "Sample tuning team (sandbox)" },
-    { "session_index": 3, "slot_index": 0, "hardware_index": 1, "kit_index": 0, "seats": 2, "note": "Sample cart pair (sandbox)" },
+    { "session_index": 3, "slot_index": 0, "hardware_index": 1, "kit_index": 0, "seats": 1, "note": "Sample cart pair (sandbox)" },
     { "session_index": 3, "slot_index": 1, "hardware_index": 0, "kit_index": 0, "seats": 5, "note": "Sample tuning group (sandbox)" },
-    { "session_index": 4, "slot_index": 0, "hardware_index": 1, "kit_index": 0, "seats": 3, "note": "Sample catch-up team (sandbox)" },
-    { "session_index": 4, "slot_index": 0, "hardware_index": 2, "kit_index": 0, "seats": 1, "note": "Sample solo visitor (sandbox)" },
-    { "session_index": 4, "slot_index": 1, "hardware_index": 0, "kit_index": 0, "seats": 2, "note": "Sample Q&A pair (sandbox)" }
+    { "session_index": 4, "slot_index": 0, "hardware_index": 3, "kit_index": 0, "seats": 2, "note": "Sample Q&A visitors (sandbox)" }
   ]
 }

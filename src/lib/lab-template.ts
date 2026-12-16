@@ -20,6 +20,12 @@ const hardwareSchema = z.object({
   unavailable_units: z.array(z.string().trim().min(1).max(60)).max(30).optional().default([]),
   /** Students per group on this hardware; older templates leave it out and use the lab value. */
   seats_per_turn: z.number().int().min(1).max(50).nullable().optional().default(null),
+  /** Booking model: solo (1 person/unit), team_unit (1 team/unit), or seats (shared bench). */
+  booking_mode: z.enum(["solo", "team_unit", "seats"]).optional(),
+  /** Max team size when booking_mode is team_unit. */
+  max_team_size: z.number().int().min(1).max(50).optional().default(4),
+  /** Turns each student/team is expected to complete on this hardware (capacity forecast). */
+  turns_needed: z.number().int().min(1).max(20).optional().default(1),
 });
 
 const seriesSchema = z.object({
@@ -80,6 +86,12 @@ const sampleReservationSchema = z.object({
   note: z.string().trim().max(120).optional().default("Sample team (sandbox)"),
 });
 
+const holidaySchema = z.object({
+  label: z.string().trim().min(1).max(80),
+  start_offset_days: z.number().int().min(0).max(365),
+  end_offset_days: z.number().int().min(0).max(365),
+});
+
 export const labTemplateSchema = z.object({
   schema: z.literal(LAB_TEMPLATE_SCHEMA),
   exported_at: z.string().optional(),
@@ -96,6 +108,12 @@ export const labTemplateSchema = z.object({
     max_bookings_per_hardware: z.number().int().min(1).max(20).nullable().optional().default(null),
     booking_window_days: z.number().int().min(1).max(180).nullable().optional().default(null),
     schedule_open_sessions_limit: z.number().int().min(1).max(50).nullable().optional().default(10),
+    expected_students: z.number().int().min(1).max(5000).nullable().optional().default(null),
+    capacity_alerts_enabled: z.boolean().optional().default(false),
+    notify_teammates: z.boolean().optional().default(true),
+    teams_mode: z.enum(["off", "optional", "required"]).optional().default("off"),
+    teams_max_size: z.number().int().min(2).max(20).optional().default(4),
+    teams_lock_on_book: z.boolean().optional().default(true),
     waitlist_enabled: z.boolean().optional().default(true),
     session_types: z.array(z.string().trim().min(1).max(40)).max(20).optional().default(["Official session", "Optional slot"]),
     schedule_intro: z.string().trim().max(500).optional().default(""),
@@ -110,6 +128,7 @@ export const labTemplateSchema = z.object({
     contact_note: z.string().trim().max(500).nullable().optional().default(null),
   }),
   hardware: z.array(hardwareSchema).max(20).optional().default([]),
+  holidays: z.array(holidaySchema).max(30).optional().default([]),
   recurring_series: z.array(seriesSchema).max(10).optional().default([]),
   sessions: z.array(sessionSchema).max(20).optional().default([]),
   sample_reservations: z.array(sampleReservationSchema).max(40).optional().default([]),
@@ -149,6 +168,12 @@ type ExportProjectInput = {
   max_bookings_per_hardware?: number | null;
   booking_window_days: number | null;
   schedule_open_sessions_limit: number | null;
+  expected_students?: number | null;
+  capacity_alerts_enabled?: boolean | null;
+  notify_teammates?: boolean | null;
+  teams_mode?: string | null;
+  teams_max_size?: number | null;
+  teams_lock_on_book?: boolean | null;
   waitlist_enabled: boolean;
   session_types?: string[] | null;
   schedule_intro: string | null;
@@ -163,7 +188,17 @@ type ExportProjectInput = {
   contact_note: string | null;
 };
 
-type ExportGroupInput = { id: string; name: string; sort: number; note: string | null; seats_per_turn: number };
+type ExportGroupInput = {
+  id: string;
+  name: string;
+  sort: number;
+  note: string | null;
+  seats_per_turn: number;
+  booking_mode?: string | null;
+  max_team_size?: number | null;
+  turns_needed?: number | null;
+};
+type ExportHolidayInput = { label: string; start_date: string; end_date: string };
 type ExportKitInput = { lab_group_id: string; label: string; available: boolean };
 type ExportSeriesInput = {
   title: string | null;
@@ -223,6 +258,7 @@ export function buildExportTemplate(
   series: ExportSeriesInput[],
   sessions: ExportSessionInput[],
   now = new Date(),
+  holidays: ExportHolidayInput[] = [],
 ): LabTemplate {
   const tz = safeTimeZone(project.timezone);
   const today = berlinDay(now, tz);
@@ -248,6 +284,13 @@ export function buildExportTemplate(
       sort: g.sort,
       note: g.note,
       seats_per_turn: g.seats_per_turn,
+      booking_mode: (g.booking_mode === "solo" || g.booking_mode === "team_unit" || g.booking_mode === "seats"
+        ? g.booking_mode
+        : g.seats_per_turn === 1
+          ? "solo"
+          : "seats") as "solo" | "team_unit" | "seats",
+      max_team_size: g.max_team_size ?? 4,
+      turns_needed: g.turns_needed ?? 1,
       units: kits
         .filter((k) => k.lab_group_id === g.id && k.available)
         .map((k) => k.label),
@@ -319,6 +362,13 @@ export function buildExportTemplate(
       max_bookings_per_hardware: project.max_bookings_per_hardware ?? null,
       booking_window_days: project.booking_window_days,
       schedule_open_sessions_limit: project.schedule_open_sessions_limit,
+      expected_students: project.expected_students ?? null,
+      capacity_alerts_enabled: Boolean(project.capacity_alerts_enabled),
+      notify_teammates: project.notify_teammates ?? true,
+      teams_mode:
+        project.teams_mode === "required" || project.teams_mode === "optional" ? project.teams_mode : "off",
+      teams_max_size: project.teams_max_size ?? 4,
+      teams_lock_on_book: project.teams_lock_on_book ?? true,
       waitlist_enabled: project.waitlist_enabled,
       session_types: project.session_types?.length ? project.session_types : ["Official session", "Optional slot"],
       schedule_intro: project.schedule_intro ?? "",
@@ -333,6 +383,14 @@ export function buildExportTemplate(
       contact_note: project.contact_note,
     },
     hardware,
+    holidays: holidays
+      .filter((h) => h.end_date >= today)
+      .slice(0, 30)
+      .map((h) => ({
+        label: h.label,
+        start_offset_days: dayDiff(today, h.start_date),
+        end_offset_days: Math.max(dayDiff(today, h.start_date), dayDiff(today, h.end_date)),
+      })),
     recurring_series,
     sessions: standaloneUpcoming,
     sample_reservations: [],

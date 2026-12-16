@@ -97,22 +97,35 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id="max_upcoming_bookings" label="Most upcoming bookings per student" type="number" min={1} max={50}
               defaultValue={s.max_upcoming_bookings ? String(s.max_upcoming_bookings) : ""} required={false}
-              hint="Leave empty for no limit. Overlapping bookings are never allowed." />
+              hint="Counts upcoming sessions only — finished sessions free up automatically. Leave empty for no limit." />
             <Field id="max_bookings_per_hardware" label="Most upcoming bookings per hardware type" type="number" min={1} max={20}
               defaultValue={s.max_bookings_per_hardware ? String(s.max_bookings_per_hardware) : ""} required={false}
-              hint="Leave empty for no per-hardware cap." />
+              hint="Counts upcoming sessions only — once a session ends, students can book that hardware again. Leave empty for no cap." />
             <Field id="booking_window_days" label="Booking window (days in advance)" type="number" min={1} max={180}
               defaultValue={s.booking_window_days ? String(s.booking_window_days) : ""} required={false}
               hint="Leave empty to allow booking any future session." />
             <Field id="schedule_open_sessions_limit" label="Open sessions to keep ahead" type="number" min={1} max={50}
               defaultValue={s.schedule_open_sessions_limit ? String(s.schedule_open_sessions_limit) : ""} required={false}
               hint="Recurring schedules keep this many sessions with free spots generated ahead." />
+            <Field id="expected_students" label="Expected total students (optional)" type="number" min={1} max={5000}
+              defaultValue={s.expected_students ? String(s.expected_students) : ""} required={false}
+              hint="Used for the Capacity forecast in Admin → Bookings (and optional shortage alerts). Adjust anytime for your class size." />
           </div>
-          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-            <input type="checkbox" name="waitlist_enabled" defaultChecked={s.waitlist_enabled} />
-            Enable “Notify me” waitlist alerts when spots open
-          </label>
-          <SaveRow text="Saves booking limits and waitlist behaviour." />
+          <div className="flex flex-col gap-2">
+            <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" name="waitlist_enabled" defaultChecked={s.waitlist_enabled} />
+              Enable “Notify me” waitlist alerts when spots open
+            </label>
+            <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" name="capacity_alerts_enabled" defaultChecked={s.capacity_alerts_enabled} />
+              Email staff when remaining capacity falls short of expected students
+            </label>
+            <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" name="notify_teammates" defaultChecked={s.notify_teammates} />
+              Email teammates automatically when added to a team booking
+            </label>
+          </div>
+          <SaveRow text="Saves booking limits, class size, and notification behaviour." />
         </form>
       </section>
 

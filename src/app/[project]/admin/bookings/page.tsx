@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSection } from "@/components/AdminListControls";
+import { AdminCancelBookingModal } from "@/components/AdminCancelBookingModal";
 import { AdminMoveBooking, type MoveOption } from "@/components/AdminMoveBooking";
 import { AdminScopeTabs } from "@/components/AdminScopeTabs";
 import { ExportBookingsModal } from "@/components/ExportBookingsModal";
-import { Confirm } from "@/components/Confirm";
 import { Flash } from "@/components/Flash";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
@@ -24,11 +24,13 @@ import {
   shouldShowPageSize,
 } from "@/lib/admin-prefs";
 import { projectShortName } from "@/lib/brand";
+import { projectRecurringSupply, summariseCapacity, type CapacityRow, type SeriesForProjection } from "@/lib/capacity";
+import { deriveDisplayName } from "@/lib/display-name";
 import { projectPath, requireProject } from "@/lib/project";
 import { sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { formatDay, formatRange, formatShortDay } from "@/lib/time";
+import { addDays, berlinDay, formatDay, formatRange, formatShortDay } from "@/lib/time";
 import { summarizeUtilizationFromTurns } from "@/lib/utilization";
 import { adminCancelBooking, adminMoveBooking, adminReserve } from "../actions";
 
@@ -41,7 +43,7 @@ type TurnWithBookings = {
   ends_at: string;
   letter: string | null;
   kit: { id: string; label: string; lab_group_id: string; available: boolean; lab_group: { name: string; seats_per_turn: number } | null } | null;
-  bookings: { id: string; kind: string; seats: number; open_to_join: boolean; status: string; user_id: string | null; admin_note: string | null }[];
+  bookings: { id: string; kind: string; seats: number; open_to_join: boolean; status: string; user_id: string | null; admin_note: string | null; booking_members?: { id: string; email: string }[] }[];
 };
 
 const ALL_UPCOMING = "all-upcoming";
@@ -59,14 +61,44 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const perPage = parsePageSize(sp.perPage, prefs.bookingsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
-  const [{ data: sessionsData }, { data: groups }] = await Promise.all([
+  const [{ data: sessionsData }, { data: groups }, { data: capReport }, { data: activeSeries }, { data: holidaysData }] = await Promise.all([
     supabase
       .from("sessions")
       .select("id, starts_at, ends_at, kind, cancelled, max_people")
       .eq("project_id", settings.id)
       .order("starts_at"),
-    supabase.from("lab_groups").select("id, name, seats_per_turn, kits(id, available)").eq("project_id", settings.id).order("sort"),
+    supabase.from("lab_groups").select("id, name, seats_per_turn, booking_mode, max_team_size, kits(id, available)").eq("project_id", settings.id).order("sort"),
+    supabase.rpc("capacity_report", { p_project_id: settings.id }),
+    supabase
+      .from("session_series")
+      .select("start_time, end_time, turn_minutes, gap_minutes, included_group_ids, freq, interval_n, weekdays, monthly_mode, start_date, ends_type, ends_on, ends_count, active, generated_count, last_generated_date")
+      .eq("project_id", settings.id)
+      .eq("active", true),
+    supabase.from("project_holidays").select("start_date, end_date").eq("project_id", settings.id),
   ]);
+
+  const today = berlinDay(new Date(), settings.timezone);
+  const { data: projectExtra } = await supabase
+    .from("projects")
+    .select("last_regular_day")
+    .eq("id", settings.id)
+    .maybeSingle();
+  const forecastHorizon = projectExtra?.last_regular_day ?? addDays(today, 90);
+  const projectedSupply = projectRecurringSupply({
+    series: (activeSeries ?? []) as SeriesForProjection[],
+    hardware: (groups ?? []).map((g) => ({
+      id: g.id,
+      seats_per_turn: g.seats_per_turn,
+      available_kits: ((g.kits as { available: boolean }[] | null) ?? []).filter((k) => k.available).length,
+    })),
+    defaultTurnMinutes: settings.turn_minutes,
+    today,
+    maxDate: forecastHorizon,
+    holidays: (holidaysData ?? []).map((h) => ({ start: h.start_date, end: h.end_date })),
+  });
+  const capacitySummary = summariseCapacity((capReport ?? []) as CapacityRow[], projectedSupply);
+  const shortCount = capacitySummary.filter((g) => g.status === "short").length;
+  const tightCount = capacitySummary.filter((g) => g.status === "tight").length;
 
   const tz = settings.timezone;
   const sessions = sessionsData ?? [];
@@ -106,7 +138,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       ? supabase
           .from("turns")
           .select(
-            "id, session_id, starts_at, ends_at, letter, kit:kits(id, label, lab_group_id, available, lab_group:lab_groups(name, seats_per_turn)), bookings(id, kind, seats, open_to_join, status, user_id, admin_note)",
+            "id, session_id, starts_at, ends_at, letter, kit:kits(id, label, lab_group_id, available, lab_group:lab_groups(name, seats_per_turn)), bookings(id, kind, seats, open_to_join, status, user_id, admin_note, booking_members(id, email))",
           )
           .eq("project_id", settings.id)
           .in("session_id", targetSessionIds)
@@ -243,8 +275,8 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const activeFilters = { session: singleSession ? [singleSession.id] : [], hw: hwFilter, group: groupFilter, kind: kindFilter };
   const searchFilter = {
     key: "email",
-    label: "Student email",
-    placeholder: "Part of an email, e.g. j.doe",
+    label: "Student name or email",
+    placeholder: "Name or email, e.g. Max or j.doe",
     value: rawEmail.trim(),
   };
   const filterQs = Object.entries(activeFilters)
@@ -292,7 +324,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     t: TurnWithBookings,
     hw: string,
     summary: string,
-    hasEmail: boolean,
+    recipientEmails: string[],
     moveOptions: MoveOption[],
   ) => (
         <div className="flex shrink-0 items-center gap-1.5">
@@ -304,44 +336,18 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
               summary={summary}
               currentGroup={t.letter ?? "?"}
               hardware={hw}
-              hasEmail={hasEmail}
+              hasEmail={recipientEmails.length > 0}
+              recipientEmails={recipientEmails}
               options={moveOptions}
             />
           )}
-          <Confirm
-            label="Cancel booking"
-            ariaLabel="Cancel booking"
-            title="Cancel this booking?"
-            className="btn-danger !min-h-9 !w-9 !p-0"
-            trigger={
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-4 w-4"
-              >
-                <path d="M3 6h18" />
-                <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                <path d="M10 11v6M14 11v6" />
-              </svg>
-            }
-          >
-            <p>
-              {b.user_id
-                ? "The student will be notified by email and the freed seat will alert anyone on the waitlist."
-                : "This frees the reserved seats for other students."}
-            </p>
-            <form action={adminCancelBooking}>
-              <input type="hidden" name="bookingId" value={b.id} />
-              <input type="hidden" name="return" value={ret} />
-              <button className="btn-danger" type="submit">Yes, cancel booking</button>
-            </form>
-          </Confirm>
+          <AdminCancelBookingModal
+            action={adminCancelBooking}
+            bookingId={b.id}
+            returnTo={ret}
+            summary={summary}
+            recipientEmails={recipientEmails}
+          />
         </div>
   );
 
@@ -357,8 +363,14 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
         .filter((x) => groupFilter.length === 0 || groupFilter.includes(x.t.letter ?? ""))
         .filter((x) => {
           if (!query) return true;
-          // Matches a student's email, or the note on a staff reservation.
-          const emailsMatch = x.active.some((b) => (b.user_id ? (emailOf.get(b.user_id) ?? "").toLowerCase().includes(query) : false));
+          // Matches a student's email, derived name, teammate email/name, or the note on a staff reservation.
+          const matchesAddr = (addr: string) =>
+            addr.toLowerCase().includes(query) || deriveDisplayName(addr).toLowerCase().includes(query);
+          const emailsMatch = x.active.some(
+            (b) =>
+              (b.user_id ? matchesAddr(emailOf.get(b.user_id) ?? "") : false) ||
+              (b.booking_members ?? []).some((m) => matchesAddr(m.email)),
+          );
           const notesMatch = x.active.some((b) => (b.admin_note ?? "").toLowerCase().includes(query));
           return emailsMatch || notesMatch;
         })
@@ -421,12 +433,96 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
               base={base}
               session={singleSession ? { id: singleSession.id, label: `${formatShortDay(singleSession.starts_at, tz)} ${formatRange(singleSession.starts_at, singleSession.ends_at, tz)}` } : undefined}
             />
+            <Link
+              href={`${base}/admin/cards${singleSession ? `?session=${singleSession.id}` : ""}`}
+              className="btn-secondary btn-sm"
+            >
+              Table cards
+            </Link>
           </>
         }
       />
 
       <Flash ok={sp.ok} error={sp.error} />
 
+
+      {capacitySummary.length > 0 && (
+        <details className="card no-print">
+          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-semibold select-none">
+            <span className="flex flex-wrap items-center gap-2">
+              <span>Capacity forecast</span>
+              {settings.expected_students ? (
+                shortCount > 0 ? (
+                  <span className="rounded-full bg-bad-bg px-2.5 py-0.5 text-xs font-semibold text-bad">
+                    {shortCount} hardware {shortCount === 1 ? "type" : "types"} short
+                  </span>
+                ) : tightCount > 0 ? (
+                  <span className="rounded-full bg-warn-bg px-2.5 py-0.5 text-xs font-semibold text-warn">
+                    {tightCount} tight
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-good-bg px-2.5 py-0.5 text-xs font-semibold text-good">
+                    Enough capacity
+                  </span>
+                )
+              ) : (
+                <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-muted">
+                  Class size not set
+                </span>
+              )}
+            </span>
+            <span className="muted text-xs font-normal tabular-nums">
+              {settings.expected_students
+                ? `Based on ${settings.expected_students} expected students`
+                : "Based on observed participants in this lab"}
+            </span>
+          </summary>
+          <div className="mt-4 flex flex-col gap-3 border-t border-line pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <p className="muted">
+                {settings.expected_students ? (
+                  <>
+                    Expected class size: <b className="text-fg">{settings.expected_students} students</b>
+                    {projectExtra?.last_regular_day ? ` · sessions through ${projectExtra.last_regular_day}` : " · next 90 days"}
+                    {settings.capacity_alerts_enabled ? " · shortage emails on" : " · shortage emails off"}.
+                  </>
+                ) : (
+                  <>Set your lab&apos;s expected student count in Settings to check capacity accurately and optionally receive shortage alerts.</>
+                )}
+              </p>
+              <Link href={`${base}/admin/settings#expected_students`} className="link font-semibold shrink-0">
+                Adjust in Settings →
+              </Link>
+            </div>
+            <ul className="flex flex-col divide-y divide-line text-sm">
+              {capacitySummary.map((g) => {
+                const unitLabel = g.bookingMode === "team_unit" ? "team turns" : "seats";
+                const badge =
+                  g.status === "no_hardware"
+                    ? { cls: "bg-surface-muted text-muted", text: "No units" }
+                    : g.status === "short"
+                      ? { cls: "bg-bad-bg text-bad", text: `Short by ${g.shortfall}` }
+                      : g.status === "tight"
+                        ? { cls: "bg-warn-bg text-warn", text: "Tight" }
+                        : { cls: "bg-good-bg text-good", text: "OK" };
+                return (
+                  <li key={g.groupId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="font-semibold">{g.group}</span>
+                      <span className={`rounded px-2 py-0.5 text-xs font-semibold ${badge.cls}`}>{badge.text}</span>
+                    </div>
+                    <p className="muted text-xs tabular-nums">
+                      <b className="text-fg">{g.covered}</b> / {g.needed} booked ·{" "}
+                      <b className="text-fg">{g.supply}</b> open {unitLabel} left
+                      {g.projectedSupply > 0 ? ` (incl. ${g.projectedSupply} scheduled recurring)` : ""}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </details>
+      )}
 
       {utilization.totalSlots > 0 && (
         <details className="card no-print">
@@ -593,7 +689,11 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                       active.map((b) => {
                         const hw = splitGroupName(t.kit?.lab_group?.name ?? "Hardware").name;
                         const studentEmail = b.user_id ? emailOf.get(b.user_id) ?? "" : "";
-                        const summary = `${b.seats} ${b.seats === 1 ? "student" : "students"}${studentEmail ? ` · ${studentEmail}` : b.kind === "reserved" ? " · reserved by admin" : ""}`;
+                        const studentName = deriveDisplayName(studentEmail);
+                        const teammateList = b.booking_members ?? [];
+                        const recipientEmails = [...new Set([studentEmail, ...teammateList.map((m) => m.email)].filter(Boolean))];
+                        const teamTotal = teammateList.length > 0 ? 1 + teammateList.length : b.seats;
+                        const summary = `${teammateList.length > 0 ? `Team (${teamTotal})` : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}${studentEmail ? ` · ${studentName ? `${studentName} (${studentEmail})` : studentEmail}` : b.kind === "reserved" ? " · reserved by admin" : ""}`;
                         const moveOptions = moveOptionsFor(slot, slotSession?.cancelled ?? false, t, b);
                         return (
                           <tr key={b.id} className="align-middle">
@@ -605,18 +705,28 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                               <span className="font-semibold">Group {t.letter ?? "?"}</span>
                               <span className="muted"> · {hw}</span>
                             </td>
-                            <td className="max-w-[16rem] truncate px-4 py-2.5">
+                            <td className="max-w-[18rem] px-4 py-2.5">
                               {studentEmail ? (
-                                <a className="link" href={`mailto:${studentEmail}`}>{studentEmail}</a>
+                                <div className="flex flex-col gap-0.5">
+                                  {studentName && <span className="truncate font-semibold text-fg">{studentName}</span>}
+                                  <a className="link truncate text-xs" href={`mailto:${studentEmail}`}>{studentEmail}</a>
+                                  {teammateList.length > 0 && (
+                                    <span className="muted text-xs">
+                                      + {teammateList.map((m) => deriveDisplayName(m.email) || m.email).join(", ")}
+                                    </span>
+                                  )}
+                                </div>
                               ) : b.kind === "reserved" ? (
                                 <span className="muted">Reserved by staff{b.admin_note ? ` (${b.admin_note})` : ""}</span>
                               ) : (
                                 <span className="muted">—</span>
                               )}
                             </td>
-                            <td className="px-4 py-2.5 text-right tabular-nums">{b.seats}</td>
+                            <td className="px-4 py-2.5 text-right tabular-nums">
+                              {teammateList.length > 0 ? `Team (${teamTotal})` : b.seats}
+                            </td>
                             <td className="px-4 py-2.5">
-                              <div className="flex justify-end">{actionsFor(b, t, hw, summary, Boolean(studentEmail), moveOptions)}</div>
+                              <div className="flex justify-end">{actionsFor(b, t, hw, summary, recipientEmails, moveOptions)}</div>
                             </td>
                           </tr>
                         );
@@ -660,7 +770,11 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                             {active.map((b) => {
                               const moveOptions = moveOptionsFor(slot, slotSession?.cancelled ?? false, t, b);
                               const studentEmail = b.user_id ? emailOf.get(b.user_id) ?? "" : "";
-                              const summary = `${b.seats} ${b.seats === 1 ? "student" : "students"}${studentEmail ? ` · ${studentEmail}` : b.kind === "reserved" ? " · reserved by admin" : ""}`;
+                              const studentName = deriveDisplayName(studentEmail);
+                              const teammateList = b.booking_members ?? [];
+                              const recipientEmails = [...new Set([studentEmail, ...teammateList.map((m) => m.email)].filter(Boolean))];
+                              const teamTotal = teammateList.length > 0 ? 1 + teammateList.length : b.seats;
+                              const summary = `${teammateList.length > 0 ? `Team (${teamTotal})` : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}${studentEmail ? ` · ${studentName ? `${studentName} (${studentEmail})` : studentEmail}` : b.kind === "reserved" ? " · reserved by admin" : ""}`;
                               const mailHref = studentEmail
                                 ? `mailto:${studentEmail}?subject=${encodeURIComponent(`${projectShortName(settings)} lab · Group ${t.letter ?? "?"} (${formatShortDay(slot.at, tz)}, ${formatRange(slot.at, slot.end, tz)})`)}`
                                 : null;
@@ -668,17 +782,30 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                               return (
                                 <li key={b.id} className="flex items-center justify-between gap-2 border-t border-line/60 pt-2">
                                   <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-x-2">
-                                    <span className="shrink-0">
-                                      {b.seats} {b.seats === 1 ? "student" : "students"}
+                                    <span className="shrink-0 text-xs font-semibold sm:text-sm">
+                                      {teammateList.length > 0
+                                        ? `Team (${teamTotal})`
+                                        : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}
                                       {b.kind === "reserved" ? ` · reserved by admin${b.admin_note ? ` (${b.admin_note})` : ""}` : ""}
                                     </span>
                                     {mailHref && (
-                                      <a className="link truncate text-xs sm:text-sm" href={mailHref} title={`Email ${studentEmail}`}>
-                                        {studentEmail}
-                                      </a>
+                                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                                        {studentName && <b className="text-xs sm:text-sm">{studentName}</b>}
+                                        <a className="link truncate text-xs" href={mailHref} title={`Email ${studentEmail}`}>
+                                          {studentEmail}
+                                        </a>
+                                        {teammateList.length > 0 && (
+                                          <span className="muted text-xs">
+                                            (+ {teammateList.map((m) => {
+                                              const n = deriveDisplayName(m.email);
+                                              return n ? `${n} <${m.email}>` : m.email;
+                                            }).join(", ")})
+                                          </span>
+                                        )}
+                                      </span>
                                     )}
                                   </div>
-                                  {actionsFor(b, t, hw, summary, Boolean(studentEmail), moveOptions)}
+                                  {actionsFor(b, t, hw, summary, recipientEmails, moveOptions)}
                                 </li>
                               );
                             })}

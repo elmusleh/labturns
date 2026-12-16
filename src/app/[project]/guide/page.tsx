@@ -67,7 +67,7 @@ export default async function GuidePage() {
   const admin = createAdminClient();
   const [s, { data: hwRows }, { data: sessionRows }] = await Promise.all([
     getPublicSettings(),
-    admin.from("lab_groups").select("id, name, sort, seats_per_turn, kits(id, available)").eq("project_id", project.id).order("sort"),
+    admin.from("lab_groups").select("id, name, sort, seats_per_turn, booking_mode, max_team_size, kits(id, available)").eq("project_id", project.id).order("sort"),
     admin
       .from("sessions")
       .select("starts_at, ends_at, kind, room")
@@ -80,7 +80,15 @@ export default async function GuidePage() {
     .map((g) => {
       const units = ((g.kits as { available: boolean }[] | null) ?? []).filter((k) => k.available).length;
       const { name, labs } = splitGroupName(g.name);
-      return { id: g.id, name, labs, units, seats: g.seats_per_turn };
+      return {
+        id: g.id,
+        name,
+        labs,
+        units,
+        seats: g.seats_per_turn,
+        bookingMode: g.booking_mode === "team_unit" || g.booking_mode === "solo" ? g.booking_mode : g.seats_per_turn === 1 ? "solo" : "seats",
+        maxTeamSize: g.max_team_size ?? 4,
+      };
     })
     .filter((h) => h.units > 0);
 
@@ -117,7 +125,7 @@ export default async function GuidePage() {
               <li>
                 <b>Booking limit:</b>{" "}
                 <span className="muted">
-                  Up to {s.max_upcoming_bookings} upcoming {s.max_upcoming_bookings === 1 ? "booking" : "bookings"} at once.
+                  Up to {s.max_upcoming_bookings} upcoming {s.max_upcoming_bookings === 1 ? "booking" : "bookings"} at once (past sessions free up automatically).
                 </span>
               </li>
             )}
@@ -125,7 +133,7 @@ export default async function GuidePage() {
               <li>
                 <b>Per-hardware limit:</b>{" "}
                 <span className="muted">
-                  Up to {s.max_bookings_per_hardware} upcoming {s.max_bookings_per_hardware === 1 ? "booking" : "bookings"} per hardware type at once.
+                  Up to {s.max_bookings_per_hardware} upcoming {s.max_bookings_per_hardware === 1 ? "booking" : "bookings"} per hardware type at once (once finished, you can book that hardware again).
                 </span>
               </li>
             )}
@@ -156,7 +164,14 @@ export default async function GuidePage() {
               <li key={h.id} className="card flex flex-col gap-1">
                 <div className="flex items-baseline justify-between gap-2">
                   <b className="text-base">{h.name}</b>
-                  <span className="muted text-xs">{h.units} {h.units === 1 ? "unit" : "units"} · {h.seats} per group · up to {h.units * h.seats} people</span>
+                  <span className="muted text-xs">
+                    {h.units} {h.units === 1 ? "unit" : "units"} ·{" "}
+                    {h.bookingMode === "team_unit"
+                      ? `1 team (up to ${h.maxTeamSize}) per unit`
+                      : h.bookingMode === "solo"
+                        ? "1 person per unit"
+                        : `${h.seats} per group · up to ${h.units * h.seats} people`}
+                  </span>
                 </div>
                 {h.labs && <p className="muted text-sm">Used for: {h.labs}</p>}
               </li>

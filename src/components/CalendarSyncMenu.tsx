@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
+import { useViewportMenu } from "@/lib/use-viewport-menu";
 
 /**
  * Single "Calendar" dropdown for `/[project]/me` that merges auto-sync subscribe (`webcal://`),
- * copying the HTTPS feed URL (for Google Calendar web), and downloading a one-time `.ics` file
- * so the page header stays at two clean buttons.
+ * copying the HTTPS feed URL (for Google Calendar web), and downloading a one-time `.ics` file.
+ * Uses viewport-aware positioning so it never clips off the screen edges on smartphones.
  */
 export function CalendarSyncMenu({
   webcalHref,
@@ -19,12 +20,15 @@ export function CalendarSyncMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuStyle = useViewportMenu(open, triggerRef, menuRef, "right");
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -51,8 +55,9 @@ export function CalendarSyncMenu({
     "flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm text-fg no-underline transition-colors hover:bg-surface-muted";
 
   return (
-    <div ref={ref} className="relative inline-block">
+    <div ref={wrapRef} className="relative inline-block">
       <button
+        ref={triggerRef}
         type="button"
         className="btn-secondary btn-sm"
         aria-expanded={open}
@@ -65,9 +70,11 @@ export function CalendarSyncMenu({
       </button>
       {open && (
         <div
+          ref={menuRef}
           role="menu"
           aria-label="Sync all bookings to calendar"
-          className="absolute right-0 z-30 mt-1.5 w-64 rounded-xl border border-line bg-surface p-1.5 shadow-[var(--shadow-md)]"
+          style={menuStyle}
+          className="z-50 w-64 rounded-xl border border-line-strong bg-surface p-1.5 shadow-xl"
         >
           <a role="menuitem" className={itemClass} href={webcalHref} onClick={() => setOpen(false)}>
             <span className="flex flex-col">
