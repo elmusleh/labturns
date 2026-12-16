@@ -70,7 +70,6 @@ type Props = {
   upcomingCount: number;
   upcomingBookedCount?: number;
   defaultTurnMinutes?: number | null;
-  defaultGapMinutes?: number | null;
   retentionMode?: RetentionMode;
   deleteAfter?: string | null;
   timezone?: string | null;
@@ -96,7 +95,6 @@ export function EditSeriesModal({
   upcomingCount,
   upcomingBookedCount = 0,
   defaultTurnMinutes = null,
-  defaultGapMinutes = null,
   retentionMode = "semester",
   deleteAfter = null,
   timezone = null,
@@ -123,33 +121,22 @@ export function EditSeriesModal({
     return [initKindLabel, ...sessionTypes];
   }, [sessionTypes, initKindLabel]);
 
-  const computeTurnMode = (): "default" | "whole" | "custom" => {
-    if (series.turn_minutes === null) return "default";
+  const computeTurnMode = (): "whole" | "fixed" => {
+    const resolved = series.turn_minutes ?? defaultTurnMinutes;
+    if (resolved === null) return "whole";
     const dur = Math.max(0, (Date.parse(`2000-01-01T${initEnd}:00Z`) - Date.parse(`2000-01-01T${initStart}:00Z`)) / 60_000);
-    if (
-      defaultTurnMinutes &&
-      series.turn_minutes === Math.max(15, Math.min(240, Math.round(dur) || 60)) &&
-      series.turn_minutes !== defaultTurnMinutes
-    ) {
-      return "whole";
-    }
-    return "custom";
+    if (dur > 0 && resolved >= Math.round(dur)) return "whole";
+    return "fixed";
   };
 
-  const computeGapMode = (): "default" | "none" | "custom" => {
-    const defGap = Math.max(0, defaultGapMinutes ?? 0);
-    if (series.gap_minutes === defGap) return "default";
-    return series.gap_minutes === 0 ? "none" : "custom";
-  };
+  const computeGapMode = (): "none" | "custom" => (series.gap_minutes > 0 ? "custom" : "none");
 
   const [start, setStart] = useState(initStart);
   const [end, setEnd] = useState(initEnd);
-  const [turnMode, setTurnMode] = useState<"default" | "whole" | "custom">(computeTurnMode);
+  const [turnMode, setTurnMode] = useState<"whole" | "fixed">(computeTurnMode);
   const [turnVal, setTurnVal] = useState(String(series.turn_minutes ?? defaultTurnMinutes ?? 60));
-  const [gapMode, setGapMode] = useState<"default" | "none" | "custom">(computeGapMode);
-  const [gapVal, setGapVal] = useState(
-    String(series.gap_minutes > 0 ? series.gap_minutes : defaultGapMinutes && defaultGapMinutes > 0 ? defaultGapMinutes : 15),
-  );
+  const [gapMode, setGapMode] = useState<"none" | "custom">(computeGapMode);
+  const [gapVal, setGapVal] = useState(String(series.gap_minutes > 0 ? series.gap_minutes : 15));
 
   const [freq, setFreq] = useState<RecurrenceFreq>((series.freq as RecurrenceFreq) || "weekly");
   const [interval, setInterval] = useState(Math.max(1, series.interval_n || 1));
@@ -180,28 +167,15 @@ export function EditSeriesModal({
 
   const sessionMinutes = Math.max(0, (Date.parse(`2000-01-01T${end}:00Z`) - Date.parse(`2000-01-01T${start}:00Z`)) / 60_000) || 0;
   const wholeSessionMin = Math.max(15, Math.min(240, Math.round(sessionMinutes) || 60));
+  const wholeCapped = turnMode === "whole" && sessionMinutes > 240;
   const effectiveTurnMin =
     turnMode === "whole"
-      ? Math.max(15, sessionMinutes)
-      : turnMode === "custom"
-        ? Number(turnVal) >= 15
-          ? Number(turnVal)
-          : defaultTurnMinutes ?? Math.max(15, sessionMinutes)
-        : defaultTurnMinutes ?? Math.max(15, sessionMinutes);
-  const submittedTurnMinutes =
-    turnMode === "default"
-      ? ""
-      : turnMode === "whole"
-        ? defaultTurnMinutes
-          ? String(wholeSessionMin)
-          : ""
-        : turnVal;
-  const effectiveGapMin =
-    gapMode === "none"
-      ? 0
-      : gapMode === "custom"
-        ? Math.max(0, Number(gapVal) || 0)
-        : Math.max(0, defaultGapMinutes ?? 0);
+      ? wholeSessionMin
+      : Number(turnVal) >= 15
+        ? Number(turnVal)
+        : 60;
+  const submittedTurnMinutes = turnMode === "whole" ? String(wholeSessionMin) : turnVal;
+  const effectiveGapMin = gapMode === "none" ? 0 : Math.max(0, Number(gapVal) || 0);
 
   const turnCount = useMemo(
     () => (!timeInvalid ? estimateTurnCount(start, end, effectiveTurnMin, effectiveGapMin) : 0),
@@ -235,8 +209,8 @@ export function EditSeriesModal({
   const [unitSingular, unitPlural] = FREQ_UNITS[freq];
   const dayNum = Number(series.start_date.slice(8, 10)) || 1;
   const segBtn = (active: boolean) =>
-    `flex-1 cursor-pointer rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
-      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    `min-h-10 sm:min-h-8 flex-1 cursor-pointer rounded-md border px-2 py-1.5 text-xs font-semibold transition-colors ${
+      active ? "border-accent/50 bg-accent-soft text-accent shadow-[var(--shadow-xs)]" : "border-transparent muted hover:text-fg"
     }`;
 
   const toggleWeekday = (iso: number) => {
@@ -254,9 +228,7 @@ export function EditSeriesModal({
     setTurnMode(computeTurnMode());
     setTurnVal(String(series.turn_minutes ?? defaultTurnMinutes ?? 60));
     setGapMode(computeGapMode());
-    setGapVal(
-      String(series.gap_minutes > 0 ? series.gap_minutes : defaultGapMinutes && defaultGapMinutes > 0 ? defaultGapMinutes : 15),
-    );
+    setGapVal(String(series.gap_minutes > 0 ? series.gap_minutes : 15));
     setFreq((series.freq as RecurrenceFreq) || "weekly");
     setInterval(Math.max(1, series.interval_n || 1));
     setWeekdays(series.weekdays && series.weekdays.length > 0 ? [...series.weekdays].sort((a, b) => a - b) : [isoWeekday(series.start_date)]);
@@ -333,7 +305,7 @@ export function EditSeriesModal({
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-9 !w-9 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-9 sm:!w-9"
             >
               ×
             </button>
@@ -378,22 +350,17 @@ export function EditSeriesModal({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <span className="label text-xs">Turn length</span>
-                  <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Turn length">
-                    <button type="button" aria-pressed={turnMode === "default"} onClick={() => setTurnMode("default")} className={segBtn(turnMode === "default")}>
-                      {defaultTurnMinutes ? `Default (${defaultTurnMinutes}m)` : "Whole session"}
+                  <div className="inline-flex rounded-lg border border-line-strong bg-surface-muted p-0.5" role="group" aria-label="Turn length">
+                    <button type="button" aria-pressed={turnMode === "whole"} onClick={() => setTurnMode("whole")} className={segBtn(turnMode === "whole")}>
+                      Whole session
                     </button>
-                    {defaultTurnMinutes && (
-                      <button type="button" aria-pressed={turnMode === "whole"} onClick={() => setTurnMode("whole")} className={segBtn(turnMode === "whole")}>
-                        Whole
-                      </button>
-                    )}
-                    <button type="button" aria-pressed={turnMode === "custom"} onClick={() => setTurnMode("custom")} className={segBtn(turnMode === "custom")}>
-                      Custom
+                    <button type="button" aria-pressed={turnMode === "fixed"} onClick={() => setTurnMode("fixed")} className={segBtn(turnMode === "fixed")}>
+                      Fixed (min)
                     </button>
                   </div>
-                  {turnMode === "custom" && (
+                  {turnMode === "fixed" && (
                     <div className="flex items-center gap-2">
-                      <label className="sr-only" htmlFor={`${uid}-tm`}>Custom turn length in minutes</label>
+                      <label className="sr-only" htmlFor={`${uid}-tm`}>Turn length in minutes</label>
                       <input id={`${uid}-tm`} type="number" min={15} max={240} step={5} required value={turnVal} onChange={(e) => setTurnVal(e.target.value)} className="field !min-h-10 !py-1.5 text-sm tabular-nums" />
                       <span className="muted shrink-0 text-xs">min</span>
                     </div>
@@ -402,22 +369,17 @@ export function EditSeriesModal({
 
                 <div className="flex flex-col gap-1.5">
                   <span className="label text-xs">Break between turns</span>
-                  <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Break between turns">
-                    <button type="button" aria-pressed={gapMode === "default"} onClick={() => setGapMode("default")} className={segBtn(gapMode === "default")}>
-                      {defaultGapMinutes && defaultGapMinutes > 0 ? `Default (${defaultGapMinutes}m)` : "None"}
+                  <div className="inline-flex rounded-lg border border-line-strong bg-surface-muted p-0.5" role="group" aria-label="Break between turns">
+                    <button type="button" aria-pressed={gapMode === "none"} onClick={() => setGapMode("none")} className={segBtn(gapMode === "none")}>
+                      None
                     </button>
-                    {defaultGapMinutes && defaultGapMinutes > 0 && (
-                      <button type="button" aria-pressed={gapMode === "none"} onClick={() => setGapMode("none")} className={segBtn(gapMode === "none")}>
-                        None
-                      </button>
-                    )}
                     <button type="button" aria-pressed={gapMode === "custom"} onClick={() => setGapMode("custom")} className={segBtn(gapMode === "custom")}>
-                      Custom
+                      Custom (min)
                     </button>
                   </div>
                   {gapMode === "custom" && (
                     <div className="flex items-center gap-2">
-                      <label className="sr-only" htmlFor={`${uid}-gap`}>Custom break in minutes</label>
+                      <label className="sr-only" htmlFor={`${uid}-gap`}>Break between turns in minutes</label>
                       <input id={`${uid}-gap`} type="number" min={5} max={120} step={5} required value={gapVal} onChange={(e) => setGapVal(e.target.value)} className="field !min-h-10 !py-1.5 text-sm tabular-nums" />
                       <span className="muted shrink-0 text-xs">min</span>
                     </div>
@@ -428,6 +390,7 @@ export function EditSeriesModal({
                 <p className="muted text-xs tabular-nums">
                   Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> per unit ({Math.round(effectiveTurnMin)} min
                   {effectiveGapMin > 0 ? ` + ${effectiveGapMin} min break` : ""})
+                  {wholeCapped ? " · turns are capped at 4 hours (240 min)" : ""}
                 </p>
               )}
             </div>
@@ -486,7 +449,7 @@ export function EditSeriesModal({
                             aria-pressed={active}
                             title={wd.label}
                             onClick={() => toggleWeekday(wd.iso)}
-                            className={`grid h-9 w-9 cursor-pointer place-items-center rounded-full border text-xs font-bold transition-colors ${
+                            className={`grid h-10 w-10 cursor-pointer place-items-center rounded-full border text-xs font-bold transition-colors sm:h-9 sm:w-9 ${
                               active
                                 ? "border-accent bg-accent text-accent-fg shadow-[var(--shadow-xs)]"
                                 : "border-line-strong bg-surface text-fg hover:border-accent"
@@ -666,7 +629,7 @@ export function EditSeriesModal({
                 </div>
 
                 <div>
-                  <label className="label text-xs" htmlFor={`${uid}-mp`}>Room limit (optional)</label>
+                  <label className="label text-xs" htmlFor={`${uid}-mp`}>Room limit (people at once)</label>
                   <input
                     id={`${uid}-mp`}
                     name="max_people"
@@ -675,14 +638,14 @@ export function EditSeriesModal({
                     max={500}
                     value={maxPeople}
                     onChange={(e) => setMaxPeople(e.target.value)}
-                    placeholder="no limit"
-                    className="field text-sm"
+                    placeholder="No limit"
+                    className="field text-sm tabular-nums"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="label text-xs" htmlFor={`${uid}-contact`}>Room contact (optional)</label>
+                <label className="label text-xs" htmlFor={`${uid}-contact`}>Contact on the day (optional)</label>
                 <input
                   id={`${uid}-contact`}
                   name="contact"

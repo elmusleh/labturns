@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
 
 /**
@@ -32,12 +32,23 @@ export function TypedConfirmDialog({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const uid = useId();
+  const titleId = `${uid}-title`;
+  const inputId = `${uid}-input`;
   const [typed, setTyped] = useState("");
   const matches = typed.trim().toLowerCase() === expected.trim().toLowerCase();
 
   const open = () => {
     setTyped("");
     ref.current?.showModal();
+  };
+
+  const handleAction = async (formData: FormData) => {
+    try {
+      await action(formData);
+    } finally {
+      ref.current?.close();
+    }
   };
 
   return (
@@ -47,23 +58,24 @@ export function TypedConfirmDialog({
       </button>
       <dialog
         ref={ref}
+        aria-labelledby={titleId}
         onClick={(e) => {
           if (e.target === ref.current) ref.current?.close();
         }}
-        className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/45"
+        className="m-auto max-h-[90dvh] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/45"
       >
-        <form action={action} className="flex flex-col gap-4 p-5">
-          <h3 className="text-lg font-semibold text-bad">{title}</h3>
+        <form action={handleAction} className="flex flex-col gap-4 p-5">
+          <h3 id={titleId} className="text-lg font-semibold text-bad">{title}</h3>
           <div className="flex flex-col gap-2 text-sm">{children}</div>
           {Object.entries(fields).map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />
           ))}
           <div>
-            <label className="label" htmlFor={`confirm-${expected}`}>
+            <label className="label" htmlFor={inputId}>
               {inputLabel}: <code className="font-mono text-fg">{expected}</code>
             </label>
             <input
-              id={`confirm-${expected}`}
+              id={inputId}
               name="confirm"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}

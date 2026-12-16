@@ -99,7 +99,7 @@ export function HolidaysModal({ holidays, today, addAction, deleteAction }: Prop
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
             >
               ×
             </button>

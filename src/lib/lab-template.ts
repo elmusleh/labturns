@@ -12,24 +12,24 @@ const faqSchema = z.object({
 });
 
 const hardwareSchema = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: z.string().trim().min(1).max(60),
   sort: z.number().int().min(0).max(1000).default(0),
-  note: z.string().trim().max(500).nullable().optional().default(null),
-  units: z.array(z.string().trim().min(1).max(60)).min(0).max(30),
+  note: z.string().trim().max(300).nullable().optional().default(null),
+  units: z.array(z.string().trim().min(1).max(60)).min(0).max(40),
   /** Optional out-of-service units (e.g. for maintenance demos in the sandbox). */
-  unavailable_units: z.array(z.string().trim().min(1).max(60)).max(30).optional().default([]),
+  unavailable_units: z.array(z.string().trim().min(1).max(60)).max(40).optional().default([]),
   /** Students per group on this hardware; older templates leave it out and use the lab value. */
   seats_per_turn: z.number().int().min(1).max(50).nullable().optional().default(null),
   /** Booking model: solo (1 person/unit), team_unit (1 team/unit), or seats (shared bench). */
   booking_mode: z.enum(["solo", "team_unit", "seats"]).optional(),
   /** Max team size when booking_mode is team_unit. */
-  max_team_size: z.number().int().min(1).max(50).optional().default(4),
+  max_team_size: z.number().int().min(2).max(50).optional().default(4),
   /** Turns each student/team is expected to complete on this hardware (capacity forecast). */
   turns_needed: z.number().int().min(1).max(20).optional().default(1),
 });
 
 const seriesSchema = z.object({
-  title: z.string().trim().max(120).nullable().optional().default(null),
+  title: z.string().trim().max(80).nullable().optional().default(null),
   kind: z.string().trim().max(40).default("official"),
   start_time: hhmm,
   end_time: hhmm,
@@ -54,9 +54,9 @@ const seriesSchema = z.object({
   monthly_mode: z.enum(["day_of_month", "nth_weekday"]).optional().default("day_of_month"),
   start_offset_days: z.number().int().min(0).max(60).optional().default(1),
   ends_type: z.enum(["never", "count"]).optional().default("never"),
-  ends_count: z.number().int().min(1).max(50).nullable().optional().default(null),
+  ends_count: z.number().int().min(1).max(200).nullable().optional().default(null),
   /** Optional hardware group names this series is restricted to (null = all hardware). */
-  included_hardware: z.array(z.string().trim().min(1).max(120)).max(20).nullable().optional().default(null),
+  included_hardware: z.array(z.string().trim().min(1).max(60)).max(20).nullable().optional().default(null),
 });
 
 const sessionSchema = z.object({
@@ -65,7 +65,7 @@ const sessionSchema = z.object({
   end_time: hhmm,
   kind: z.string().trim().max(40).default("official"),
   room: z.string().trim().max(80).nullable().optional().default(null),
-  title: z.string().trim().max(120).nullable().optional().default(null),
+  title: z.string().trim().max(80).nullable().optional().default(null),
   contact: z.string().trim().max(160).nullable().optional().default(null),
   note: z.string().trim().max(500).nullable().optional().default(null),
   max_people: z.number().int().min(1).max(500).nullable().optional().default(null),
@@ -104,8 +104,8 @@ export const labTemplateSchema = z.object({
     turn_minutes: z.number().int().min(15).max(240).nullable().optional().default(60),
     default_gap_minutes: z.number().int().min(0).max(120).nullable().optional().default(null),
     timezone: z.string().trim().max(60).optional().default("Europe/Berlin").transform((v) => safeTimeZone(v)),
-    max_upcoming_bookings: z.number().int().min(1).max(50).nullable().optional().default(null),
-    max_bookings_per_hardware: z.number().int().min(1).max(20).nullable().optional().default(null),
+    max_upcoming_bookings: z.number().int().min(1).max(50).nullable().optional().default(3),
+    max_bookings_per_hardware: z.number().int().min(1).max(20).nullable().optional().default(1),
     booking_window_days: z.number().int().min(1).max(180).nullable().optional().default(null),
     schedule_open_sessions_limit: z.number().int().min(1).max(50).nullable().optional().default(10),
     expected_students: z.number().int().min(1).max(5000).nullable().optional().default(null),
@@ -206,7 +206,7 @@ type ExportSeriesInput = {
   start_time: string;
   end_time: string;
   room: string | null;
-  contact: string | null;
+  contact?: string | null;
   note: string | null;
   turn_minutes: number | null;
   gap_minutes: number;
@@ -226,7 +226,7 @@ type ExportSessionInput = {
   kind: string;
   room: string | null;
   title: string | null;
-  contact: string | null;
+  contact?: string | null;
   note: string | null;
   max_people: number | null;
   turn_minutes: number | null;
@@ -306,7 +306,7 @@ export function buildExportTemplate(
       start_time: trimHHMM(s.start_time),
       end_time: trimHHMM(s.end_time),
       room: s.room,
-      contact: s.contact,
+      contact: null,
       note: s.note,
       turn_minutes: s.turn_minutes,
       gap_minutes: s.gap_minutes,
@@ -316,7 +316,7 @@ export function buildExportTemplate(
         | "weekly"
         | "monthly"
         | "yearly",
-      interval_n: Math.max(1, Math.min(12, s.interval_n)),
+      interval_n: Math.max(1, Math.min(52, s.interval_n)),
       weekdays: s.weekdays,
       monthly_mode: (s.monthly_mode === "nth_weekday" ? "nth_weekday" : "day_of_month") as "day_of_month" | "nth_weekday",
       start_offset_days: 1,
@@ -337,7 +337,7 @@ export function buildExportTemplate(
       kind: s.kind,
       room: s.room,
       title: s.title,
-      contact: s.contact,
+      contact: null,
       note: s.note,
       max_people: s.max_people,
       turn_minutes: s.turn_minutes,
@@ -380,7 +380,7 @@ export function buildExportTemplate(
       guide_key_points: project.guide_key_points ?? "",
       guide_extra_note: project.guide_extra_note,
       guide_faqs: rawFaqs,
-      contact_note: project.contact_note,
+      contact_note: null,
     },
     hardware,
     holidays: holidays

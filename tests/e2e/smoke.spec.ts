@@ -69,7 +69,7 @@ test("home page opens a project by code; project URLs and redirects", async ({ p
   const missing = await page.goto(`/${CODE}-typo`);
   expect(missing?.status()).toBe(404);
   await expect(page.getByRole("heading", { name: /doesn.t exist/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Find your project" })).toHaveAttribute("href", "/");
+  await expect(page.getByRole("link", { name: "Find your lab" })).toHaveAttribute("href", "/");
 
   // Security headers.
   const res = await request.get(`/${CODE}`);

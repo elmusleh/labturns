@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SubmitButton } from "@/components/SubmitButton";
 import { confirmLink } from "./actions";
 
 export const metadata: Metadata = { title: "Confirm sign-in" };
@@ -23,7 +24,7 @@ export default async function ConfirmPage({ searchParams }: PageProps<"/auth/con
         <input type="hidden" name="type" value={type} />
         <input type="hidden" name="code" value={code} />
         <p>Press the button to finish signing in on this device.</p>
-        <button className="btn" type="submit" disabled={!tokenHash && !code}>Sign in</button>
+        <SubmitButton pendingLabel="Signing in…" disabled={!tokenHash && !code}>Sign in</SubmitButton>
         {!tokenHash && !code && (
           <p className="muted text-sm">
             This link has expired or was already used. <Link className="link" href="/login?step=code">Get a new one</Link>.

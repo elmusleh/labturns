@@ -59,7 +59,7 @@ export function PageSizeSelect({
         id={id}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="field !min-h-8 !w-auto !px-2 !py-0.5 text-xs font-semibold tabular-nums"
+        className="field !min-h-10 !w-auto !px-2 !py-0.5 text-xs font-semibold tabular-nums sm:!min-h-8"
       >
         {options.map((size) => (
           <option key={size} value={size}>

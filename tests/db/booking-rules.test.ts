@@ -103,20 +103,32 @@ run("booking rules (database)", () => {
 
   it("allows several bookings on the same hardware, blocks overlaps, and applies the optional cap", async () => {
     const d = await makeUser("d");
-    expect((await d.client.rpc("book_turn", { p_turn_id: turnsKitA[1], p_lab_id: labs.L1, p_kind: "solo" })).error).toBeNull();
-    expect((await d.client.rpc("book_turn", { p_turn_id: turnsKitA[3], p_lab_id: labs.L2, p_kind: "solo" })).error).toBeNull();
-    // A robot at the same time as the first cart turn → overlap.
-    const sameTime = await service.from("turns").select("starts_at").eq("id", turnsKitA[1]).single();
-    const { data: robotSame } = await service.from("turns").select("id, kits!inner(label)").eq("project_id", P).eq("kits.label", "Tumbller 1").eq("starts_at", sameTime.data!.starts_at).single();
-    const overlap = await d.client.rpc("book_turn", { p_turn_id: robotSame!.id, p_lab_id: null as unknown as string, p_kind: "solo" });
-    expect(overlap.error?.message).toBe("overlapping_booking");
-    // Coordinator sets a cap of 2 upcoming bookings.
-    await service.from("projects").update({ max_upcoming_bookings: 2 }).eq("id", P);
+    const { data: before } = await service
+      .from("projects")
+      .select("max_upcoming_bookings, max_bookings_per_hardware")
+      .eq("id", P)
+      .single();
+    await service.from("projects").update({ max_upcoming_bookings: null, max_bookings_per_hardware: null }).eq("id", P);
     try {
+      expect((await d.client.rpc("book_turn", { p_turn_id: turnsKitA[1], p_lab_id: labs.L1, p_kind: "solo" })).error).toBeNull();
+      expect((await d.client.rpc("book_turn", { p_turn_id: turnsKitA[3], p_lab_id: labs.L2, p_kind: "solo" })).error).toBeNull();
+      // A robot at the same time as the first cart turn → overlap.
+      const sameTime = await service.from("turns").select("starts_at").eq("id", turnsKitA[1]).single();
+      const { data: robotSame } = await service.from("turns").select("id, kits!inner(label)").eq("project_id", P).eq("kits.label", "Tumbller 1").eq("starts_at", sameTime.data!.starts_at).single();
+      const overlap = await d.client.rpc("book_turn", { p_turn_id: robotSame!.id, p_lab_id: null as unknown as string, p_kind: "solo" });
+      expect(overlap.error?.message).toBe("overlapping_booking");
+      // Coordinator sets a cap of 2 upcoming bookings.
+      await service.from("projects").update({ max_upcoming_bookings: 2 }).eq("id", P);
       const third = await d.client.rpc("book_turn", { p_turn_id: turnsKitA[5], p_lab_id: null as unknown as string, p_kind: "solo" });
       expect(third.error?.message).toBe("booking_limit");
     } finally {
-      await service.from("projects").update({ max_upcoming_bookings: null }).eq("id", P);
+      await service
+        .from("projects")
+        .update({
+          max_upcoming_bookings: before?.max_upcoming_bookings ?? null,
+          max_bookings_per_hardware: before?.max_bookings_per_hardware ?? null,
+        })
+        .eq("id", P);
     }
   });
 

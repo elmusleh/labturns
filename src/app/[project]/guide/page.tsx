@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BackLink } from "@/components/BackLink";
-import { getPublicSettings } from "@/lib/public";
+import { PrivateLabCard } from "@/components/LabAccessNotice";
+import { getUser } from "@/lib/auth";
+import { getLabAccess, getPublicSettings } from "@/lib/public";
 import { sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatRange, formatWeekday } from "@/lib/time";
+import { formatRange, formatShortDay, formatWeekday } from "@/lib/time";
 import { projectPath, requireProject } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Guide" };
@@ -13,12 +15,14 @@ export const metadata: Metadata = { title: "Guide" };
 type SessionPattern = {
   key: string;
   weekday: string;
+  firstStart: string;
+  count: number;
   kindLabel: string;
   time: string;
   room: string | null;
 };
 
-/** Summarizes distinct recurring session patterns from actual scheduled sessions. */
+/** Summarizes distinct upcoming session patterns from actual scheduled sessions. */
 function summarizeSessions(
   sessions: { starts_at: string; ends_at: string; kind: string; room: string | null }[],
   tz?: string | null,
@@ -30,7 +34,12 @@ function summarizeSessions(
     const time = formatRange(se.starts_at, se.ends_at, tz);
     const room = se.room?.trim() || null;
     const key = `${weekday}|${kindLabel.toLowerCase()}|${time}|${room ?? ""}`;
-    if (!seen.has(key)) seen.set(key, { key, weekday, kindLabel, time, room });
+    const existing = seen.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      seen.set(key, { key, weekday, firstStart: se.starts_at, count: 1, kindLabel, time, room });
+    }
   }
   return [...seen.values()];
 }
@@ -62,9 +71,15 @@ function renderFaqAnswer(text: string, base: string): ReactNode {
 
 /** Public guide: dynamic content driven by Admin (Settings, Hardware, Sessions) + /contact link. */
 export default async function GuidePage() {
-  const base = await projectPath();
-  const project = await requireProject();
+  const [base, project, user] = await Promise.all([projectPath(), requireProject(), getUser()]);
+  const inviteOnly = project.access_mode === "invite_only";
+  const access = inviteOnly && user ? await getLabAccess(project.id) : null;
+  const invitedOk = !inviteOnly || Boolean(access && (access.staff || access.invited));
+  if (inviteOnly && project.private_schedule && !invitedOk) {
+    return <PrivateLabCard courseName={project.course_name} email={user?.email ?? null} returnTo={`${base}/guide`} />;
+  }
   const admin = createAdminClient();
+  const nowIso = new Date().toISOString();
   const [s, { data: hwRows }, { data: sessionRows }] = await Promise.all([
     getPublicSettings(),
     admin.from("lab_groups").select("id, name, sort, seats_per_turn, booking_mode, max_team_size, kits(id, available)").eq("project_id", project.id).order("sort"),
@@ -73,6 +88,7 @@ export default async function GuidePage() {
       .select("starts_at, ends_at, kind, room")
       .eq("project_id", project.id)
       .eq("cancelled", false)
+      .gt("ends_at", nowIso)
       .order("starts_at"),
   ]);
 
@@ -87,13 +103,18 @@ export default async function GuidePage() {
         units,
         seats: g.seats_per_turn,
         bookingMode: g.booking_mode === "team_unit" || g.booking_mode === "solo" ? g.booking_mode : g.seats_per_turn === 1 ? "solo" : "seats",
-        maxTeamSize: g.max_team_size ?? 4,
+        maxTeamSize: g.max_team_size ?? 5,
       };
     })
     .filter((h) => h.units > 0);
 
   const sessionPatterns = summarizeSessions(sessionRows ?? [], project.timezone);
   const keyPoints = parseKeyPoints(s?.guide_key_points);
+  const hasGoodToKnow =
+    keyPoints.length > 0 ||
+    Boolean(s?.max_upcoming_bookings) ||
+    Boolean(s?.max_bookings_per_hardware) ||
+    Boolean(s?.booking_window_days);
 
   return (
     <article className="flex max-w-3xl flex-col gap-6">
@@ -106,7 +127,7 @@ export default async function GuidePage() {
         </p>
       </header>
 
-      {keyPoints.length > 0 && (
+      {hasGoodToKnow && (
         <section aria-labelledby="key-points" className="card flex flex-col gap-2.5">
           <h2 id="key-points" className="text-lg font-semibold">Good to know</h2>
           <ul className="list-disc space-y-1.5 pl-5 text-sm">
@@ -187,7 +208,8 @@ export default async function GuidePage() {
             {sessionPatterns.map((p) => (
               <li key={p.key}>
                 <b>
-                  {p.weekday}s{p.kindLabel ? ` (${p.kindLabel})` : ""}:
+                  {p.count > 1 ? `${p.weekday}s` : formatShortDay(p.firstStart, project.timezone)}
+                  {p.kindLabel ? ` (${p.kindLabel})` : ""}:
                 </b>{" "}
                 {p.time}{p.room ? `, ${p.room}` : ""}.
               </li>
@@ -216,7 +238,7 @@ export default async function GuidePage() {
         <div className="flex flex-col gap-1">
           <h2 id="contact" className="text-xl font-semibold">Problems or questions?</h2>
           <p className="muted text-sm">
-            If the site doesn&apos;t work, simply walk in. For sign-in issues or anything else, reach out via the contact page.
+            If the site doesn&apos;t work, or for sign-in issues and lab questions, reach out via the contact page.
           </p>
         </div>
         <Link className="btn-secondary btn-sm shrink-0" href={`${base}/contact`}>Open Contact page</Link>

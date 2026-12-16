@@ -24,11 +24,11 @@ export function ErrorView({ reset, digest }: { reset: () => void; digest?: strin
       <p className="eyebrow">Briefly unavailable</p>
       <h1 className="text-3xl font-extrabold">Something went wrong</h1>
       <p className="muted">
-        The booking page may be briefly busy. Try again in a few seconds — or simply walk in to the lab room, since booking is always optional.
+        This page may be briefly busy. Try again in a few seconds, or contact your lab coordinator if the problem continues.
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={reset} className="btn">Try again</button>
-        <Link className="btn-secondary" href={base || "/"}>Back to schedule</Link>
+        <Link className="btn-secondary" href={base || "/"}>{base ? "Back to schedule" : "Back to Labs"}</Link>
         <Link className="btn-secondary" href={`${base}/contact`}>Contact</Link>
       </div>
     </div>

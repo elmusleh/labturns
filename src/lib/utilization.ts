@@ -121,14 +121,12 @@ export function summarizeUtilizationFromSchedule(
       curTw.seatsCapacity += slot.capacity;
       twMap.set(tw, curTw);
 
-      const seatsPerGroup = slot.groups[0]?.total ?? 0;
-
       if (slot.hardware.length > 0) {
         for (const h of slot.hardware) {
           if (h.units <= 0) continue;
           const entry = hwMap.get(h.name) ?? { turnsBooked: 0, turnsOffered: 0, seatsBooked: 0, seatsCapacity: 0 };
           entry.turnsOffered += h.units;
-          entry.seatsCapacity += h.units * seatsPerGroup;
+          entry.seatsCapacity += h.units * h.seats;
           hwMap.set(h.name, entry);
         }
       }

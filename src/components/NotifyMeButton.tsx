@@ -50,7 +50,23 @@ export function NotifyMeButton({
     return firstFull?.id ?? "any";
   })();
 
-  const [selectedHw, setSelectedHw] = useState(hardware[0]?.id ?? "");
+  const initialHardware = (() => {
+    const sess = initialSession !== "any" ? sessions.find((s) => s.id === initialSession) : null;
+    if (sess) {
+      const targetSlots = defaultSlotAt
+        ? sess.slots.filter((sl) => sl.slotAt === defaultSlotAt)
+        : sess.slots;
+      const fullHw = hardware.find((h) =>
+        targetSlots.some((sl) => h.id in sl.freeByHardware && (sl.freeByHardware[h.id] ?? 0) === 0),
+      );
+      if (fullHw) return fullHw.id;
+      const offeredHw = hardware.find((h) => targetSlots.some((sl) => h.id in sl.freeByHardware));
+      if (offeredHw) return offeredHw.id;
+    }
+    return hardware[0]?.id ?? "";
+  })();
+
+  const [selectedHw, setSelectedHw] = useState(initialHardware);
   const [selectedSession, setSelectedSession] = useState(initialSession);
   const [selectedSlot, setSelectedSlot] = useState(defaultSlotAt);
   const [minSeats, setMinSeats] = useState(1);
@@ -69,7 +85,7 @@ export function NotifyMeButton({
       : basePath;
 
   const openModal = () => {
-    setSelectedHw(hardware[0]?.id ?? "");
+    setSelectedHw(initialHardware);
     setSelectedSession(initialSession);
     setSelectedSlot(defaultSlotAt);
     setMinSeats(1);
@@ -92,15 +108,25 @@ export function NotifyMeButton({
         onClick={(e) => {
           if (e.target === dialog.current) dialog.current?.close();
         }}
-        className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/45"
+        className="m-auto max-h-[90dvh] w-[min(30rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/45"
       >
         <form action={joinWaitlist} className="flex flex-col gap-4 p-5">
           <input type="hidden" name="return" value={returnPath} />
-          <div>
-            <h2 id={titleId} className="text-xl font-semibold">Notify me when a spot opens</h2>
-            <p className="muted mt-1 text-sm">
-              Choose the exact hardware, seats needed, and time slot. We&apos;ll email you a direct booking link as soon as it opens.
-            </p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 id={titleId} className="text-xl font-semibold">Notify me when a spot opens</h2>
+              <p className="muted mt-1 text-sm">
+                Choose the exact hardware, seats needed, and time slot. We&apos;ll email you a direct booking link as soon as it opens.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => dialog.current?.close()}
+              aria-label="Close"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
+            >
+              ×
+            </button>
           </div>
 
           <div className={`grid gap-3 ${Math.max(1, hardware.find((h) => h.id === selectedHw)?.seats ?? seatsPerTurn) > 1 ? "sm:grid-cols-2" : ""}`}>

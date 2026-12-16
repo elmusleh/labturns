@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { getRepoUrl } from "@/lib/legal";
 
 const BEFORE = [
@@ -126,7 +125,7 @@ export function LandingStory() {
               <tr className="bg-surface-muted/60">
                 <th
                   scope="col"
-                  className="sticky left-0 z-20 w-[10.5rem] min-w-[10.5rem] max-w-[10.5rem] border-b border-line bg-surface-muted p-3 text-left text-xs font-semibold uppercase tracking-wider text-muted sm:w-auto sm:min-w-[14rem] sm:max-w-none"
+                  className="sticky left-0 z-20 w-[9rem] min-w-[9rem] max-w-[9rem] border-b border-line bg-surface-muted p-3 text-left text-xs font-semibold uppercase tracking-wider text-muted sm:w-auto sm:min-w-[14rem] sm:max-w-none"
                 >
                   Feature
                 </th>
@@ -136,7 +135,7 @@ export function LandingStory() {
                     scope="col"
                     className={`border-b border-line p-3 text-center align-bottom text-xs font-semibold ${
                       i === 0
-                        ? "sticky left-[10.5rem] z-20 w-[6rem] min-w-[6rem] border-r-2 border-r-line bg-accent-soft text-accent shadow-[4px_0_8px_-4px_rgba(0,0,0,0.12)] sm:static sm:w-auto sm:min-w-0 sm:border-r-0 sm:shadow-none"
+                        ? "sticky left-[9rem] z-20 w-[5.5rem] min-w-[5.5rem] border-r-2 border-r-line bg-accent-soft text-accent shadow-[4px_0_8px_-4px_rgba(0,0,0,0.12)] sm:static sm:w-auto sm:min-w-0 sm:border-r-0 sm:shadow-none"
                         : "bg-surface-muted text-fg"
                     }`}
                   >
@@ -153,7 +152,7 @@ export function LandingStory() {
                   <tr key={r.feature}>
                     <th
                       scope="row"
-                      className={`sticky left-0 z-10 w-[10.5rem] min-w-[10.5rem] max-w-[10.5rem] bg-surface p-3 text-left font-semibold sm:w-auto sm:min-w-[14rem] sm:max-w-none ${borderBottom}`}
+                      className={`sticky left-0 z-10 w-[9rem] min-w-[9rem] max-w-[9rem] bg-surface p-3 text-left font-semibold sm:w-auto sm:min-w-[14rem] sm:max-w-none ${borderBottom}`}
                     >
                       {r.feature}
                     </th>
@@ -162,7 +161,7 @@ export function LandingStory() {
                         key={TOOLS[i]}
                         className={`p-3 text-center text-base ${borderBottom} ${
                           i === 0
-                            ? "sticky left-[10.5rem] z-10 w-[6rem] min-w-[6rem] border-r-2 border-r-line bg-accent-soft shadow-[4px_0_8px_-4px_rgba(0,0,0,0.12)] sm:static sm:w-auto sm:min-w-0 sm:border-r-0 sm:shadow-none"
+                            ? "sticky left-[9rem] z-10 w-[5.5rem] min-w-[5.5rem] border-r-2 border-r-line bg-accent-soft shadow-[4px_0_8px_-4px_rgba(0,0,0,0.12)] sm:static sm:w-auto sm:min-w-0 sm:border-r-0 sm:shadow-none"
                             : "bg-surface"
                         }`}
                       >
@@ -183,9 +182,9 @@ export function LandingStory() {
           {getRepoUrl() && (
             <span>
               · Summary of the{" "}
-              <Link href={`${getRepoUrl()}/blob/main/docs/WHY_LABTURNS.md`} className="link">
+              <a href={`${getRepoUrl()}/blob/main/docs/WHY_LABTURNS.md`} target="_blank" rel="noreferrer" className="link">
                 full comparison of 12 options
-              </Link>
+              </a>
               .
             </span>
           )}

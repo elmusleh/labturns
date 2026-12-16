@@ -18,7 +18,7 @@ const CAPTION: Record<GroupState, string> = {
 function Boxes({ total, taken, size }: { total: number; taken: number; size: BoxSize }) {
   const boxCls = size === "lg" ? "h-3.5 w-3.5" : size === "sm" ? "h-2.5 w-2.5" : "h-3 w-3";
   return (
-    <span aria-hidden="true" className="flex gap-[3px]">
+    <span aria-hidden="true" className="flex flex-wrap gap-[3px]">
       {Array.from({ length: total }, (_, i) => {
         const filled = i < taken;
         return (

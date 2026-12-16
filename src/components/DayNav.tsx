@@ -40,7 +40,7 @@ export function DayNav({ days, today, label = "Sessions", tz }: { days: DayLink[
   return (
     <nav
       aria-label={label}
-      className="no-print sticky top-14 z-20 -mx-4 border-b border-line bg-bg/95 px-4 py-2 backdrop-blur lg:top-20 lg:mx-0 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:border-0 lg:bg-transparent lg:p-0"
+      className="no-print sticky top-14 z-20 -mx-4 border-b border-line bg-bg/95 px-4 py-2 backdrop-blur lg:top-20 lg:mx-0 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:border-0 lg:bg-transparent lg:px-1 lg:py-1.5"
     >
       <div className="mb-1.5 flex items-center justify-between gap-2 lg:mb-2">
         <p className="eyebrow">Sessions</p>
@@ -52,7 +52,7 @@ export function DayNav({ days, today, label = "Sessions", tz }: { days: DayLink[
               onClick={() => nudge(-1)}
               disabled={!canLeft}
               aria-label="Earlier sessions"
-              className="grid h-7 w-7 cursor-pointer place-items-center rounded-md border border-line bg-surface text-sm font-bold text-fg disabled:opacity-35"
+              className="grid h-10 w-10 sm:h-7 sm:w-7 cursor-pointer place-items-center rounded-md border border-line-strong bg-surface text-sm font-bold text-fg disabled:opacity-35"
             >
               ‹
             </button>
@@ -61,7 +61,7 @@ export function DayNav({ days, today, label = "Sessions", tz }: { days: DayLink[
               onClick={() => nudge(1)}
               disabled={!canRight}
               aria-label="Later sessions"
-              className="grid h-7 w-7 cursor-pointer place-items-center rounded-md border border-line bg-surface text-sm font-bold text-fg disabled:opacity-35"
+              className="grid h-10 w-10 sm:h-7 sm:w-7 cursor-pointer place-items-center rounded-md border border-line-strong bg-surface text-sm font-bold text-fg disabled:opacity-35"
             >
               ›
             </button>
@@ -73,7 +73,7 @@ export function DayNav({ days, today, label = "Sessions", tz }: { days: DayLink[
         <ul
           ref={listRef}
           onScroll={sync}
-          className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0"
+          className="flex gap-2 overflow-x-auto py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-col lg:overflow-visible lg:py-0"
         >
           {days.map((d) => (
             <li key={d.day} className="shrink-0">
@@ -95,6 +95,18 @@ export function DayNav({ days, today, label = "Sessions", tz }: { days: DayLink[
             </li>
           ))}
         </ul>
+        {canLeft && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-gradient-to-r from-bg/95 to-transparent lg:hidden"
+          />
+        )}
+        {canRight && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-bg/95 to-transparent lg:hidden"
+          />
+        )}
       </div>
     </nav>
   );

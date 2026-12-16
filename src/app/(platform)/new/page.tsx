@@ -20,7 +20,7 @@ export default async function NewProjectPage({ searchParams }: PageProps<"/new">
     admin.from("project_staff").select("project_id").eq("email", user.email.toLowerCase()),
   ]);
   const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
-  const copyable = projects.filter((p) => user.isPlatformAdmin || staffOf.has(p.id));
+  const copyable = projects.filter((p) => staffOf.has(p.id));
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
   const from = str("from") || str("copy_from");
 

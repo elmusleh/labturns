@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { PageHeader } from "@/components/PageHeader";
-import { TableCardsView, type TableCardItem, type TableCardParticipant } from "@/components/TableCardsView";
+import { TableCardsView, type LabDayViewMode, type TableCardItem, type TableCardParticipant } from "@/components/TableCardsView";
 import { projectShortName } from "@/lib/brand";
 import { deriveDisplayName } from "@/lib/display-name";
 import { projectPath, requireProject } from "@/lib/project";
@@ -11,7 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { formatRange, formatShortDay } from "@/lib/time";
 
-export const metadata: Metadata = { title: "Printable table cards" };
+export const metadata: Metadata = { title: "Lab-day sheet & table cards" };
 
 function requestTime(): number {
   return new Date().getTime();
@@ -187,13 +187,22 @@ export default async function AdminTableCardsPage({ searchParams }: PageProps<"/
     }
   }
 
+  const requestedView = typeof sp.view === "string" ? sp.view : "";
+  const initialView: LabDayViewMode =
+    requestedView === "sheet" ? "sheet" : requestedView === "tent" ? "tent" : "flat";
+
+  const selectedSessionLabel = selectedSession
+    ? sessionOptions.find((o) => o.id === selectedSession.id)?.label ??
+      `${formatShortDay(selectedSession.starts_at, tz)} ${formatRange(selectedSession.starts_at, selectedSession.ends_at, tz)}`
+    : "";
+
   return (
     <div className="flex flex-col gap-6">
       <div className="no-print flex flex-col gap-3">
         <BackLink href={`${base}/admin/bookings`} label="Back to Bookings" />
         <PageHeader
-          title="Printable table cards"
-          description="Print and cut (or fold) per-bench letter cards (Group A, B, C…) to place on tables so students find their hardware and team immediately."
+          title="Lab-day sheet &amp; table cards"
+          description="Run a session paperlessly from your phone with instant search and time-slot tabs, print a 1-page A4 lab-day sheet, or print cut-out / foldable bench cards (Group A, B, C…)."
         />
       </div>
 
@@ -202,15 +211,17 @@ export default async function AdminTableCardsPage({ searchParams }: PageProps<"/
           <p className="font-semibold">No active sessions yet</p>
           <p className="muted mt-1 text-sm">
             Create a session in{" "}
-            <Link className="link" href={`${base}/admin/sessions`}>Sessions</Link> first, then come back here to print table cards.
+            <Link className="link" href={`${base}/admin/sessions`}>Sessions</Link> first, then come back here for lab-day sheets and table cards.
           </p>
         </div>
       ) : (
         <TableCardsView
           base={base}
           courseLabel={projectShortName(project) || project.course_name}
+          sessionTitle={selectedSessionLabel}
           sessions={sessionOptions}
           selectedSessionId={selectedSession.id}
+          initialView={initialView}
           cards={cards}
         />
       )}

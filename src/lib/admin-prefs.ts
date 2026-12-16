@@ -3,14 +3,15 @@ export const DEFAULT_ADMIN_PAGE_SIZE = 10;
 export const ADMIN_PREFS_COOKIE = "lt_admin_prefs";
 
 export type SessionFilter = "upcoming" | "all" | "past";
-export type AdminPageSizeKey = "sessionsPerPage" | "hardwarePerPage" | "bookingsPerPage";
-/** List layouts: Sessions and Hardware show "cards" or a "compact" table; Bookings group "slots" or show a flat "table". */
+export type AdminPageSizeKey = "sessionsPerPage" | "hardwarePerPage" | "bookingsPerPage" | "teamsPerPage";
+/** List layouts: Sessions, Hardware, and Teams show "cards" or a "compact" list; Bookings group "slots" or show a flat "table". */
 export type AdminView = "cards" | "compact" | "slots" | "table";
-export type AdminViewKey = "sessionsView" | "hardwareView" | "bookingsView";
+export type AdminViewKey = "sessionsView" | "hardwareView" | "bookingsView" | "teamsView";
 const VALID_VIEWS: Record<AdminViewKey, readonly AdminView[]> = {
   sessionsView: ["cards", "compact"],
   hardwareView: ["cards", "compact"],
   bookingsView: ["slots", "table"],
+  teamsView: ["cards", "compact"],
 };
 
 export type AdminPrefs = {
@@ -18,9 +19,11 @@ export type AdminPrefs = {
   sessionsPerPage?: number;
   hardwarePerPage?: number;
   bookingsPerPage?: number;
+  teamsPerPage?: number;
   sessionsView?: AdminView;
   hardwareView?: AdminView;
   bookingsView?: AdminView;
+  teamsView?: AdminView;
 };
 
 const VALID_FILTERS = new Set<SessionFilter>(["upcoming", "all", "past"]);
@@ -56,11 +59,11 @@ export function parseAdminPrefs(cookieValue: string | undefined): AdminPrefs {
     if (typeof parsed.sessionsFilter === "string" && VALID_FILTERS.has(parsed.sessionsFilter as SessionFilter)) {
       out.sessionsFilter = parsed.sessionsFilter as SessionFilter;
     }
-    for (const key of ["sessionsView", "hardwareView", "bookingsView"] as const) {
+    for (const key of ["sessionsView", "hardwareView", "bookingsView", "teamsView"] as const) {
       const v = parsed[key];
       if (typeof v === "string" && (VALID_VIEWS[key] as readonly string[]).includes(v)) out[key] = v as AdminView;
     }
-    for (const key of ["sessionsPerPage", "hardwarePerPage", "bookingsPerPage"] as const) {
+    for (const key of ["sessionsPerPage", "hardwarePerPage", "bookingsPerPage", "teamsPerPage"] as const) {
       const n = Number(parsed[key]);
       if (Number.isInteger(n) && VALID_SIZES.has(n)) out[key] = n;
     }

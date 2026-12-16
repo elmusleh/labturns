@@ -178,14 +178,14 @@ export function LabSwitcher({
         className={`flex w-full min-w-0 items-stretch border transition-colors duration-150 ${
           open
             ? "z-50 rounded-t-xl rounded-b-none border-line-strong border-b-line bg-surface shadow-sm"
-            : "rounded-xl border-line bg-surface-muted shadow-[var(--shadow-xs)] hover:border-line-strong"
+            : "rounded-xl border-line-strong bg-surface-muted shadow-[var(--shadow-xs)] hover:border-accent"
         }`}
       >
         <Link
           href={current ? projectHref(current.slug) : "/"}
           onClick={() => setOpen(false)}
           title={current ? `${current.courseName} — Go to lab schedule` : `${PLATFORM_NAME} — Labs home`}
-          className={`flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-fg no-underline transition hover:bg-accent-soft/60 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+          className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-fg no-underline transition hover:bg-accent-soft/60 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:min-h-9 ${
             open ? "rounded-tl-xl" : "rounded-l-xl"
           }`}
         >
@@ -213,15 +213,15 @@ export function LabSwitcher({
           aria-haspopup="menu"
           aria-label="Switch lab or go to LabTurns home"
           title="Switch lab"
-          className={`flex shrink-0 cursor-pointer items-center justify-center border-l border-line px-2.5 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+          className={`flex min-w-10 shrink-0 cursor-pointer items-center justify-center border-l px-3 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
             open
-              ? "rounded-tr-xl bg-accent-soft/50 text-accent"
-              : "rounded-r-xl text-muted hover:bg-accent-soft/60 hover:text-accent"
+              ? "rounded-tr-xl border-accent/40 bg-accent-soft text-accent"
+              : "rounded-r-xl border-line-strong/80 bg-surface/80 text-fg/80 hover:border-accent/40 hover:bg-accent-soft hover:text-accent"
           }`}
         >
           <svg
-            width={14}
-            height={14}
+            width={15}
+            height={15}
             aria-hidden="true"
             viewBox="0 0 16 16"
             fill="none"
@@ -229,9 +229,9 @@ export function LabSwitcher({
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className={`h-3.5 w-3.5 transition-transform duration-200 ease-out ${open ? "rotate-180" : ""}`}
+            className={`h-4 w-4 transition-transform duration-150 ease-out ${open ? "scale-105" : ""}`}
           >
-            <path d="M4 6l4 4 4-4" />
+            <path d="M5 6l3-3 3 3M5 10l3 3 3-3" />
           </svg>
         </button>
       </div>

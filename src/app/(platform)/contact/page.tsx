@@ -31,7 +31,7 @@ export default function PlatformContactPage() {
     {
       icon: "calendar",
       title: "A lab's sessions or bookings",
-      text: `Each lab has its own staff. Open the lab and choose Lab contact in the Account menu. ${PLATFORM_NAME} can't change a lab's bookings.`,
+      text: `Each lab has its own staff. Open the lab and choose Lab contact in the menu or footer. ${PLATFORM_NAME} can't change a lab's bookings.`,
       actions: [{ label: "Find your lab", href: "/" }],
     },
     {
@@ -91,7 +91,7 @@ export default function PlatformContactPage() {
           <h3 className="text-sm font-semibold">Email</h3>
           {email ? (
             <>
-              <p className="font-mono text-sm select-all">{email}</p>
+              <p className="break-all font-mono text-sm select-all">{email}</p>
               <div className="flex flex-wrap gap-2">
                 <a className="btn-secondary btn-sm" href={`mailto:${email}`}>Open email app</a>
                 <CopyButton text={email} label="Copy email" />

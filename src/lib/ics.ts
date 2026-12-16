@@ -57,6 +57,47 @@ export function icsEvent(e: IcsEvent, now = new Date().toISOString()): string {
 
 export type CalendarLinkInput = Pick<IcsEvent, "start" | "end" | "summary" | "location" | "description">;
 
+export type BookingCalendarInput = {
+  id: string;
+  start: string;
+  end: string;
+  labShort: string;
+  letter: string | null;
+  hardware: string;
+  kit: string;
+  room?: string | null;
+  seats: number;
+  bookingMode?: "solo" | "team_unit" | "seats" | string | null;
+  teammateCount?: number;
+  manageUrl: string;
+  uidDomain?: string;
+};
+
+/** Single source of truth for booking calendar summaries & descriptions across .ics, Google, Outlook, and webcal feeds. */
+export function buildCalendarEvent(b: BookingCalendarInput): IcsEvent {
+  const short = b.labShort.trim() || "Lab";
+  const groupPart = b.letter ? `Group ${b.letter} · ` : "";
+  const summary = `${short}: ${groupPart}${b.hardware} (${b.kit})`.trim();
+  const mode = b.bookingMode === "team_unit" || b.bookingMode === "solo" ? b.bookingMode : b.seats === 1 && !b.bookingMode ? "seats" : "seats";
+  const seatDesc =
+    mode === "team_unit"
+      ? b.teammateCount !== undefined
+        ? `Team booking (${b.teammateCount + 1} listed).`
+        : "Team booking."
+      : mode === "solo"
+        ? "1 unit reserved."
+        : `Booked for ${b.seats} ${b.seats === 1 ? "person" : "people"}.`;
+  return {
+    uid: `${b.id}@${b.uidDomain || "labturns"}`,
+    start: b.start,
+    end: b.end,
+    summary,
+    location: b.room ?? undefined,
+    description: `${seatDesc} Manage booking: ${b.manageUrl}`,
+    url: b.manageUrl,
+  };
+}
+
 /** 1-click Google Calendar template URL (opens directly in Google Calendar web/app with no file download). */
 export function googleCalendarUrl(e: CalendarLinkInput): string {
   const q = new URLSearchParams({

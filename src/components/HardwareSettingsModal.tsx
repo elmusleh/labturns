@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -14,8 +14,12 @@ export function HardwareSettingsModal({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = `${useId()}-heading`;
+  const [formKey, setFormKey] = useState(0);
 
-  const open = () => dialog.current?.showModal();
+  const open = () => {
+    setFormKey((k) => k + 1);
+    dialog.current?.showModal();
+  };
   const save = async (formData: FormData) => {
     try {
       await saveAction(formData);
@@ -45,12 +49,12 @@ export function HardwareSettingsModal({
               <h2 id={headingId} className="text-lg font-bold">Hardware settings</h2>
               <p className="muted mt-0.5 text-xs">Control borrowing and long-term in-lab reservations for this lab.</p>
             </div>
-            <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0">
+            <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8">
               ×
             </button>
           </div>
 
-          <form action={save} className="flex flex-col gap-4 px-5 py-4">
+          <form key={formKey} action={save} className="flex flex-col gap-4 px-5 py-4">
             <label className="flex min-h-11 items-start gap-2 text-sm">
               <input type="checkbox" name="borrowing_enabled" defaultChecked={borrowingEnabled} className="mt-1" />
               <span>
@@ -58,7 +62,8 @@ export function HardwareSettingsModal({
                 <span className="muted mt-0.5 block text-xs">Students can request take-home loans or reserve individual units for longer in-lab use.</span>
               </span>
             </label>
-            <div className="flex justify-end border-t border-line pt-3">
+            <div className="flex justify-end gap-2 border-t border-line pt-3">
+              <button type="button" className="btn-secondary btn-sm" onClick={() => dialog.current?.close()}>Cancel</button>
               <SubmitButton className="btn btn-sm" pendingLabel="Saving…">Save settings</SubmitButton>
             </div>
           </form>

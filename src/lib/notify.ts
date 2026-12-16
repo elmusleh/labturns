@@ -414,6 +414,37 @@ export async function notifyStaffCancellation(
   return res.sent;
 }
 
+/** Opt-in email to students (and listed teammates) when staff change a hardware type's booking mode while upcoming bookings exist. */
+export async function notifyHardwareModeChanged(
+  bookingIds: string[],
+  newMode: "solo" | "team_unit" | "seats",
+  seatsPerTurn: number,
+  keptPrivate: boolean,
+): Promise<EmailDeliveryResult> {
+  if (bookingIds.length === 0) return { attempted: 0, sent: 0, failed: 0 };
+  const rows = (await loadBookings(bookingIds)).filter((b) => b.turn);
+  const [emails, membersByBooking] = await Promise.all([
+    emailsFor(rows.map((b) => b.user_id ?? "").filter(Boolean)),
+    membersForBookings(rows.map((b) => b.id)),
+  ]);
+  const messages: Email[] = [];
+  for (const b of rows) {
+    const p = b.turn?.session?.project;
+    const manageUrl = `${projectHome(p)}/me`;
+    const recipients = new Set<string>();
+    if (b.user_id) {
+      const owner = emails.get(b.user_id);
+      if (owner) recipients.add(owner.toLowerCase());
+    }
+    for (const m of membersByBooking.get(b.id) ?? []) recipients.add(m.email.toLowerCase());
+    for (const to of recipients) {
+      messages.push(forProject(tpl.hardwareModeChanged(to, turnInfo(b), newMode, seatsPerTurn, keptPrivate, manageUrl), p));
+    }
+  }
+  const sent = await sendMany(messages);
+  return { attempted: messages.length, sent, failed: messages.length - sent };
+}
+
 /** Emails a student (and listed teammates) when the lab coordinator moves their booking to another group at the same time/hardware. */
 export async function notifyBookingMovedByStaff(
   bookingId: string,
@@ -427,15 +458,21 @@ export async function notifyBookingMovedByStaff(
     membersForBookings([bookingId]),
   ]);
   const p = b.turn.session?.project;
-  const recipients = new Set<string>();
-  if (b.user_id) {
-    const owner = emails.get(b.user_id);
-    if (owner) recipients.add(owner.toLowerCase());
+  const owner = b.user_id ? emails.get(b.user_id)?.toLowerCase() ?? null : null;
+  const messages: Email[] = [];
+  if (owner) {
+    messages.push(
+      forProject(tpl.bookingMovedByStaff(owner, turnInfo(b), oldLetter, manageUrl(b.id, b.turn!.ends_at), staffMessage), p),
+    );
   }
-  for (const m of membersByBooking.get(bookingId) ?? []) recipients.add(m.email.toLowerCase());
-  const messages = [...recipients].map((to) =>
-    forProject(tpl.bookingMovedByStaff(to, turnInfo(b), oldLetter, manageUrl(b.id, b.turn!.ends_at), staffMessage), p),
-  );
+  const viewUrl = p ? `${env.siteUrl()}/${p.project_slug}/me` : `${env.siteUrl()}/`;
+  const seenTeammates = new Set<string>(owner ? [owner] : []);
+  for (const m of membersByBooking.get(bookingId) ?? []) {
+    const addr = m.email.toLowerCase();
+    if (seenTeammates.has(addr)) continue;
+    seenTeammates.add(addr);
+    messages.push(forProject(tpl.bookingMovedByStaff(addr, turnInfo(b), oldLetter, viewUrl, staffMessage, true), p));
+  }
   const sent = await sendMany(messages);
   return { attempted: messages.length, sent, failed: messages.length - sent };
 }
@@ -459,39 +496,46 @@ export async function notifySessionRoomChanged(sessionId: string, oldRoom: strin
   for (const b of rows) {
     if (!b.turn) continue;
     const p = b.turn.session?.project;
-    const recipients = new Set<string>();
-    if (b.user_id) {
-      const owner = emails.get(b.user_id);
-      if (owner) recipients.add(owner.toLowerCase());
+    const owner = b.user_id ? emails.get(b.user_id)?.toLowerCase() ?? null : null;
+    if (owner) {
+      messages.push(forProject(tpl.bookingRoomChanged(owner, turnInfo(b), oldRoom, manageUrl(b.id, b.turn.ends_at)), p));
     }
-    for (const m of membersByBooking.get(b.id) ?? []) recipients.add(m.email.toLowerCase());
-    for (const to of recipients) {
-      messages.push(forProject(tpl.bookingRoomChanged(to, turnInfo(b), oldRoom, manageUrl(b.id, b.turn.ends_at)), p));
+    const viewUrl = p ? `${env.siteUrl()}/${p.project_slug}/me` : `${env.siteUrl()}/`;
+    const seenTeammates = new Set<string>(owner ? [owner] : []);
+    for (const m of membersByBooking.get(b.id) ?? []) {
+      const addr = m.email.toLowerCase();
+      if (seenTeammates.has(addr)) continue;
+      seenTeammates.add(addr);
+      messages.push(forProject(tpl.bookingRoomChanged(addr, turnInfo(b), oldRoom, viewUrl), p));
     }
   }
   return sendMany(messages);
 }
 
-/** Day-before reminders (every project) for turns starting between `from` and `to`. Idempotent via reminded_at. */
-export async function sendReminders(from: Date, to: Date): Promise<number> {
+/** Day-before reminders for turns starting between `from` and `to` (optionally scoped to project IDs). Idempotent via reminded_at. */
+export async function sendReminders(from: Date, to: Date, projectIds?: string[]): Promise<number> {
+  if (projectIds && projectIds.length === 0) return 0;
   const admin = createAdminClient();
-  const [{ data }, { data: memberData }] = await Promise.all([
-    admin
-      .from("bookings")
-      .select(`${BOOKING_SELECT}, turns!inner(starts_at)`)
-      .eq("status", "active")
-      .is("reminded_at", null)
-      .not("user_id", "is", null)
-      .gte("turns.starts_at", from.toISOString())
-      .lt("turns.starts_at", to.toISOString()),
-    admin
-      .from("booking_members")
-      .select("id, booking_id, email, bookings!inner(status, turns!inner(starts_at))")
-      .is("reminded_at", null)
-      .eq("bookings.status", "active")
-      .gte("bookings.turns.starts_at", from.toISOString())
-      .lt("bookings.turns.starts_at", to.toISOString()),
-  ]);
+  let bookingQuery = admin
+    .from("bookings")
+    .select(`${BOOKING_SELECT}, turns!inner(starts_at)`)
+    .eq("status", "active")
+    .is("reminded_at", null)
+    .not("user_id", "is", null)
+    .gte("turns.starts_at", from.toISOString())
+    .lt("turns.starts_at", to.toISOString());
+  let memberQuery = admin
+    .from("booking_members")
+    .select("id, booking_id, email, bookings!inner(status, turns!inner(starts_at))")
+    .is("reminded_at", null)
+    .eq("bookings.status", "active")
+    .gte("bookings.turns.starts_at", from.toISOString())
+    .lt("bookings.turns.starts_at", to.toISOString());
+  if (projectIds) {
+    bookingQuery = bookingQuery.in("project_id", projectIds);
+    memberQuery = memberQuery.in("project_id", projectIds);
+  }
+  const [{ data }, { data: memberData }] = await Promise.all([bookingQuery, memberQuery]);
   const rows = (data ?? []) as unknown as BookingRow[];
   const emails = await emailsFor(rows.map((b) => b.user_id!));
   const remindedIds: string[] = [];
@@ -534,7 +578,7 @@ export async function sendReminders(from: Date, to: Date): Promise<number> {
         location: info.room,
         description: `Team booking. View in LabTurns: ${viewUrl}`,
       });
-      if (await sendEmail(forProject(tpl.reminder(m.email, info, viewUrl, gUrl), p))) {
+      if (await sendEmail(forProject(tpl.reminder(m.email, info, viewUrl, gUrl, true), p))) {
         remindedMemberIds.push(m.id);
       }
     }

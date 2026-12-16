@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ACCESS_MODES } from "@/lib/access";
 import { requireAdmin } from "@/lib/auth";
+import { deriveDisplayName } from "@/lib/display-name";
 import { formatDomainList } from "@/lib/domain";
 import { STAFF_TITLE_SUGGESTIONS } from "@/lib/staff";
 import { projectPath, requireProject } from "@/lib/project";
@@ -61,13 +62,17 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
         <ul className="card flex flex-col divide-y divide-line !py-1">
           {list.map((a) => {
             const isMe = a.email === myEmail;
+            const displayName = deriveDisplayName(a.email);
             return (
               <li key={a.email} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
                 <div className="flex min-w-0 flex-col gap-1">
-                  <span className="break-all">
-                    {a.email}
-                    {isMe && <span className="muted ml-1.5 text-xs font-semibold">(you)</span>}
-                  </span>
+                  <div>
+                    <span className="font-semibold text-fg">
+                      {displayName || a.email}
+                      {isMe && <span className="muted ml-1.5 text-xs font-normal">(you)</span>}
+                    </span>
+                    {displayName && <span className="muted block break-all text-xs">{a.email}</span>}
+                  </div>
                   <span className="flex flex-wrap items-center gap-1.5 text-xs">
                     {a.title ? (
                       <span className="rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 font-semibold text-accent">{a.title}</span>
@@ -169,7 +174,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
         </dl>
       </section>
 
-      <section id="access" className="card flex scroll-mt-20 flex-col gap-4" aria-labelledby="s-access">
+      <section id="access" className="card flex scroll-mt-36 flex-col gap-4 sm:scroll-mt-28" aria-labelledby="s-access">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 id="s-access" className="text-xl font-semibold">Booking access</h2>

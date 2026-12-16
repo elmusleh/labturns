@@ -5,6 +5,7 @@ import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSect
 import { AdminCancelBookingModal } from "@/components/AdminCancelBookingModal";
 import { AdminMoveBooking, type MoveOption } from "@/components/AdminMoveBooking";
 import { AdminScopeTabs } from "@/components/AdminScopeTabs";
+import { BookingSettingsModal } from "@/components/BookingSettingsModal";
 import { ExportBookingsModal } from "@/components/ExportBookingsModal";
 import { Flash } from "@/components/Flash";
 import { Icon } from "@/components/Icon";
@@ -32,7 +33,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, berlinDay, formatDay, formatRange, formatShortDay } from "@/lib/time";
 import { summarizeUtilizationFromTurns } from "@/lib/utilization";
-import { adminCancelBooking, adminMoveBooking, adminReserve } from "../actions";
+import { adminCancelBooking, adminMoveBooking, adminReserve, saveBookingRules } from "../actions";
 
 export const metadata: Metadata = { title: "Bookings" };
 
@@ -413,15 +414,64 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     return `${base}/admin/bookings?${qs.toString()}#all-bookings`;
   };
 
-  const ret = `${base}/admin/bookings?when=${when}${singleSession ? `&session=${singleSession.id}` : ""}${query ? `&email=${encodeURIComponent(query)}` : ""}${filterQs}${paged.page > 1 ? `&page=${paged.page}` : ""}`;
+  const scopeTotalBookings =
+    when === "all" ? allBookingsCount : when === "past" ? pastBookingsCount : upcomingBookingsCount;
+  const ret = `${base}/admin/bookings?when=${when}${singleSession ? `&session=${singleSession.id}` : ""}${query ? `&email=${encodeURIComponent(query)}` : ""}${filterQs}${perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage ? `&perPage=${perPage}` : ""}${paged.page > 1 ? `&page=${paged.page}` : ""}`;
+
+  const exportSessions = sessions
+    .filter((s) => !s.cancelled)
+    .map((s) => ({
+      id: s.id,
+      label: [
+        `${formatShortDay(s.starts_at, tz)} ${formatRange(s.starts_at, s.ends_at, tz)}`,
+        sessionKindLabel(s.kind),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      upcoming: new Date(s.ends_at) > now,
+    }));
+
+  const rulesSummary = [
+    settings.max_upcoming_bookings ? `Max ${settings.max_upcoming_bookings} upcoming` : "Unlimited upcoming",
+    settings.max_bookings_per_hardware ? `Max ${settings.max_bookings_per_hardware} per hardware` : null,
+    settings.booking_window_days ? `${settings.booking_window_days}d window` : null,
+    settings.waitlist_enabled ? "Waitlist on" : "Waitlist off",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Bookings"
-        description="Review active reservations, move students between benches, reserve walk-in seats, or export offline lab-day sheets."
+        description={
+          <>
+            <p>Review active reservations, move students between benches, reserve walk-in seats, or export offline lab-day sheets.</p>
+            <p className="mt-2 text-xs">
+              <span className="font-semibold text-fg">Active rules:</span> {rulesSummary}
+            </p>
+          </>
+        }
         actions={
           <>
+            <ExportBookingsModal
+              base={base}
+              sessions={exportSessions}
+              hardware={(groups ?? []).map((g) => ({ id: g.id, name: splitGroupName(g.name).name }))}
+              defaultSessionId={singleSession && !singleSession.cancelled ? singleSession.id : undefined}
+            />
+            <BookingSettingsModal
+              values={{
+                maxUpcomingBookings: settings.max_upcoming_bookings,
+                maxBookingsPerHardware: settings.max_bookings_per_hardware,
+                bookingWindowDays: settings.booking_window_days,
+                expectedStudents: settings.expected_students,
+                waitlistEnabled: settings.waitlist_enabled,
+                capacityAlertsEnabled: settings.capacity_alerts_enabled,
+                notifyTeammates: settings.notify_teammates,
+              }}
+              saveAction={saveBookingRules}
+            />
             <ReserveSeatsModal
               action={adminReserve}
               returnTo={ret}
@@ -429,16 +479,6 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
               defaultSessionId={singleSession && !singleSession.cancelled ? singleSession.id : undefined}
               hardware={reserveHardware}
             />
-            <ExportBookingsModal
-              base={base}
-              session={singleSession ? { id: singleSession.id, label: `${formatShortDay(singleSession.starts_at, tz)} ${formatRange(singleSession.starts_at, singleSession.ends_at, tz)}` } : undefined}
-            />
-            <Link
-              href={`${base}/admin/cards${singleSession ? `?session=${singleSession.id}` : ""}`}
-              className="btn-secondary btn-sm"
-            >
-              Table cards
-            </Link>
           </>
         }
       />
@@ -447,9 +487,12 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
 
 
       {capacitySummary.length > 0 && (
-        <details className="card no-print">
-          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-semibold select-none">
+        <details className="group card no-print">
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-sm font-semibold select-none [&::-webkit-details-marker]:hidden">
             <span className="flex flex-wrap items-center gap-2">
+              <svg width={16} height={16} viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
               <span>Capacity forecast</span>
               {settings.expected_students ? (
                 shortCount > 0 ? (
@@ -487,12 +530,12 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                     {settings.capacity_alerts_enabled ? " · shortage emails on" : " · shortage emails off"}.
                   </>
                 ) : (
-                  <>Set your lab&apos;s expected student count in Settings to check capacity accurately and optionally receive shortage alerts.</>
+                  <>Open <b className="text-fg">Booking settings</b> above to set your expected student count and optional shortage alerts.</>
                 )}
               </p>
-              <Link href={`${base}/admin/settings#expected_students`} className="link font-semibold shrink-0">
-                Adjust in Settings →
-              </Link>
+              {settings.expected_students && (
+                <span className="muted shrink-0">Adjust in Booking settings above</span>
+              )}
             </div>
             <ul className="flex flex-col divide-y divide-line text-sm">
               {capacitySummary.map((g) => {
@@ -525,9 +568,12 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       )}
 
       {utilization.totalSlots > 0 && (
-        <details className="card no-print">
-          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-semibold select-none">
+        <details className="group card no-print">
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-sm font-semibold select-none [&::-webkit-details-marker]:hidden">
             <span className="flex flex-wrap items-center gap-2">
+              <svg width={16} height={16} viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
               <span>Utilization summary</span>
               <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
                 {utilization.fillRatePct}% filled · {utilization.seatsBooked}/{utilization.seatsCapacity} seats
@@ -612,7 +658,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       <section className="flex flex-col gap-3" aria-labelledby="all-bookings">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 id="all-bookings" className="text-xl font-semibold">All bookings</h2>
+            <h2 id="all-bookings" className="scroll-mt-36 text-xl font-semibold sm:scroll-mt-28">All bookings</h2>
             <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
               {visibleBookings}
             </span>
@@ -663,7 +709,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
           sections={filterSections}
           active={activeFilters}
           shown={visibleBookings}
-          total={turns.reduce((n, t) => n + t.bookings.filter((b) => b.status === "active").length, 0)}
+          total={scopeTotalBookings}
           noun={["booking", "bookings"]}
           anchor="all-bookings"
           search={searchFilter}
@@ -672,7 +718,9 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
         {paged.items.length > 0 ? (
           <>
             {view === "table" ? (
-            <div className="card overflow-x-auto !p-0">
+            <div className="flex flex-col gap-1.5">
+              <p className="muted text-xs sm:hidden">Swipe left to view all columns</p>
+              <div className="card overflow-x-auto !p-0">
               <table className="w-full min-w-[40rem] text-sm">
                 <thead>
                   <tr className="border-b border-line text-left text-xs font-semibold text-muted">
@@ -693,7 +741,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                         const teammateList = b.booking_members ?? [];
                         const recipientEmails = [...new Set([studentEmail, ...teammateList.map((m) => m.email)].filter(Boolean))];
                         const teamTotal = teammateList.length > 0 ? 1 + teammateList.length : b.seats;
-                        const summary = `${teammateList.length > 0 ? `Team (${teamTotal})` : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}${studentEmail ? ` · ${studentName ? `${studentName} (${studentEmail})` : studentEmail}` : b.kind === "reserved" ? " · reserved by admin" : ""}`;
+                        const summary = `${teammateList.length > 0 ? `Team (${teamTotal})` : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}${studentEmail ? ` · ${studentName ? `${studentName} (${studentEmail})` : studentEmail}` : b.kind === "reserved" ? " · reserved by staff" : ""}`;
                         const moveOptions = moveOptionsFor(slot, slotSession?.cancelled ?? false, t, b);
                         return (
                           <tr key={b.id} className="align-middle">
@@ -735,6 +783,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                   )}
                 </tbody>
               </table>
+              </div>
             </div>
             ) : (
             <div className="flex flex-col gap-5">
@@ -746,7 +795,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                       {formatRange(slot.at, slot.end, tz)}
                     </h3>
                     <span className="muted text-sm tabular-nums">
-                      {totalTaken} of {totalCap} places booked · {Math.max(totalCap - totalTaken, 0)} free
+                      {totalTaken} of {totalCap} seats booked · {Math.max(totalCap - totalTaken, 0)} free
                     </span>
                   </div>
 
@@ -774,19 +823,19 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                               const teammateList = b.booking_members ?? [];
                               const recipientEmails = [...new Set([studentEmail, ...teammateList.map((m) => m.email)].filter(Boolean))];
                               const teamTotal = teammateList.length > 0 ? 1 + teammateList.length : b.seats;
-                              const summary = `${teammateList.length > 0 ? `Team (${teamTotal})` : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}${studentEmail ? ` · ${studentName ? `${studentName} (${studentEmail})` : studentEmail}` : b.kind === "reserved" ? " · reserved by admin" : ""}`;
+                              const summary = `${teammateList.length > 0 ? `Team (${teamTotal})` : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}${studentEmail ? ` · ${studentName ? `${studentName} (${studentEmail})` : studentEmail}` : b.kind === "reserved" ? " · reserved by staff" : ""}`;
                               const mailHref = studentEmail
                                 ? `mailto:${studentEmail}?subject=${encodeURIComponent(`${projectShortName(settings)} lab · Group ${t.letter ?? "?"} (${formatShortDay(slot.at, tz)}, ${formatRange(slot.at, slot.end, tz)})`)}`
                                 : null;
 
                               return (
-                                <li key={b.id} className="flex items-center justify-between gap-2 border-t border-line/60 pt-2">
+                                <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
                                   <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-x-2">
                                     <span className="shrink-0 text-xs font-semibold sm:text-sm">
                                       {teammateList.length > 0
                                         ? `Team (${teamTotal})`
                                         : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}
-                                      {b.kind === "reserved" ? ` · reserved by admin${b.admin_note ? ` (${b.admin_note})` : ""}` : ""}
+                                      {b.kind === "reserved" ? ` · reserved by staff${b.admin_note ? ` (${b.admin_note})` : ""}` : ""}
                                     </span>
                                     {mailHref && (
                                       <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">

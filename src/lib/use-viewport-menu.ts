@@ -62,18 +62,26 @@ export function useViewportMenu(
     if (!open) return;
     // Defer initial positioning into a microtask/frame so React doesn't complain about synchronous setState in effect.
     const raf = window.requestAnimationFrame(reposition);
-    return () => window.cancelAnimationFrame(raf);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      setStyle(undefined);
+    };
   }, [open, reposition]);
 
   useEffect(() => {
     if (!open) return;
+    const onScroll = (e: Event) => {
+      // Ignore scrolling inside the menu itself so internal scroll doesn't re-render coordinates on every tick.
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return;
+      reposition();
+    };
     window.addEventListener("resize", reposition, { passive: true });
-    window.addEventListener("scroll", reposition, { passive: true, capture: true });
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
     return () => {
       window.removeEventListener("resize", reposition);
-      window.removeEventListener("scroll", reposition, true);
+      window.removeEventListener("scroll", onScroll, true);
     };
-  }, [open, reposition]);
+  }, [open, reposition, menuRef]);
 
   if (!open) return undefined;
   return style ?? {

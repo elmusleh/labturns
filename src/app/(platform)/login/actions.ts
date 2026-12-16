@@ -22,6 +22,11 @@ const loginCookie = {
   path: "/login",
 };
 
+const nextCookie = {
+  ...loginCookie,
+  path: "/",
+};
+
 async function clientIp(): Promise<string> {
   const h = await headers();
   return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "unknown";
@@ -114,7 +119,7 @@ export async function requestCode(formData: FormData) {
       redirect(backWithError("domain_not_allowed"));
     }
   }
-  if (next !== "/") (await cookies()).set(NEXT_COOKIE, next, loginCookie);
+  if (next !== "/") (await cookies()).set(NEXT_COOKIE, next, nextCookie);
 
   // Same address again within the cooldown: an email is already on its way.
   if (await inCooldown(email)) redirect("/login?step=code&error=wait_cooldown");
@@ -165,15 +170,16 @@ export async function verifyCode(formData: FormData) {
   const next = safeNext(jar.get(NEXT_COOKIE)?.value);
   jar.delete({ name: PENDING_COOKIE, path: "/login" });
   jar.delete({ name: SENT_COOKIE, path: "/login" });
+  jar.delete({ name: NEXT_COOKIE, path: "/" });
   jar.delete({ name: NEXT_COOKIE, path: "/login" });
   redirect(next);
 }
 
-/** "Use a different email": forget the pending address. */
+/** "Use a different email": forget the pending address, keeping `next` so the student returns to the right lab. */
 export async function startOver() {
   const jar = await cookies();
+  const next = safeNext(jar.get(NEXT_COOKIE)?.value);
   jar.delete({ name: PENDING_COOKIE, path: "/login" });
   jar.delete({ name: SENT_COOKIE, path: "/login" });
-  jar.delete({ name: NEXT_COOKIE, path: "/login" });
-  redirect("/login");
+  redirect(next !== "/" ? `/login?next=${encodeURIComponent(next)}` : "/login");
 }

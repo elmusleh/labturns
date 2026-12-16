@@ -25,8 +25,8 @@ export function UnitLoanModal({ action, kitId, unitLabel, unitNote }: Props) {
   const field = "field !min-h-10 !py-1.5 text-sm";
 
   const segBtn = (active: boolean) =>
-    `flex-1 cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    `min-h-10 sm:min-h-8 flex-1 cursor-pointer rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+      active ? "border-accent/50 bg-accent-soft text-accent shadow-[var(--shadow-xs)]" : "border-transparent muted hover:text-fg"
     }`;
 
   const open = () => {
@@ -75,16 +75,19 @@ export function UnitLoanModal({ action, kitId, unitLabel, unitNote }: Props) {
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
             >
               ×
             </button>
           </div>
 
           <div className="flex flex-col gap-3.5 overflow-y-auto px-5 py-4">
+            <p className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
+              <b>Heads-up:</b> Assigning or lending this unit automatically cancels any upcoming student bookings on it and emails those students to rebook.
+            </p>
             <div className="flex flex-col gap-1.5">
               <span className="label text-xs">Assignment type</span>
-              <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Assignment type">
+              <div className="inline-flex rounded-lg border border-line-strong bg-surface-muted p-0.5" role="group" aria-label="Assignment type">
                 <button type="button" aria-pressed={kind === "in_lab"} onClick={() => setKind("in_lab")} className={segBtn(kind === "in_lab")}>
                   Reserved (in lab)
                 </button>

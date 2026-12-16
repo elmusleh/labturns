@@ -192,9 +192,12 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
   }
 
   const taken = rows.reduce((n, r) => n + r.seats_taken, 0);
-  // Capacity is the sum of every group's real size: booked groups keep theirs, empty ones use a free unit's.
+  // Capacity is the sum of every group's real size: booked groups keep theirs (at least their legacy
+  // taken count if hardware later shrank from a shared bench to 1/unit), empty ones use a free unit's.
   const freeUnitSizes = inService.filter((r) => !r.letter && r.seats_taken === 0).map((r) => r.seats_total);
-  const seats = groups.filter((g) => g.turnId).reduce((n, g) => n + g.total, 0) + freeUnitSizes.reduce((n, v) => n + v, 0);
+  const seats =
+    groups.filter((g) => g.turnId).reduce((n, g) => n + Math.max(g.total, g.taken), 0) +
+    freeUnitSizes.reduce((n, v) => n + v, 0);
   const capacity = maxPeople !== null ? Math.min(maxPeople, seats) : seats;
   const free = Math.min(groups.reduce((n, g) => n + g.free, 0), Math.max(capacity - taken, 0));
   return {
@@ -251,7 +254,7 @@ export function withoutBooking(t: TimeSlot, turnId: string, seats: number): Time
       const size = Math.max(g.total, ...hardware.filter((h) => h.unitsFree > 0).map((h) => h.seats));
       return { ...g, turnId: null, hardwareId: null, hardware: null, short: null, kit: null, total: size, taken: 0, closed: false, free: t.ended ? 0 : size };
     }
-    return { ...g, taken, free: t.ended || g.closed ? 0 : g.total - taken };
+    return { ...g, taken, free: t.ended || g.closed ? 0 : Math.max(g.total - taken, 0) };
   });
   // An emptied group frees a unit, so other empty groups may open up again.
   const anyFree = hardware.some((h) => h.unitsFree > 0);

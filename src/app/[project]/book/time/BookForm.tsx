@@ -9,7 +9,7 @@ export { groupBlocker };
 
 function Boxes({ total, taken }: { total: number; taken: number }) {
   return (
-    <span aria-hidden="true" className="flex gap-[3px]">
+    <span aria-hidden="true" className="flex flex-wrap gap-[3px]">
       {Array.from({ length: total }, (_, i) => (
         <span key={i} className="inline-block h-3 w-3 rounded-sm border-[1.5px]"
           style={{ borderColor: i < taken ? "var(--accent)" : "var(--line-strong)", background: i < taken ? "var(--accent)" : "var(--seat-empty)" }} />
@@ -36,6 +36,9 @@ type Props = {
   unitSpecsByGroup?: Record<string, { id: string; label: string; note: string | null }[]>;
   /** Optional emails of teammates from the student's most recent team booking in this lab. */
   recentTeammates?: string[];
+  /** Optional per-hardware upcoming booking cap and the student's current count per hardware group. */
+  maxPerHardware?: number | null;
+  bookedCountByHardware?: Record<string, number>;
   ret: string;
   /** When moving an existing booking: its id and how many people it is for. */
   move?: { id: string; seats: number; hardwareId: string };
@@ -55,6 +58,8 @@ export function BookForm({
   preselectSeats,
   unitSpecsByGroup = {},
   recentTeammates = [],
+  maxPerHardware = null,
+  bookedCountByHardware = {},
   ret,
   move,
 }: Props) {
@@ -76,7 +81,9 @@ export function BookForm({
   const need = move?.seats ?? (showSeatPicker ? seats : 1);
   const group = hw
     ? kitId
-      ? groups.find((candidate) => !candidate.turnId && !groupBlocker(candidate, hw, need))
+      ? (picked
+          ? groups.find((candidate) => candidate.letter === picked && !candidate.turnId && !groupBlocker(candidate, hw, need))
+          : undefined) ?? groups.find((candidate) => !candidate.turnId && !groupBlocker(candidate, hw, need))
       : pickDefaultGroup(groups, hw, need, picked)
     : undefined;
   const fragmented = hw && !group ? fragmentedSeatsInfo(groups, hw, need) : null;
@@ -86,6 +93,8 @@ export function BookForm({
 
   const pickGroupStep = showSeatPicker ? 3 : 2;
   const maxExtraTeammates = Math.max(1, (hw?.maxTeamSize ?? 5) - 1);
+  const hwCount = hw ? (bookedCountByHardware[hw.groupId] ?? 0) : 0;
+  const hwAtLimit = Boolean(hw && maxPerHardware && hwCount >= maxPerHardware);
 
   return (
     <form action={move ? moveBooking : bookGroup} className="card flex flex-col gap-6">
@@ -122,12 +131,23 @@ export function BookForm({
           }}
         >
           <option value="" disabled>Choose hardware…</option>
-          {hardware.filter((h) => h.units > 0).map((h) => (
-            <option key={h.groupId} value={h.groupId}>
-              {h.labs ? `${h.name} (${h.labs})` : h.name}
-            </option>
-          ))}
+          {hardware.filter((h) => h.units > 0).map((h) => {
+            const cnt = bookedCountByHardware[h.groupId] ?? 0;
+            const atCap = Boolean(maxPerHardware && cnt >= maxPerHardware);
+            const label = h.labs ? `${h.name} (${h.labs})` : h.name;
+            return (
+              <option key={h.groupId} value={h.groupId}>
+                {atCap ? `${label} — limit reached (${cnt}/${maxPerHardware})` : label}
+              </option>
+            );
+          })}
         </select>
+        {hwAtLimit && hw && maxPerHardware && (
+          <p role="status" className="mt-2 rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
+            You already have <b>{hwCount}</b> of <b>{maxPerHardware}</b> upcoming {maxPerHardware === 1 ? "booking" : "bookings"} on{" "}
+            <b>{hw.name}</b>. Pick different hardware, or wait until your current visit finishes (or free it in My bookings).
+          </p>
+        )}
         {!move && hw && unitSpecsByGroup[hw.groupId] && (
           <div className="mt-3">
             <label className="label text-xs" htmlFor="specific-unit">Specific unit <span className="muted font-normal">(optional)</span></label>
@@ -165,7 +185,7 @@ export function BookForm({
             ))}
           </select>
           <p className="muted mt-1 text-xs">
-            Solo bookings default to joining an existing group so empty benches stay free for full teams — you can still pick any open letter below.
+            Bookings for 1–2 people default to joining an existing group so empty benches stay free for full teams — you can still pick any open letter below.
           </p>
         </div>
       )}
@@ -188,17 +208,18 @@ export function BookForm({
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
               {groups.map((g) => {
                 const blocker = groupBlocker(g, hw, need);
+                const effectiveBlocker = blocker ?? (kitId && g.turnId ? "different unit" : null);
                 const selected = group?.letter === g.letter;
                 return (
                   <label key={g.letter}
-                    className={`flex flex-col gap-1 rounded-lg border-2 p-2 transition-all duration-150 ease-out ${blocker ? "border-dashed border-line-strong/75 bg-surface-muted" : selected ? "border-accent bg-accent-soft shadow-[var(--shadow-sm)] ring-1 ring-accent/25" : "cursor-pointer border-line-strong bg-surface shadow-[var(--shadow-xs)] hover:-translate-y-0.5 hover:border-accent hover:shadow-[var(--shadow-sm)]"}`}>
+                    className={`flex flex-col gap-1 rounded-lg border-2 p-2 transition-all duration-150 ease-out ${effectiveBlocker ? "border-dashed border-line-strong/75 bg-surface-muted" : selected ? "border-accent bg-accent-soft shadow-[var(--shadow-sm)] ring-1 ring-accent/25" : "cursor-pointer border-line-strong bg-surface shadow-[var(--shadow-xs)] hover:-translate-y-0.5 hover:border-accent hover:shadow-[var(--shadow-sm)]"}`}>
                     <span className="flex items-center justify-between gap-1">
                       <span className="flex items-center gap-1.5">
                         <input
                           type="radio"
                           name="group-choice"
                           checked={selected}
-                          disabled={Boolean(blocker) || Boolean(kitId && g.turnId)}
+                          disabled={Boolean(effectiveBlocker)}
                           onChange={() => {
                             setPicked(g.letter);
                             if (g.turnId) setKitId("");
@@ -209,9 +230,9 @@ export function BookForm({
                       {g.short && <span className="muted text-[11px]">{g.short}</span>}
                     </span>
                     <Boxes total={g.total} taken={g.taken} />
-                    <span className={`inline-flex items-center gap-1.5 text-xs ${blocker ? "muted" : "font-semibold text-fg"}`}>
-                      {!blocker && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-good-dot" />}
-                      {blocker ?? (g.total === 1 ? "free" : `${g.free} free`)}
+                    <span className={`inline-flex items-center gap-1.5 text-xs ${effectiveBlocker ? "muted" : "font-semibold text-fg"}`}>
+                      {!effectiveBlocker && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-good-dot" />}
+                      {effectiveBlocker ?? (g.total === 1 ? "free" : `${g.free} free`)}
                     </span>
                   </label>
                 );
@@ -265,7 +286,7 @@ export function BookForm({
               <button
                 type="button"
                 onClick={() => setTeammatesText(recentTeammates.slice(0, maxExtraTeammates).join("\n"))}
-                className="link text-xs font-semibold"
+                className="link inline-flex min-h-10 cursor-pointer items-center text-xs font-semibold sm:min-h-0"
               >
                 Use teammates from last booking ({Math.min(recentTeammates.length, maxExtraTeammates)})
               </button>
@@ -286,7 +307,9 @@ export function BookForm({
         </div>
       )}
 
-      {group && hw ? (
+      {hwAtLimit ? (
+        <p className="muted text-sm">Pick a different hardware type above to book this slot.</p>
+      ) : group && hw ? (
         <SubmitButton pendingLabel={move ? "Moving…" : "Booking…"}>
           {move
             ? `Move my booking to group ${group.letter}`

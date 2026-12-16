@@ -2,11 +2,13 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { Suspense, type ReactNode } from "react";
 import { LabSwitcher, type SwitcherLab } from "@/components/LabSwitcher";
+import { LanguageToggle } from "@/components/LanguageToggle";
 import { LogoMark } from "@/components/LogoMark";
 import { SiteNav } from "@/components/SiteNav";
 import { ThemeToggle, type ThemeChoice } from "@/components/ThemeToggle";
 import { getUser } from "@/lib/auth";
 import { PLATFORM_NAME, projectLabel, projectShortName } from "@/lib/brand";
+import { LOCALE_COOKIE, parseLocale } from "@/lib/i18n";
 import { getRepoUrl } from "@/lib/legal";
 import { projectHref } from "@/lib/paths";
 import { getPublicSettings } from "@/lib/public";
@@ -47,11 +49,14 @@ async function Nav({ slug }: { slug: string | null }) {
 }
 
 /** One quiet line: copyright, last deploy date, site-wide legal/contact links, and icon-only theme switcher. */
-async function Footer() {
+async function Footer({ slug }: { slug: string | null }) {
   const repoUrl = getRepoUrl();
-  const savedTheme = (await cookies()).get("labturns_theme")?.value;
+  const jar = await cookies();
+  const savedTheme = jar.get("labturns_theme")?.value;
   const initialTheme: ThemeChoice = savedTheme === "light" || savedTheme === "dark" ? savedTheme : "system";
-  const link = "muted no-underline hover:text-accent hover:underline";
+  const initialLocale = parseLocale(jar.get(LOCALE_COOKIE)?.value);
+  const base = slug ? projectHref(slug) : "";
+  const link = "muted inline-flex min-h-10 items-center no-underline hover:text-accent hover:underline sm:min-h-0";
   return (
     <footer className="no-print mt-12 border-t border-line">
       <div className="mx-auto flex max-w-5xl flex-col-reverse items-center gap-x-6 gap-y-2.5 px-4 py-4 text-center text-xs md:flex-row md:justify-between md:text-left">
@@ -71,17 +76,20 @@ async function Footer() {
           )}
         </span>
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 md:justify-end">
-          <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
-            <Link className={link} href="/privacy">Privacy</Link>
-            <Link className={link} href="/terms">Terms</Link>
+          <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            <Link className={link} href={base ? `${base}/privacy` : "/privacy"}>Privacy</Link>
+            <Link className={link} href={base ? `${base}/terms` : "/terms"}>Terms</Link>
             <Link className={link} href="/impressum">Legal notice</Link>
-            {/* LabTurns itself (the operator). Each lab's own staff is "Lab contact" in the Account menu. */}
+            {base && <Link className={link} href={`${base}/contact`}>Lab contact</Link>}
             <Link className={link} href="/contact">Contact</Link>
             {repoUrl && (
               <a className={link} href={repoUrl} target="_blank" rel="noreferrer">GitHub</a>
             )}
           </nav>
-          <ThemeToggle initialTheme={initialTheme} />
+          <div className="flex items-center gap-2">
+            <LanguageToggle initialLocale={initialLocale} />
+            <ThemeToggle initialTheme={initialTheme} />
+          </div>
         </div>
       </div>
     </footer>
@@ -119,7 +127,7 @@ export function SiteFrame({ slug, children }: { slug: string | null; children: R
         {children}
       </main>
       <Suspense fallback={null}>
-        <Footer />
+        <Footer slug={slug} />
       </Suspense>
     </>
   );

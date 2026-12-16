@@ -38,7 +38,7 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const moveId = typeof sp.move === "string" && UUID.test(sp.move) ? sp.move : undefined;
   const preselectHw = typeof sp.hw === "string" && UUID.test(sp.hw) ? sp.hw : undefined;
   const rawSeats = typeof sp.seats === "string" ? Number(sp.seats) : NaN;
-  const preselectSeats = Number.isInteger(rawSeats) && rawSeats >= 1 && rawSeats <= 20 ? rawSeats : undefined;
+  const preselectSeats = Number.isInteger(rawSeats) && rawSeats >= 1 && rawSeats <= 50 ? rawSeats : undefined;
   if (!sessionId || !at) notFound();
 
   const project = await requireProject();
@@ -51,7 +51,7 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   ]);
   const day = groupDays(rows.filter((r) => r.session_id === sessionId), requestTime(), tz)[0];
   const found = day?.slots.find((s) => Date.parse(s.at) === at.getTime());
-  if (!day || !found) notFound();
+  if (!day || !found) redirect(`${base}?error=turn_not_found`);
 
   const moving = moveId ? mine.find((b) => b.id === moveId) : undefined;
   // When moving, show this time as if the booking were already freed (as the move does).
@@ -61,6 +61,10 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   if (own) redirect(manageHref(base, own));
 
   const clash = others.find((b) => b.starts_at < t.end && b.ends_at > t.at);
+  const bookedCountByHardware: Record<string, number> = {};
+  for (const b of others) {
+    bookedCountByHardware[b.groupId] = (bookedCountByHardware[b.groupId] ?? 0) + 1;
+  }
   const picked = letter ? t.groups.find((g) => g.letter === letter) : undefined;
   const ret = timeHref(base, t, letter, moving?.id);
   const anyFree = t.groups.some((g) => g.free > 0);
@@ -69,7 +73,8 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const invitedOk = !access || access.staff || access.invited;
   const domainAllowed = invitedOk && isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const supabase = await createClient();
-  const [{ data: waiting }, settings, { data: choiceGroups }, { data: currentUnits }, { data: myTeamRows }] = await Promise.all([
+  const myEmailLower = user.email.toLowerCase();
+  const [{ data: waiting }, settings, { data: choiceGroups }, { data: currentUnits }, { data: myTeamMembership }] = await Promise.all([
     supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).eq("project_id", project.id).or(`session_id.eq.${sessionId},session_id.is.null`),
     getPublicSettings(),
     supabase
@@ -84,16 +89,17 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
       .eq("starts_at", at.toISOString()),
     project.teams_mode !== "off"
       ? supabase
-          .from("project_teams")
-          .select("id, name, members:project_team_members(email, user_id)")
-          .eq("project_id", project.id)
-          .limit(5)
-      : Promise.resolve({ data: [] }),
+          .from("project_team_members")
+          .select("team_id, team:project_teams!inner(id, name, project_id, members:project_team_members(email, user_id))")
+          .eq("team.project_id", project.id)
+          .eq("email", myEmailLower)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
-  const myEmailLower = user.email.toLowerCase();
   const myFixedTeam = (
-    (myTeamRows ?? []) as unknown as { id: string; name: string; members: { email: string; user_id: string | null }[] }[]
-  ).find((tm) => tm.members.some((m) => m.user_id === user.id || m.email.toLowerCase() === myEmailLower));
+    myTeamMembership as unknown as { team: { id: string; name: string; members: { email: string; user_id: string | null }[] } | null } | null
+  )?.team ?? undefined;
+  const bookingPaused = project.status !== "open" && !user.isAdmin;
   const needsTeamFirst = !moving && project.teams_mode === "required" && !myFixedTeam;
   const busyKitIds = new Set((currentUnits ?? []).filter((row) => row.letter).map((row) => row.kit_id));
   const unitSpecsByGroup: Record<string, { id: string; label: string; note: string | null }[]> = {};
@@ -122,7 +128,15 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
         <h1 className="text-3xl font-extrabold">{moving ? "Move to" : "Book"} {formatRange(t.at, t.end, tz)}</h1>
         <p className="muted">
           {live ? "In progress · " : ""}
-          {t.free > 0 ? `${t.free} of ${t.capacity} places free` : "Full"}
+          {t.free > 0
+            ? `${t.free} of ${t.capacity} ${
+                t.hardware.length > 0 && t.hardware.every((h) => h.bookingMode === "team_unit")
+                  ? t.capacity === 1 ? "team" : "teams"
+                  : t.hardware.length > 0 && t.hardware.every((h) => h.bookingMode === "solo")
+                    ? t.capacity === 1 ? "unit" : "units"
+                    : t.capacity === 1 ? "place" : "places"
+              } free`
+            : "Full"}
           {day.room ? ` · ${day.room}` : ""}
         </p>
       </header>
@@ -187,7 +201,7 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
       {clash && !t.ended && (
         <p className="rounded-md border border-warn bg-warn-bg px-3 py-2 text-sm text-warn">
           You already have a booking at {formatRange(clash.starts_at, clash.ends_at, tz)} that day.{" "}
-          <Link className="link" href={manageHref(base, clash)}>Open it</Link> and choose <b>Change time or group</b> to switch.
+          <Link className="link" href={manageHref(base, clash)}>Open it</Link> and choose <b>Pick new time or group</b> to switch.
         </p>
       )}
 
@@ -201,7 +215,14 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
         </div>
       )}
 
-      {!invitedOk ? (
+      {bookingPaused ? (
+        <section className="card flex flex-col gap-2">
+          <h2 className="text-lg font-bold">Bookings are currently paused</h2>
+          <p className="muted text-sm">
+            The lab coordinator has temporarily paused bookings for this lab. Check back later or contact lab staff if you have questions.
+          </p>
+        </section>
+      ) : !invitedOk ? (
         <InviteRequiredBanner email={user.email} returnTo={ret} />
       ) : !domainAllowed ? (
         <DomainMismatchBanner email={user.email} allowedDomains={project.allowed_domains} returnTo={ret} />
@@ -233,6 +254,8 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
           preselectSeats={preselectSeats}
           unitSpecsByGroup={unitSpecsByGroup}
           recentTeammates={recentTeammates}
+          maxPerHardware={settings?.max_bookings_per_hardware ?? null}
+          bookedCountByHardware={bookedCountByHardware}
           ret={ret}
           move={moving ? { id: moving.id, seats: moving.seats, hardwareId: moving.groupId } : undefined}
         />

@@ -69,7 +69,7 @@ export function EditLabContactModal({
               <h2 id={headingId} className="text-lg font-bold">Edit lab contact</h2>
               <p className="muted mt-0.5 text-xs">Shown on this lab&apos;s Lab contact page. Emails to students reply to the coordinator.</p>
             </div>
-            <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0">
+            <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8">
               ×
             </button>
           </div>

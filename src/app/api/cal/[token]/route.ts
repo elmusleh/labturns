@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { projectShortName } from "@/lib/brand";
 import { env } from "@/lib/env";
-import { icsCalendar } from "@/lib/ics";
+import { buildCalendarEvent, icsCalendar } from "@/lib/ics";
 import { projectHref } from "@/lib/paths";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hashKey, verifyCalendarFeedToken } from "@/lib/tokens";
@@ -30,7 +30,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
     admin.from("projects").select("project_slug, course_code, course_name").eq("id", payload.p).maybeSingle(),
     admin
       .from("bookings")
-      .select("id, seats, turn_id, turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name)))")
+      .select("id, seats, turn_id, turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name, booking_mode)))")
       .eq("user_id", payload.u)
       .eq("project_id", payload.p)
       .eq("status", "active")
@@ -41,18 +41,17 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
   if (!project) return new NextResponse("Not found", { status: 404 });
 
   const userEmail = (userLookup?.[0]?.email ?? "").toLowerCase();
-  const memberBookingQuery = admin
-    .from("booking_members")
-    .select("booking_id")
-    .eq("project_id", payload.p);
-  const { data: memberLinks } = await (userEmail
-    ? memberBookingQuery.or(`user_id.eq.${payload.u},email.eq.${userEmail}`)
-    : memberBookingQuery.eq("user_id", payload.u));
-  const memberBookingIds = [...new Set((memberLinks ?? []).map((m) => m.booking_id))];
+  const [{ data: memberByUid }, { data: memberByEmail }] = await Promise.all([
+    admin.from("booking_members").select("booking_id").eq("project_id", payload.p).eq("user_id", payload.u),
+    userEmail
+      ? admin.from("booking_members").select("booking_id").eq("project_id", payload.p).eq("email", userEmail)
+      : Promise.resolve({ data: [] as { booking_id: string }[] }),
+  ]);
+  const memberBookingIds = [...new Set([...(memberByUid ?? []), ...(memberByEmail ?? [])].map((m) => m.booking_id))];
   const { data: teammateRows } = memberBookingIds.length > 0
     ? await admin
         .from("bookings")
-        .select("id, seats, turn_id, turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name)))")
+        .select("id, seats, turn_id, turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name, booking_mode)))")
         .in("id", memberBookingIds)
         .eq("project_id", payload.p)
         .eq("status", "active")
@@ -74,7 +73,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
       ends_at: string;
       letter: string | null;
       sessions: { room: string | null };
-      kits: { label: string; lab_groups: { name: string } };
+      kits: { label: string; lab_groups: { name: string; booking_mode?: string | null } };
     };
   };
 
@@ -87,15 +86,19 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
     .map((b) => {
       const hw = b.turns.kits.lab_groups.name;
       const hwName = hw.includes(" · ") ? hw.slice(0, hw.indexOf(" · ")) : hw;
-      return {
-        uid: `${b.id}@labturns`,
+      return buildCalendarEvent({
+        id: b.id,
         start: b.turns.starts_at,
         end: b.turns.ends_at,
-        summary: `${short}: Group ${b.turns.letter ?? ""} · ${hwName} (${b.turns.kits.label})`.trim(),
-        location: b.turns.sessions.room,
-        description: `Booked for ${b.seats} ${b.seats === 1 ? "person" : "people"}.`,
-        url: `${siteUrl}${base}/book/turn/${b.turn_id}`,
-      };
+        labShort: short,
+        letter: b.turns.letter,
+        hardware: hwName,
+        kit: b.turns.kits.label,
+        room: b.turns.sessions.room,
+        seats: b.seats,
+        bookingMode: b.turns.kits.lab_groups.booking_mode,
+        manageUrl: `${siteUrl}${base}/book/turn/${b.turn_id}`,
+      });
     });
 
   return new NextResponse(icsCalendar(events, undefined, `${short} Lab`), {

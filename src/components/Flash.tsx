@@ -48,8 +48,8 @@ export function Flash({ ok, error }: { ok?: string | string[]; error?: string | 
         onClick={() => setDismissedFor(sig)}
         aria-label="Dismiss message"
         title="Dismiss"
-        className={`-mr-1 -mt-1 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-lg font-bold leading-none opacity-75 transition hover:opacity-100 ${
-          isError ? "hover:bg-bad/10" : "hover:bg-good/10"
+        className={`-mr-1 -mt-1 flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-lg font-bold leading-none transition ${
+          isError ? "hover:bg-bad/15" : "hover:bg-good/15"
         }`}
       >
         ×

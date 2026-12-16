@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useId, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "@/components/Icon";
 import { HardwarePickerField } from "@/components/HardwarePicker";
@@ -11,6 +10,7 @@ import {
   estimateTurnCount,
   generateOccurrences,
   isoWeekday,
+  matchingHoliday,
   monthlyNthLabel,
   type EndsType,
   type HolidayRange,
@@ -73,7 +73,6 @@ type Props = {
   knownRooms: string[];
   /** Staff suggested for the contact field ("Lab assistant · email"); any text still works. */
   contactSuggestions?: string[];
-  settingsHref: string;
   retentionMode?: RetentionMode;
   deleteAfter?: string | null;
   timezone?: string | null;
@@ -101,7 +100,6 @@ export function AddSessionModal({
   sessionTypes,
   knownRooms,
   contactSuggestions = [],
-  settingsHref,
   retentionMode = "semester",
   deleteAfter = null,
   timezone = null,
@@ -127,27 +125,37 @@ export function AddSessionModal({
     return [initKindLabel, ...sessionTypes];
   }, [sessionTypes, initKindLabel]);
 
+  const initStart = initial?.start ?? "09:45";
+  const initEnd = initial?.end ?? "12:00";
+  const initSessionMin = Math.max(0, (Date.parse(`2000-01-01T${initEnd}:00Z`) - Date.parse(`2000-01-01T${initStart}:00Z`)) / 60_000) || 0;
+  const computeInitTurnMode = (): "whole" | "fixed" => {
+    const raw = initial?.turnMinutes ? Number(initial.turnMinutes) : defaultTurnMinutes;
+    if (!raw) return "whole";
+    if (initSessionMin > 0 && raw >= initSessionMin) return "whole";
+    return "fixed";
+  };
+  const computeInitTurnVal = () => String(initial?.turnMinutes ? Number(initial.turnMinutes) : (defaultTurnMinutes ?? 60));
+  const computeInitGapMode = (): "none" | "custom" => {
+    const raw = initial?.gapMinutes !== undefined ? Number(initial.gapMinutes) : (defaultGapMinutes ?? 0);
+    return raw > 0 ? "custom" : "none";
+  };
+  const computeInitGapVal = () => {
+    const raw = initial?.gapMinutes !== undefined ? Number(initial.gapMinutes) : (defaultGapMinutes ?? 0);
+    return String(raw > 0 ? raw : 15);
+  };
+
   const [title, setTitle] = useState(initial?.title ?? "");
   const [selectedType, setSelectedType] = useState<string>(initKindLabel);
   const [customType, setCustomType] = useState("");
   const [day, setDay] = useState(initDay);
-  const [start, setStart] = useState(initial?.start ?? "09:45");
-  const [end, setEnd] = useState(initial?.end ?? "12:00");
+  const [start, setStart] = useState(initStart);
+  const [end, setEnd] = useState(initEnd);
   const [room, setRoom] = useState(initial?.room ?? "");
   const [note, setNote] = useState(initial?.note ?? "");
-  const [turnMode, setTurnMode] = useState<"default" | "whole" | "custom">(() =>
-    initial?.turnMinutes ? "custom" : "default",
-  );
-  const [turnMinutes, setTurnMinutes] = useState(initial?.turnMinutes || String(defaultTurnMinutes ?? 60));
-  const [gapMode, setGapMode] = useState<"default" | "none" | "custom">(() => {
-    if (initial?.gapMinutes === undefined) return "default";
-    return Number(initial.gapMinutes) > 0 ? "custom" : "none";
-  });
-  const [gapMinutes, setGapMinutes] = useState(
-    initial?.gapMinutes && Number(initial.gapMinutes) > 0
-      ? initial.gapMinutes
-      : String(defaultGapMinutes && defaultGapMinutes > 0 ? defaultGapMinutes : 15),
-  );
+  const [turnMode, setTurnMode] = useState<"whole" | "fixed">(computeInitTurnMode);
+  const [turnMinutes, setTurnMinutes] = useState(computeInitTurnVal);
+  const [gapMode, setGapMode] = useState<"none" | "custom">(computeInitGapMode);
+  const [gapMinutes, setGapMinutes] = useState(computeInitGapVal);
   const [maxPeople, setMaxPeople] = useState(initial?.maxPeople ?? "");
   const [contact, setContact] = useState(initial?.contact ?? "");
   const [includedGroupIds, setIncludedGroupIds] = useState<string[] | null>(initial?.includedGroupIds ?? null);
@@ -167,32 +175,19 @@ export function AddSessionModal({
   const effectiveKind = addingCustomType ? customType.trim() : selectedType;
   const sessionMinutes = Math.max(0, (Date.parse(`2000-01-01T${end}:00Z`) - Date.parse(`2000-01-01T${start}:00Z`)) / 60_000) || 0;
   const wholeSessionMin = Math.max(15, Math.min(240, Math.round(sessionMinutes) || 60));
+  const wholeCapped = turnMode === "whole" && sessionMinutes > 240;
   const effectiveTurnMin =
     turnMode === "whole"
-      ? Math.max(15, sessionMinutes)
-      : turnMode === "custom"
-        ? Number(turnMinutes) >= 15
-          ? Number(turnMinutes)
-          : defaultTurnMinutes ?? Math.max(15, sessionMinutes)
-        : defaultTurnMinutes ?? Math.max(15, sessionMinutes);
-  const submittedTurnMinutes =
-    turnMode === "default"
-      ? ""
-      : turnMode === "whole"
-        ? defaultTurnMinutes
-          ? String(wholeSessionMin)
-          : ""
-        : turnMinutes;
-  const effectiveGapMin =
-    gapMode === "none"
-      ? 0
-      : gapMode === "custom"
-        ? Math.max(0, Number(gapMinutes) || 0)
-        : Math.max(0, defaultGapMinutes ?? 0);
+      ? wholeSessionMin
+      : Number(turnMinutes) >= 15
+        ? Number(turnMinutes)
+        : 60;
+  const submittedTurnMinutes = turnMode === "whole" ? String(wholeSessionMin) : turnMinutes;
+  const effectiveGapMin = gapMode === "none" ? 0 : Math.max(0, Number(gapMinutes) || 0);
   const effectiveMaxPeople = Number(maxPeople) >= 1 ? Number(maxPeople) : null;
   const segBtn = (active: boolean) =>
-    `flex-1 cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    `min-h-10 sm:min-h-8 flex-1 cursor-pointer rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+      active ? "border-accent/50 bg-accent-soft text-accent shadow-[var(--shadow-xs)]" : "border-transparent muted hover:text-fg"
     }`;
 
   const open = () => {
@@ -204,14 +199,10 @@ export function AddSessionModal({
     setEnd(initial?.end ?? "12:00");
     setRoom(initial?.room ?? "");
     setNote(initial?.note ?? "");
-    setTurnMode(initial?.turnMinutes ? "custom" : "default");
-    setTurnMinutes(initial?.turnMinutes || String(defaultTurnMinutes ?? 60));
-    setGapMode(initial?.gapMinutes === undefined ? "default" : Number(initial.gapMinutes) > 0 ? "custom" : "none");
-    setGapMinutes(
-      initial?.gapMinutes && Number(initial.gapMinutes) > 0
-        ? initial.gapMinutes
-        : String(defaultGapMinutes && defaultGapMinutes > 0 ? defaultGapMinutes : 15),
-    );
+    setTurnMode(computeInitTurnMode());
+    setTurnMinutes(computeInitTurnVal());
+    setGapMode(computeInitGapMode());
+    setGapMinutes(computeInitGapVal());
     setMaxPeople(initial?.maxPeople ?? "");
     setContact(initial?.contact ?? "");
     setIncludedGroupIds(initial?.includedGroupIds ?? null);
@@ -275,6 +266,10 @@ export function AddSessionModal({
   const customTypeInvalid = addingCustomType && customType.trim().length === 0;
   const validDay = /^\d{4}-\d{2}-\d{2}$/.test(day);
   const dayNum = validDay ? Number(day.slice(8, 10)) : 1;
+  const holidayMatch = useMemo(
+    () => (!repeating && validDay ? matchingHoliday(day, holidays) : null),
+    [repeating, validDay, day, holidays],
+  );
 
   const turnCount = useMemo(
     () => estimateTurnCount(start, end, effectiveTurnMin, effectiveGapMin),
@@ -351,7 +346,7 @@ export function AddSessionModal({
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-9 !w-9 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-9 sm:!w-9"
             >
               ×
             </button>
@@ -460,17 +455,25 @@ export function AddSessionModal({
                 </div>
               </div>
 
+              {holidayMatch && (
+                <p role="note" className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
+                  <b>Holiday:</b> This date falls during{" "}
+                  <b>{holidayMatch.label?.trim() || "a configured holiday"}</b>. You can still save it if this is an intentional extra session.
+                </p>
+              )}
+
               {timeInvalid ? (
                 <p className="text-xs font-medium text-bad">End time must be after start time.</p>
               ) : turnCount === 0 ? (
                 <p className="text-xs font-medium text-warn">
-                  Session is shorter than one {effectiveTurnMin}-minute turn — shorten turn length under options below.
+                  Session is shorter than one {effectiveTurnMin}-minute turn — shorten turn length under Turn length below.
                 </p>
               ) : (
                 <p className="muted text-xs tabular-nums">
                   Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> ({effectiveTurnMin} min
                   {effectiveGapMin > 0 ? ` + ${effectiveGapMin} min break` : ""})
-                  {perTurnCap ? ` · up to ${perTurnCap} places per turn` : ""}
+                  {perTurnCap ? ` · up to ${perTurnCap} seats per turn` : ""}
+                  {wholeCapped ? " · turns are capped at 4 hours (240 min)" : ""}
                 </p>
               )}
             </div>
@@ -644,10 +647,7 @@ export function AddSessionModal({
                       </p>
                     )}
                     <p className="muted">
-                      Rolling queue keeps up to <b className="text-fg">{effectiveRolling} open sessions</b> ahead and reveals the next one automatically when a session fills up or passes.{" "}
-                      <Link className="link" href={settingsHref} onClick={() => dialog.current?.close()}>
-                        Change in Settings
-                      </Link>
+                      Rolling queue keeps up to <b className="text-fg">{effectiveRolling} open sessions</b> ahead and reveals the next one automatically when a session fills up or passes (adjustable in <b className="text-fg">Session settings</b>).
                     </p>
                   </div>
                 </div>
@@ -661,22 +661,17 @@ export function AddSessionModal({
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div className="flex flex-col gap-2">
                   <span className="label text-xs">Turn length</span>
-                  <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Turn length">
-                    <button type="button" aria-pressed={turnMode === "default"} onClick={() => setTurnMode("default")} className={segBtn(turnMode === "default")}>
-                      {defaultTurnMinutes ? `Default (${defaultTurnMinutes}m)` : "Whole session"}
+                  <div className="inline-flex rounded-lg border border-line-strong bg-surface-muted p-0.5" role="group" aria-label="Turn length">
+                    <button type="button" aria-pressed={turnMode === "whole"} onClick={() => setTurnMode("whole")} className={segBtn(turnMode === "whole")}>
+                      Whole session
                     </button>
-                    {defaultTurnMinutes && (
-                      <button type="button" aria-pressed={turnMode === "whole"} onClick={() => setTurnMode("whole")} className={segBtn(turnMode === "whole")}>
-                        Whole
-                      </button>
-                    )}
-                    <button type="button" aria-pressed={turnMode === "custom"} onClick={() => setTurnMode("custom")} className={segBtn(turnMode === "custom")}>
-                      Custom
+                    <button type="button" aria-pressed={turnMode === "fixed"} onClick={() => setTurnMode("fixed")} className={segBtn(turnMode === "fixed")}>
+                      Fixed (min)
                     </button>
                   </div>
-                  {turnMode === "custom" && (
+                  {turnMode === "fixed" && (
                     <div className="flex items-center gap-2">
-                      <label className="sr-only" htmlFor={`${uid}-tm`}>Custom turn length in minutes</label>
+                      <label className="sr-only" htmlFor={`${uid}-tm`}>Turn length in minutes</label>
                       <input
                         id={`${uid}-tm`}
                         type="number"
@@ -695,22 +690,17 @@ export function AddSessionModal({
 
                 <div className="flex flex-col gap-2">
                   <span className="label text-xs">Break between turns</span>
-                  <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Break between turns">
-                    <button type="button" aria-pressed={gapMode === "default"} onClick={() => setGapMode("default")} className={segBtn(gapMode === "default")}>
-                      {defaultGapMinutes && defaultGapMinutes > 0 ? `Default (${defaultGapMinutes}m)` : "None"}
+                  <div className="inline-flex rounded-lg border border-line-strong bg-surface-muted p-0.5" role="group" aria-label="Break between turns">
+                    <button type="button" aria-pressed={gapMode === "none"} onClick={() => setGapMode("none")} className={segBtn(gapMode === "none")}>
+                      None
                     </button>
-                    {defaultGapMinutes && defaultGapMinutes > 0 && (
-                      <button type="button" aria-pressed={gapMode === "none"} onClick={() => setGapMode("none")} className={segBtn(gapMode === "none")}>
-                        None
-                      </button>
-                    )}
                     <button type="button" aria-pressed={gapMode === "custom"} onClick={() => setGapMode("custom")} className={segBtn(gapMode === "custom")}>
-                      Custom
+                      Custom (min)
                     </button>
                   </div>
                   {gapMode === "custom" && (
                     <div className="flex items-center gap-2">
-                      <label className="sr-only" htmlFor={`${uid}-gap`}>Custom break in minutes</label>
+                      <label className="sr-only" htmlFor={`${uid}-gap`}>Break between turns in minutes</label>
                       <input
                         id={`${uid}-gap`}
                         type="number"

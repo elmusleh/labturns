@@ -187,6 +187,35 @@ describe("pickDefaultGroup & fragmentedSeatsInfo", () => {
     expect(pickDefaultGroup(slot.groups, cart, 4)?.letter).toBe("H");
     expect(fragmentedSeatsInfo(slot.groups, cart, 4)).toBeNull();
   });
+
+  it("keeps other empty units bookable when a booked unit has legacy seats_taken > seats_total", () => {
+    // Hardware switched from shared bench (5) to 1 team / unit (1) while Unit 1 still holds a 4-seat booking.
+    const slot = buildSlot(
+      [
+        row({ turn_id: "c1", kit_label: "Cart 1", letter: "A", seats_total: 1, seats_taken: 4, booking_mode: "team_unit" }),
+        row({ turn_id: "c2", kit_label: "Cart 2", seats_total: 1, seats_taken: 0, booking_mode: "team_unit" }),
+        row({ turn_id: "c3", kit_label: "Cart 3", seats_total: 1, seats_taken: 0, booking_mode: "team_unit" }),
+      ],
+      now,
+      null,
+    );
+    expect(slot.groups.map((g) => g.free)).toEqual([0, 1, 1]);
+    expect(slot.free).toBe(2);
+    // Explicit room limit still caps remaining free spots.
+    const roomCapped = buildSlot(
+      [
+        row({ turn_id: "c1", kit_label: "Cart 1", letter: "A", seats_total: 1, seats_taken: 4, booking_mode: "team_unit" }),
+        row({ turn_id: "c2", kit_label: "Cart 2", seats_total: 1, seats_taken: 0, booking_mode: "team_unit" }),
+        row({ turn_id: "c3", kit_label: "Cart 3", seats_total: 1, seats_taken: 0, booking_mode: "team_unit" }),
+      ],
+      now,
+      5,
+    );
+    expect(roomCapped.free).toBe(1);
+    // Freeing part of an over-capacity unit never produces negative group free seats.
+    const partial = withoutBooking(slot, "c1", 1);
+    expect(partial.groups[0]!.free).toBe(0);
+  });
 });
 
 describe("custom session types", () => {

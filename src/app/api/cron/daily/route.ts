@@ -35,11 +35,9 @@ function authorised(request: NextRequest): boolean {
 export async function GET(request: NextRequest) {
   if (!authorised(request)) return new NextResponse("Unauthorized", { status: 401 });
 
-  const tomorrow = addDays(berlinDay(new Date()), 1);
-  const reminders = await sendReminders(berlinMidnight(tomorrow), berlinMidnight(addDays(tomorrow, 1)));
-
   const admin = createAdminClient();
-  const today = berlinDay(new Date());
+  const now = new Date();
+  const today = berlinDay(now);
   const [{ data: allNonArchived }, { data: platformAdmins }, { data: staff }, { data: activeSeries }, { data: allHolidays }] = await Promise.all([
     admin
       .from("projects")
@@ -51,6 +49,17 @@ export async function GET(request: NextRequest) {
     admin.from("project_holidays").select("project_id, start_date, end_date"),
   ]);
   const projects = (allNonArchived ?? []).filter((p) => p.status === "open");
+  // Send day-before reminders grouped by each project's configured timezone.
+  const projectsByTz = new Map<string, string[]>();
+  for (const p of allNonArchived ?? []) {
+    const tz = p.timezone || "Europe/Berlin";
+    projectsByTz.set(tz, [...(projectsByTz.get(tz) ?? []), p.id]);
+  }
+  let reminders = 0;
+  for (const [tz, ids] of projectsByTz.entries()) {
+    const tomorrow = addDays(berlinDay(now, tz), 1);
+    reminders += await sendReminders(berlinMidnight(tomorrow, tz), berlinMidnight(addDays(tomorrow, 1), tz), ids);
+  }
   const activeSeriesCountByProject = new Map<string, number>();
   const activeSeriesByProject = new Map<string, SeriesForProjection[]>();
   for (const s of activeSeries ?? []) {
@@ -111,7 +120,7 @@ export async function GET(request: NextRequest) {
     shortGroups.push(...short.map((g) => `${p.project_slug}: ${g.group}`));
     const lines = short.map((g) => formatCapacityLine(g));
     const to = [...new Set([p.coordinator_email, ...(staff ?? []).filter((x) => x.project_id === p.id).map((x) => x.email)].filter((e): e is string => Boolean(e)))];
-    const settingsUrl = `${env.siteUrl()}${projectHref(p.project_slug, "/admin/settings#s-booking")}`;
+    const settingsUrl = `${env.siteUrl()}${projectHref(p.project_slug, "/admin/bookings")}`;
     capacityEmails += await sendMany(
       to.map((addr) =>
         withProject(
@@ -139,7 +148,7 @@ export async function GET(request: NextRequest) {
     if (!check.due) continue;
     const to = [...new Set([p.coordinator_email, ...(staff ?? []).filter((x) => x.project_id === p.id).map((x) => x.email)].filter((e): e is string => Boolean(e)))];
     if (!to.length) continue;
-    const settingsUrl = `${env.siteUrl()}${projectHref(p.project_slug, "/admin/settings#s-schedule")}`;
+    const settingsUrl = `${env.siteUrl()}${projectHref(p.project_slug, "/admin/advanced#s-retention")}`;
     const seriesCount = activeSeriesCountByProject.get(p.id) ?? 0;
     const sent = await sendMany(
       to.map((addr) =>

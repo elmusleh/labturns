@@ -2,21 +2,27 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { CopyButton } from "@/components/CopyButton";
+import { getUser } from "@/lib/auth";
 import { projectPath } from "@/lib/project";
-import { getPublicSettings } from "@/lib/public";
+import { getLabAccess, getPublicSettings } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Lab contact" };
 
 /**
- * This lab's contact page: its coordinator email and contact note (both set on Admin → Staff & contact)
+ * This lab's contact page: its coordinator email and contact note (both set on Admin → People & access)
  * and the staff who chose to be listed. LabTurns' own operator contact is the site-wide /contact page.
  */
 export default async function ContactPage() {
-  const base = await projectPath();
-  const s = await getPublicSettings();
+  const [base, s, user] = await Promise.all([projectPath(), getPublicSettings(), getUser()]);
+  const inviteOnly = s?.access_mode === "invite_only";
+  const access = s && inviteOnly && user ? await getLabAccess(s.id) : null;
+  const canSeePrivateContact = !s || !inviteOnly || !s.private_schedule || Boolean(access && (access.staff || access.invited));
   // Only staff who chose to be listed, and only their email, title and room.
-  const { data: listed } = s ? await (await createClient()).rpc("public_staff_contacts", { p_project_id: s.id }) : { data: [] };
+  const { data: listed } =
+    s && canSeePrivateContact
+      ? await (await createClient()).rpc("public_staff_contacts", { p_project_id: s.id })
+      : { data: [] };
   // The coordinator already has their own card above.
   const staff = (listed ?? []).filter((m) => m.email !== s?.coordinator_email?.toLowerCase());
 
@@ -39,7 +45,7 @@ export default async function ContactPage() {
           <h3 className="text-sm font-semibold">Email</h3>
           {s?.coordinator_email ? (
             <>
-              <p className="font-mono text-sm select-all">{s.coordinator_email}</p>
+              <p className="break-all font-mono text-sm select-all">{s.coordinator_email}</p>
               <div className="flex flex-wrap gap-2">
                 <a className="btn-secondary btn-sm" href={`mailto:${s.coordinator_email}`}>Open email app</a>
                 <CopyButton text={s.coordinator_email} label="Copy email" />
@@ -50,7 +56,7 @@ export default async function ContactPage() {
           )}
         </div>
 
-        {s?.contact_note && (
+        {canSeePrivateContact && s?.contact_note && (
           <div className="border-t border-line pt-4">
             <h3 className="text-sm font-semibold">More ways to reach the lab</h3>
             <p className="mt-1 whitespace-pre-line text-sm">{s.contact_note}</p>
@@ -99,7 +105,7 @@ export default async function ContactPage() {
       <section className="card flex flex-col gap-2 text-sm" aria-labelledby="fallback">
         <h2 id="fallback" className="text-base font-semibold">Site not working during a session?</h2>
         <p className="muted">
-          Booking is always voluntary — if anything goes wrong with the site, simply walk in to the lab room and use a free unit or join an open group.
+          If anything goes wrong with the site during a session, check with the lab staff on site or write to the coordinator above.
         </p>
       </section>
     </article>

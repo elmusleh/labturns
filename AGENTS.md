@@ -39,6 +39,7 @@ Read the relevant doc before making changes:
    - Secondary pages (Privacy, Terms, Impressum, Contact, Guide, Account, Manage booking) use `max-w-3xl`; workspace/schedule/admin pages use `max-w-5xl`.
    - Use shared components: `<BackLink>`, `<Pagination>`, `<TypedConfirmDialog>`, `<ShareLabButton>`, `<PasteButton>`, `<SubmitButton>`.
    - Keep `ShareLabButton` on lab directory cards (`/`), `/account`, and booking manage modals (avoid duplicating it inside the schedule header, settings header, or top-left lab switcher).
+   - Keep operational Admin header actions in a consistent left-to-right order: `[Secondary tool] → [<Tab> settings (sliders icon)] → [Primary + Action]` (e.g., `Export & print → Booking settings → + Reserve seats`; `Holidays → Session settings → + Add session`; `Hardware settings → + Add hardware`; `Bulk import → Team settings → + Create team`).
    - Keep the printable schedule (`/[project]/schedule`) and Excel export (`/[project]/schedule/xlsx`) aligned 1-to-1.
 
 ## Verification before committing

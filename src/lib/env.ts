@@ -6,6 +6,11 @@ function required(name: string): string {
   return value;
 }
 
+/** Reads an env var dynamically at runtime so Next.js/Turbopack never statically inlines `NEXT_PUBLIC_*` build-time values. */
+function optional(name: string): string | undefined {
+  return process.env[name]?.trim() || undefined;
+}
+
 export const env = {
   supabaseUrl: () => required("NEXT_PUBLIC_SUPABASE_URL"),
   supabasePublishableKey: () => required("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"),
@@ -16,8 +21,8 @@ export const env = {
   emailFrom: () => process.env.EMAIL_FROM ?? "LabTurns <no-reply@localhost>",
   /** Where student replies go (e.g. the coordinator's university inbox). Optional. */
   emailReplyTo: () => process.env.EMAIL_REPLY_TO || undefined,
-  /** Cloudflare Turnstile site key. When set, sign-in requires the "I'm human" check. */
-  turnstileSiteKey: () => process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || undefined,
+  /** Cloudflare Turnstile site key. Read dynamically so runtime overrides (e.g. local E2E / self-hosted containers) work without rebuilding. */
+  turnstileSiteKey: () => optional("NEXT_PUBLIC_TURNSTILE_SITE_KEY"),
   /**
    * Cloudflare Turnstile secret key for server-side Siteverify on Next.js actions
    * (lab creation/import and repeated failed lab-code lookups). Optional; when unset,

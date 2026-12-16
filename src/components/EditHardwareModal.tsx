@@ -2,12 +2,18 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/Icon";
+import { SubmitButton } from "@/components/SubmitButton";
+import type { TeamsMode } from "@/lib/public";
 import type { BookingMode } from "@/lib/schedule";
 
 type Props = {
   action: (formData: FormData) => Promise<void>;
   labGroupId: string;
   seatsPerTurn: number;
+  teamsMode?: TeamsMode;
+  teamsMaxSize?: number;
+  /** Active upcoming bookings on this hardware (used to warn cleanly on mode switches). */
+  upcomingStats?: { bookings: number; multiSeat: number; teammates: number };
   initial: {
     name: string;
     labs: string;
@@ -26,7 +32,16 @@ type Props = {
  * Unified dialog for a hardware type: name, "used for" label, booking mode (1 person / 1 team / shared bench),
  * units in service, turns needed for capacity forecasting, note, and specific-unit choice.
  */
-export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, dangerAction }: Props) {
+export function EditHardwareModal({
+  action,
+  labGroupId,
+  seatsPerTurn,
+  teamsMode = "off",
+  teamsMaxSize = 4,
+  upcomingStats = { bookings: 0, multiSeat: 0, teammates: 0 },
+  initial,
+  dangerAction,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const uid = useId();
   const formId = `${uid}-form`;
@@ -43,7 +58,8 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
 
   const count = Math.max(0, Math.min(50, Math.trunc(Number(units) || 0)));
   const seats = bookingMode === "seats" ? Math.max(2, Math.min(50, Math.trunc(Number(seatsText) || 5))) : 1;
-  const maxTeam = Math.max(2, Math.min(50, Math.trunc(Number(maxTeamText) || 5)));
+  const usesTeamSettings = bookingMode === "team_unit" && teamsMode !== "off";
+  const maxTeam = usesTeamSettings ? teamsMaxSize : Math.max(2, Math.min(50, Math.trunc(Number(maxTeamText) || 5)));
   const step = (d: number) => setUnits(String(Math.max(0, Math.min(50, count + d))));
 
   const open = () => {
@@ -65,8 +81,8 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
   };
 
   const modeBtn = (active: boolean) =>
-    `flex-1 cursor-pointer rounded-md px-2.5 py-2 text-xs font-semibold transition-colors ${
-      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    `min-h-10 sm:min-h-8 flex-1 cursor-pointer rounded-md border px-2.5 py-2 text-xs font-semibold transition-colors ${
+      active ? "border-accent/50 bg-accent-soft text-accent shadow-[var(--shadow-xs)]" : "border-transparent muted hover:text-fg"
     }`;
 
   const capacityNote =
@@ -110,7 +126,7 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
             >
               ×
             </button>
@@ -120,6 +136,7 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
             <input type="hidden" name="lab_group_id" value={labGroupId} />
             <input type="hidden" name="booking_mode" value={bookingMode} />
             {bookingMode !== "seats" && <input type="hidden" name="seats_per_turn" value="1" />}
+            {usesTeamSettings && <input type="hidden" name="max_team_size" value={teamsMaxSize} />}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.35fr_1fr]">
               <div>
@@ -134,7 +151,7 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
 
             <div className="flex flex-col gap-2">
               <span className="label text-xs">How each unit is booked</span>
-              <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Booking mode">
+              <div className="inline-flex rounded-lg border border-line-strong bg-surface-muted p-0.5" role="group" aria-label="Booking mode">
                 <button type="button" aria-pressed={bookingMode === "solo"} onClick={() => setBookingMode("solo")} className={modeBtn(bookingMode === "solo")}>
                   1 person / unit
                 </button>
@@ -149,13 +166,51 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
                 {bookingMode === "solo"
                   ? "One student books one unit alone. No seat-count picker is shown."
                   : bookingMode === "team_unit"
-                    ? "One person reserves the whole unit for their team and lists teammates (or shares a join link) so teammates get reminders and don't double-book."
+                    ? teamsMode !== "off"
+                      ? `Fixed lab teams are active (${teamsMode === "required" ? "Required" : "Optional"}, up to ${teamsMaxSize} members) — teammates are attached automatically when a team books.`
+                      : "One person reserves the whole unit for their team and lists teammates (or shares a join link) so teammates get reminders and don't double-book."
                     : "Open bench: multiple students or teams can share one unit up to the seat limit."}
               </p>
-              {initMode === "seats" && bookingMode !== "seats" && (
-                <p className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
-                  Switching from shared bench to 1 booking per unit will not cancel existing multi-seat bookings; those already-booked benches stay full and new bookings follow the new rule.
+              {teamsMode === "required" && bookingMode !== "team_unit" && (
+                <p className="rounded-lg border border-accent/35 bg-accent-soft/50 px-3 py-2 text-xs text-fg">
+                  Lab teams are set to <b>Required</b>. Switch this hardware to <b>1 team / unit</b> if one fixed team should occupy the entire unit.
                 </p>
+              )}
+              {bookingMode !== initMode && upcomingStats.bookings > 0 && (
+                <div className="flex flex-col gap-2.5 rounded-lg border border-warn-border bg-warn-bg px-3.5 py-3 text-xs text-fg">
+                  <p className="font-semibold text-warn">
+                    Affects {upcomingStats.bookings} active upcoming {upcomingStats.bookings === 1 ? "booking" : "bookings"}
+                    {upcomingStats.teammates > 0
+                      ? ` (${upcomingStats.teammates} listed ${upcomingStats.teammates === 1 ? "teammate" : "teammates"})`
+                      : upcomingStats.multiSeat > 0
+                        ? ` (${upcomingStats.multiSeat} with multiple seats)`
+                        : ""}
+                    {" "}— none will be cancelled.
+                  </p>
+                  <p className="muted leading-relaxed">
+                    {initMode === "seats" && bookingMode !== "seats"
+                      ? "Existing multi-seat bookings stay active and full; empty units switch immediately to the new mode."
+                      : initMode !== "seats" && bookingMode === "seats"
+                        ? "Existing reservations stay active. Empty units immediately become shared benches."
+                        : initMode === "team_unit" && bookingMode === "solo"
+                          ? upcomingStats.teammates > 0
+                            ? "Existing bookings stay active. Already-listed teammates remain attached and visible on Manage booking unless removed."
+                            : "Existing bookings stay active as 1 person / unit."
+                          : "Existing bookings stay active, and bookers gain the option to list teammates or share a team join link."}
+                  </p>
+                  {initMode !== "seats" && bookingMode === "seats" && (
+                    <label className="flex cursor-pointer items-start gap-2 text-xs text-fg">
+                      <input type="checkbox" name="keep_existing_private" defaultChecked className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>
+                        <b>Keep existing booked units private</b> (prevent strangers from joining remaining seats on already-booked units; new bookings open as shared benches).
+                      </span>
+                    </label>
+                  )}
+                  <label className="flex cursor-pointer items-start gap-2 text-xs text-fg">
+                    <input type="checkbox" name="notify_students" className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>Email affected students about this change (unchecked by default so testing doesn&apos;t send emails).</span>
+                  </label>
+                </div>
               )}
             </div>
 
@@ -176,7 +231,7 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
                   />
                 </div>
               )}
-              {bookingMode === "team_unit" && (
+              {bookingMode === "team_unit" && !usesTeamSettings && (
                 <div>
                   <label className="label text-xs" htmlFor={`${uid}-team-size`}>Max people per team</label>
                   <input
@@ -262,11 +317,11 @@ export function EditHardwareModal({ action, labGroupId, seatsPerTurn, initial, d
             <div className="flex items-center gap-2">{dangerAction}</div>
             <div className="ml-auto flex items-center gap-2">
               <button type="button" className="btn-secondary btn-sm" onClick={() => dialog.current?.close()}>
-                Close
+                Cancel
               </button>
-              <button type="submit" form={formId} className="btn btn-sm">
+              <SubmitButton form={formId} className="btn btn-sm" pendingLabel="Saving…">
                 Save changes
-              </button>
+              </SubmitButton>
             </div>
           </div>
         </div>

@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
 import { Flash } from "@/components/Flash";
 import { GuideFaqsEditor } from "@/components/GuideFaqsEditor";
-import { SubmitButton } from "@/components/SubmitButton";
-import { RetentionSettingsEditor } from "@/components/RetentionSettingsEditor";
+import { PageHeader } from "@/components/PageHeader";
 import { ScheduleEndEditor } from "@/components/ScheduleEndEditor";
+import { SubmitButton } from "@/components/SubmitButton";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
+import { requireAdmin } from "@/lib/auth";
 import { suggestProjectSlug } from "@/lib/paths";
+import { requireProject } from "@/lib/project";
 import { parseGuideFaqs } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
-import { berlinDay, COMMON_TIMEZONES, safeTimeZone } from "@/lib/time";
-import { requireAdmin } from "@/lib/auth";
-import { requireProject } from "@/lib/project";
-import { saveBookingRules, saveGuideContent, saveLabBasics, saveRetentionSettings, saveScheduleContent } from "../actions";
+import { COMMON_TIMEZONES, safeTimeZone } from "@/lib/time";
+import { saveGuideContent, saveLabBasics, saveScheduleContent } from "../actions";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -20,29 +20,23 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
   const supabase = await createClient();
   const project = await requireProject();
   await requireAdmin();
-  const nowIso = new Date().toISOString();
-  const [{ data: s }, { data: latestSession }, { count: activeSeriesCount }] = await Promise.all([
-    supabase.from("projects").select("*").eq("id", project.id).single(),
-    supabase.from("sessions").select("starts_at").eq("project_id", project.id).eq("cancelled", false).gt("ends_at", nowIso).order("starts_at", { ascending: false }).limit(1).maybeSingle(),
-    supabase.from("session_series").select("id", { count: "exact", head: true }).eq("project_id", project.id).eq("active", true),
-  ]);
+  const { data: s } = await supabase.from("projects").select("*").eq("id", project.id).single();
   if (!s) return <p>Settings row missing. Run the seed.</p>;
 
   const currentTz = safeTimeZone(s.timezone);
   const timezoneOptions = COMMON_TIMEZONES.some((z) => z.id === currentTz)
     ? COMMON_TIMEZONES
     : [{ id: currentTz, label: currentTz }, ...COMMON_TIMEZONES];
-  const latestUpcomingSessionDay = latestSession?.starts_at ? berlinDay(new Date(latestSession.starts_at), currentTz) : null;
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-3xl font-extrabold">Settings</h1>
-        <p className="muted">Configure this lab&apos;s identity, booking rules, data retention, and student-facing text. Access permissions are managed under Staff &amp; access.</p>
-      </div>
+      <PageHeader
+        title="Settings"
+        description="Configure this lab's identity and student-facing text. Booking rules, session defaults, hardware loans, teams, staff access, and data retention live directly on their own tabs."
+      />
       <Flash ok={sp.ok} error={sp.error} />
 
-      <section className="card flex flex-col gap-4" aria-labelledby="s-basics">
+      <section id="s-basics-section" className="card flex scroll-mt-36 flex-col gap-4 sm:scroll-mt-28" aria-labelledby="s-basics">
         <div>
           <h2 id="s-basics" className="text-xl font-semibold">Lab basics</h2>
           <p className="muted text-sm">The lab&apos;s identity, status, and regional settings.</p>
@@ -50,7 +44,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
         <UnsavedChangesGuard formId="lab-basics-form" />
         <form id="lab-basics-form" action={saveLabBasics} className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+            <div className="scroll-mt-36 sm:scroll-mt-28">
               <label className="label" htmlFor="status">Lab status</label>
               <select id="status" name="status" className="field" defaultValue={s.status}>
                 <option value="draft">Draft — hidden, only this lab&apos;s admins see it</option>
@@ -71,9 +65,11 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             <Field id="term_label" label="Term / semester" defaultValue={s.term_label} required={false} maxLength={60}
               hint="Shown after the course name on the schedule. Leave empty to hide." />
             <Field id="course_code" label="Short code" defaultValue={s.course_code} required={false} maxLength={24}
-              hint="Used in the top bar, calendar entries, and share texts." />
-            <Field id="project_slug" label="Project URL code" defaultValue={s.project_slug} maxLength={40}
-              pattern="[a-z0-9]+(-[a-z0-9]+)*" autoCapitalize="none" spellCheck={false}
+              autoCapitalize="characters" spellCheck={false} className="uppercase"
+              hint="Automatically uppercase. Used in the top bar, calendar entries, and share texts." />
+            <Field id="project_slug" label="Lab URL code" defaultValue={s.project_slug} minLength={3} maxLength={40}
+              pattern="[a-z0-9]+(-[a-z0-9]+)*" title="3–40 lowercase letters, digits, and hyphens"
+              autoCapitalize="none" spellCheck={false} className="lowercase font-mono"
               hint={`Course code + term, e.g. “${suggestProjectSlug(s.course_code || "rob-101", s.term_label || "Fall 2026")}”. Renaming keeps the old code as a redirect.`} />
             <div>
               <label className="label" htmlFor="timezone">Lab timezone</label>
@@ -84,69 +80,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/[projec
             </div>
           </div>
           <SaveRow text="Saves the lab identity and status." />
-        </form>
-      </section>
-
-      <section className="card flex flex-col gap-4" aria-labelledby="s-booking">
-        <div>
-          <h2 id="s-booking" className="text-xl font-semibold">Booking rules</h2>
-          <p className="muted text-sm">Limits and timing rules that control how students reserve turns.</p>
-        </div>
-        <UnsavedChangesGuard formId="booking-rules-form" />
-        <form id="booking-rules-form" action={saveBookingRules} className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="max_upcoming_bookings" label="Most upcoming bookings per student" type="number" min={1} max={50}
-              defaultValue={s.max_upcoming_bookings ? String(s.max_upcoming_bookings) : ""} required={false}
-              hint="Counts upcoming sessions only — finished sessions free up automatically. Leave empty for no limit." />
-            <Field id="max_bookings_per_hardware" label="Most upcoming bookings per hardware type" type="number" min={1} max={20}
-              defaultValue={s.max_bookings_per_hardware ? String(s.max_bookings_per_hardware) : ""} required={false}
-              hint="Counts upcoming sessions only — once a session ends, students can book that hardware again. Leave empty for no cap." />
-            <Field id="booking_window_days" label="Booking window (days in advance)" type="number" min={1} max={180}
-              defaultValue={s.booking_window_days ? String(s.booking_window_days) : ""} required={false}
-              hint="Leave empty to allow booking any future session." />
-            <Field id="schedule_open_sessions_limit" label="Open sessions to keep ahead" type="number" min={1} max={50}
-              defaultValue={s.schedule_open_sessions_limit ? String(s.schedule_open_sessions_limit) : ""} required={false}
-              hint="Recurring schedules keep this many sessions with free spots generated ahead." />
-            <Field id="expected_students" label="Expected total students (optional)" type="number" min={1} max={5000}
-              defaultValue={s.expected_students ? String(s.expected_students) : ""} required={false}
-              hint="Used for the Capacity forecast in Admin → Bookings (and optional shortage alerts). Adjust anytime for your class size." />
-          </div>
-          <div className="flex flex-col gap-2">
-            <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
-              <input type="checkbox" name="waitlist_enabled" defaultChecked={s.waitlist_enabled} />
-              Enable “Notify me” waitlist alerts when spots open
-            </label>
-            <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
-              <input type="checkbox" name="capacity_alerts_enabled" defaultChecked={s.capacity_alerts_enabled} />
-              Email staff when remaining capacity falls short of expected students
-            </label>
-            <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
-              <input type="checkbox" name="notify_teammates" defaultChecked={s.notify_teammates} />
-              Email teammates automatically when added to a team booking
-            </label>
-          </div>
-          <SaveRow text="Saves booking limits, class size, and notification behaviour." />
-        </form>
-      </section>
-
-      <section className="card flex flex-col gap-4" aria-labelledby="s-retention">
-        <div>
-          <h2 id="s-retention" className="text-xl font-semibold">Data retention</h2>
-          <p className="muted text-sm">Choose how long booking data is kept and when this lab is archived. These settings affect deletion, so they have their own save action.</p>
-        </div>
-        <UnsavedChangesGuard formId="retention-form" />
-        <form id="retention-form" action={saveRetentionSettings} className="flex flex-col gap-4">
-          <RetentionSettingsEditor
-            initialMode={s.retention_mode === "rolling" ? "rolling" : "semester"}
-            initialRollingDays={s.rolling_retention_days ?? 30}
-            initialLastRegularDay={s.last_regular_day ?? ""}
-            initialDeleteAfter={s.delete_after}
-            initialDeleteProjectAfter={s.delete_project_after ?? ""}
-            submissionDate={s.submission_date ?? null}
-            latestUpcomingSessionDay={latestUpcomingSessionDay}
-            activeSeriesCount={activeSeriesCount ?? 0}
-          />
-          <SaveRow text="Saves deletion and archiving dates." />
         </form>
       </section>
 
@@ -211,13 +144,13 @@ function SaveRow({ text }: { text: string }) {
 
 function Field(props: {
   id: string; label: string; defaultValue: string; type?: string; min?: number; max?: number; step?: number; required?: boolean;
-  maxLength?: number; pattern?: string; autoCapitalize?: string; spellCheck?: boolean; hint?: string;
+  minLength?: number; maxLength?: number; pattern?: string; title?: string; autoCapitalize?: string; spellCheck?: boolean; className?: string; hint?: string;
 }) {
-  const { id, label, hint, required = true, ...rest } = props;
+  const { id, label, hint, className, required = true, ...rest } = props;
   return (
     <div>
       <label className="label" htmlFor={id}>{label}</label>
-      <input id={id} name={id} className="field" required={required} {...rest} />
+      <input id={id} name={id} className={`field${className ? ` ${className}` : ""}`} required={required} {...rest} />
       {hint && <p className="muted mt-1 text-sm">{hint}</p>}
     </div>
   );

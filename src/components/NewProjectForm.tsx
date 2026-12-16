@@ -153,7 +153,7 @@ export function NewProjectForm({
               <Icon name="share" className="h-4 w-4 text-muted" />
             </span>
             <span className="muted pl-5 text-xs leading-relaxed">
-              Upload a template file exported from Admin → Settings.
+              Upload a template file exported from Admin → Advanced.
             </span>
           </label>
         </div>
@@ -233,14 +233,14 @@ export function NewProjectForm({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="btn-secondary btn-sm !min-h-8 text-xs"
+                    className="btn-secondary btn-sm !min-h-10 text-xs sm:!min-h-8"
                   >
                     Replace
                   </button>
                   <button
                     type="button"
                     onClick={clearTemplate}
-                    className="btn-secondary btn-sm !min-h-8 text-xs"
+                    className="btn-secondary btn-sm !min-h-10 text-xs sm:!min-h-8"
                   >
                     Clear
                   </button>
@@ -277,12 +277,14 @@ export function NewProjectForm({
               id="course_code"
               name="course_code"
               maxLength={24}
-              className="field"
+              autoCapitalize="characters"
+              spellCheck={false}
+              className="field uppercase"
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="ROB-101"
             />
-            <p className="muted mt-1 text-xs">Shown in the top bar, emails and calendar entries.</p>
+            <p className="muted mt-1 text-xs">Automatically uppercase. Shown in the top bar, emails and calendar entries.</p>
           </div>
           <div>
             <label className="label" htmlFor="term_label">Term / semester</label>
@@ -315,7 +317,7 @@ export function NewProjectForm({
         <div>
           <label className="label" htmlFor="project_slug">Lab URL code</label>
           <div className="flex items-stretch">
-            <span className="muted flex items-center rounded-l-lg border border-r-0 border-line bg-surface-muted px-3 font-mono text-sm">/</span>
+            <span className="muted flex items-center rounded-l-lg border-[1.5px] border-r-0 border-line-strong bg-surface-muted px-3 font-mono text-sm">/</span>
             <input
               id="project_slug"
               name="project_slug"

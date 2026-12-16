@@ -327,14 +327,14 @@ isOneToOne: false
                   ]
                 },"project_teams": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"id": string,"join_code": string,"locked": boolean,"name": string,"project_id": string
+                    "created_at": string,"created_by": string | null,"id": string,"join_code": string,"locked": boolean,"name": string,"open_to_join": boolean,"project_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"join_code": string,"locked"?: boolean,"name": string,"project_id": string
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"join_code": string,"locked"?: boolean,"name": string,"open_to_join"?: boolean,"project_id": string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"join_code"?: string,"locked"?: boolean,"name"?: string,"project_id"?: string
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"join_code"?: string,"locked"?: boolean,"name"?: string,"open_to_join"?: boolean,"project_id"?: string
                   }
                   Relationships: [
                     {
@@ -593,7 +593,13 @@ isOneToOne: false
 "book_turn":
 { Args: { "p_kind": string,"p_lab_id": string,"p_open"?: boolean,"p_seats"?: number,"p_turn_id": string }; Returns: string
                            },
+"booking_owner_email":
+{ Args: { "p_booking_id": string }; Returns: string
+                           },
 "can_participate_in_project":
+{ Args: { "p_project_id": string }; Returns: boolean
+                           },
+"can_read_project_schedule":
 { Args: { "p_project_id": string }; Returns: boolean
                            },
 "cancel_booking":
@@ -608,8 +614,6 @@ isOneToOne: false
                            },
 "change_booking_unit":
 { Args: { "p_booking_id": string,"p_kit_id": string }; Returns: undefined
-                           } |
-{ Args: { "p_booking_id": string,"p_kit_id": string }; Returns: undefined
                            },
 "claim_seat":
 { Args: { "p_booking_id": string }; Returns: string
@@ -618,7 +622,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
 "create_my_team":
-{ Args: { "p_name"?: string,"p_project_id": string }; Returns: string
+{ Args: { "p_name"?: string,"p_open_to_join"?: boolean,"p_project_id": string }; Returns: string
                            },
 "create_project":
 { Args: { "p_copy_from"?: string,"p_course_code"?: string,"p_course_name": string,"p_slug": string,"p_term_label"?: string }; Returns: string
@@ -652,6 +656,9 @@ isOneToOne: false
 "join_booking_team":
 { Args: { "p_booking_id": string }; Returns: string
                            },
+"join_open_project_team":
+{ Args: { "p_project_id": string,"p_team_id": string }; Returns: string
+                           },
 "join_project_team":
 { Args: { "p_code": string,"p_project_id": string }; Returns: string
                            },
@@ -664,6 +671,16 @@ isOneToOne: false
 "my_roles":
 { Args: { "p_project_id"?: string }; Returns: {
               "is_admin": boolean,"is_platform_admin": boolean
+            }[]
+                           },
+"public_open_teams":
+{ Args: { "p_project_id": string }; Returns: {
+              "max_size": number,"member_count": number,"team_id": string,"team_name": string
+            }[]
+                           },
+"public_project_teams":
+{ Args: { "p_project_id": string }; Returns: {
+              "locked": boolean,"max_size": number,"member_count": number,"open_to_join": boolean,"team_id": string,"team_name": string
             }[]
                            },
 "public_schedule":
@@ -694,7 +711,7 @@ isOneToOne: false
 { Args: { "p_member_id": string }; Returns: undefined
                            },
 "remove_project_team_member":
-{ Args: { "p_member_id": string,"p_team_id": string }; Returns: undefined
+{ Args: { "p_delete_if_empty"?: boolean,"p_member_id": string,"p_team_id": string }; Returns: undefined
                            },
 "rename_project_team":
 { Args: { "p_name": string,"p_team_id": string }; Returns: undefined
@@ -703,6 +720,9 @@ isOneToOne: false
 { Args: { "p_available": boolean,"p_kit_id": string }; Returns: {
               "booking_id": string,"turn_starts_at": string,"user_id": string
             }[]
+                           },
+"set_project_team_open":
+{ Args: { "p_open": boolean,"p_team_id": string }; Returns: undefined
                            },
 "set_session_cancelled":
 { Args: { "p_cancelled": boolean,"p_session_id": string }; Returns: {

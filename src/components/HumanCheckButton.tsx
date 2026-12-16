@@ -17,7 +17,7 @@ declare global {
 
 /** Plain-language message for Cloudflare Turnstile error codes (developers.cloudflare.com/turnstile/troubleshooting). */
 function humanCheckProblem(code: string): string {
-  if (code.startsWith("110")) return "Sign-in is briefly unavailable because of a setup problem on our side. Please try again later, or walk in.";
+  if (code.startsWith("110")) return "The security check is briefly unavailable because of a setup problem on our side. Please try again later.";
   if (code.startsWith("300") || code.startsWith("600"))
     return "Cloudflare couldn't confirm you're human. Press the button to try again. If it keeps failing, try another browser, or turn off VPN or strict privacy extensions for this page.";
   return "The human check didn't load. Check your connection, then press the button again.";
@@ -106,6 +106,7 @@ export function HumanCheckButton({ siteKey, children, pendingLabel, className = 
   function onClick(e: React.MouseEvent<HTMLButtonElement>) {
     if (!siteKey || field.current?.value) return; // no check configured, or already passed
     e.preventDefault();
+    if (button.current?.form && !button.current.form.reportValidity()) return;
     if (phase === "checking") return; // already waiting for Cloudflare
     void startCheck();
   }
@@ -115,7 +116,7 @@ export function HumanCheckButton({ siteKey, children, pendingLabel, className = 
     <>
       {siteKey && <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" />}
       <input ref={field} type="hidden" name="cf-turnstile-response" defaultValue="" />
-      <div ref={box} aria-live="polite" className="min-h-0" />
+      <div ref={box} aria-live="polite" className="min-h-0 empty:hidden" />
       {phase === "checking" && !pending && <p className="muted text-xs">Completing Cloudflare security check…</p>}
       {phase === "failed" && <p role="alert" className="text-sm text-bad">{problem}</p>}
       <button ref={button} type="submit" className={className} onClick={onClick} disabled={disabled || busy} aria-disabled={disabled || busy} aria-label={ariaLabel} title={title}>

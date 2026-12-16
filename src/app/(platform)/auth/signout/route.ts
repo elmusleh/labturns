@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { safeNext } from "@/lib/login";
-import { projectPath } from "@/lib/project";
 import { createClient } from "@/lib/supabase/server";
 
 export async function POST(request: NextRequest) {
@@ -16,6 +15,6 @@ export async function POST(request: NextRequest) {
   }
   const supabase = await createClient();
   await supabase.auth.signOut();
-  const target = requestedNext ? safeNext(requestedNext) : await projectPath("?ok=signedout");
+  const target = requestedNext ? safeNext(requestedNext) : "/?ok=signedout";
   return NextResponse.redirect(new URL(target, request.url), { status: 303 });
 }

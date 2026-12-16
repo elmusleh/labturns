@@ -69,7 +69,7 @@ export function ThemeToggle({ initialTheme = "system" }: { initialTheme?: ThemeC
   }, [theme]);
 
   return (
-    <div role="group" aria-label="Theme" className="inline-flex items-center rounded-lg border border-line bg-surface-muted p-0.5">
+    <div role="group" aria-label="Theme" className="inline-flex items-center rounded-lg border border-line-strong bg-surface-muted p-0.5">
       {OPTIONS.map((opt) => {
         const active = theme === opt.value;
         return (
@@ -80,8 +80,8 @@ export function ThemeToggle({ initialTheme = "system" }: { initialTheme?: ThemeC
             title={opt.title}
             aria-pressed={active}
             onClick={() => setTheme(opt.value)}
-            className={`inline-grid h-7 w-7 cursor-pointer place-items-center rounded-md transition-colors ${
-              active ? "bg-surface text-accent shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+            className={`inline-grid h-10 w-10 sm:h-7 sm:w-7 cursor-pointer place-items-center rounded-md transition-colors ${
+              active ? "border border-accent/50 bg-accent-soft text-accent shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
             }`}
           >
             <ThemeIcon choice={opt.value} />

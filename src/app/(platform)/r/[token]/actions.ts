@@ -48,6 +48,8 @@ export async function leaveTeamFromLink(formData: FormData) {
   const payload = verifyToken(token, env.appSecret());
   if (!payload || payload.a !== "leave_team" || !payload.m) redirect("/login?error=link_invalid");
   const admin = createAdminClient();
+  const { data: booking } = await admin.from("bookings").select("project_id").eq("id", payload.b).maybeSingle();
   await admin.from("booking_members").delete().eq("id", payload.m).eq("booking_id", payload.b);
+  if (booking?.project_id) invalidateScheduleCache(booking.project_id);
   redirect(`/r/${token}?ok=team_left`);
 }

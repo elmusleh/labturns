@@ -49,8 +49,8 @@ export function Pagination({
   const start = totalItems && pageSize ? (page - 1) * pageSize + 1 : null;
   const end = totalItems && pageSize ? Math.min(page * pageSize, totalItems) : null;
   const btnBase =
-    "inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border px-2.5 text-sm font-semibold no-underline transition-all duration-150";
-  const btnIdle = "border-line bg-surface text-fg hover:border-accent hover:bg-accent-soft hover:text-accent";
+    "inline-flex min-h-10 min-w-10 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg border px-2.5 text-sm font-semibold no-underline transition-all duration-150";
+  const btnIdle = "border-line-strong bg-surface text-fg hover:border-accent hover:bg-accent-soft hover:text-accent";
   const btnActive = "border-accent bg-accent text-accent-fg shadow-[var(--shadow-xs)]";
   const btnDisabled = "border-line/60 bg-surface-muted text-muted opacity-55 cursor-not-allowed";
 

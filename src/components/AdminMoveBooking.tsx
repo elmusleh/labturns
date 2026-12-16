@@ -44,6 +44,14 @@ export function AdminMoveBooking({
     ref.current?.showModal();
   };
 
+  const handleAction = async (formData: FormData) => {
+    try {
+      await action(formData);
+    } finally {
+      ref.current?.close();
+    }
+  };
+
   return (
     <>
       <button
@@ -55,18 +63,19 @@ export function AdminMoveBooking({
       </button>
       <dialog
         ref={ref}
+        aria-labelledby={`${uid}-title`}
         onClick={(e) => {
           if (e.target === ref.current) ref.current?.close();
         }}
         className="m-auto max-h-[94dvh] w-[min(92vw,30rem)] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/55 backdrop:backdrop-blur-[2px]"
       >
-        <form action={action} className="flex max-h-[92vh] flex-col">
+        <form action={handleAction} className="flex max-h-[92vh] flex-col">
           <input type="hidden" name="bookingId" value={bookingId} />
           <input type="hidden" name="return" value={returnTo} />
 
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 pt-4 pb-3.5">
             <div>
-              <h3 className="text-lg font-bold">Move to another group</h3>
+              <h3 id={`${uid}-title`} className="text-lg font-bold">Move to another group</h3>
               <p className="muted text-xs">
                 Currently: <b>Group {currentGroup}</b> · {hardware}
               </p>
@@ -75,7 +84,7 @@ export function AdminMoveBooking({
               type="button"
               onClick={() => ref.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
             >
               ×
             </button>

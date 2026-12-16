@@ -19,7 +19,7 @@ function DialogHeader({ id, title, hint, onClose }: { id: string; title: string;
         <h2 id={id} className="text-lg font-bold">{title}</h2>
         <p className="muted mt-0.5 text-xs">{hint}</p>
       </div>
-      <button type="button" onClick={onClose} aria-label="Close" className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0">
+      <button type="button" onClick={onClose} aria-label="Close" className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8">
         ×
       </button>
     </div>
@@ -143,7 +143,7 @@ export function EditAccessModal({
                   </span>
                 </label>
                 {invitedCount === 0 && (
-                  <p className="rounded-lg border border-warn/50 bg-warn-bg px-3 py-2 text-xs text-fg">
+                  <p className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
                     The invite list is empty. After saving, add people under <b>Invited people</b>; until then only staff can book.
                   </p>
                 )}

@@ -27,13 +27,14 @@ export function RequestLoanModal({
   const [kitId, setKitId] = useState(units[0]?.id ?? "");
   const [kind, setKind] = useState<"in_lab" | "take_home">("in_lab");
   const [dueAt, setDueAt] = useState("");
+  const [todayIso, setTodayIso] = useState("");
   const [location, setLocation] = useState("");
   const [note, setNote] = useState("");
   const field = "field !min-h-10 !py-1.5 text-sm";
 
   const segBtn = (active: boolean) =>
-    `flex-1 cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    `flex-1 min-h-10 sm:min-h-8 cursor-pointer rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+      active ? "border-accent/50 bg-accent-soft text-accent shadow-[var(--shadow-xs)]" : "border-transparent muted hover:text-fg"
     }`;
 
   const selected = units.find((u) => u.id === kitId);
@@ -42,6 +43,7 @@ export function RequestLoanModal({
     setKitId(units[0]?.id ?? "");
     setKind("in_lab");
     setDueAt("");
+    setTodayIso(new Date().toISOString().slice(0, 10));
     setLocation("");
     setNote("");
     dialog.current?.showModal();
@@ -85,7 +87,7 @@ export function RequestLoanModal({
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
             >
               ×
             </button>
@@ -94,7 +96,7 @@ export function RequestLoanModal({
           <div className="flex flex-col gap-3.5 overflow-y-auto px-5 py-4">
             <div className="flex flex-col gap-1.5">
               <span className="label text-xs">How will you use it?</span>
-              <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Request type">
+              <div className="inline-flex rounded-lg border border-line-strong bg-surface-muted p-0.5" role="group" aria-label="Request type">
                 <button type="button" aria-pressed={kind === "in_lab"} onClick={() => setKind("in_lab")} className={segBtn(kind === "in_lab")}>
                   Reserve in lab (thesis / project)
                 </button>
@@ -132,6 +134,7 @@ export function RequestLoanModal({
                   id={`${uid}-due`}
                   name="due_at"
                   type="date"
+                  min={todayIso || undefined}
                   value={dueAt}
                   onChange={(e) => setDueAt(e.target.value)}
                   className={`${field} tabular-nums`}

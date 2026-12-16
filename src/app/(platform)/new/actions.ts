@@ -56,7 +56,7 @@ export async function createProject(f: FormData) {
   const parsed = z
     .object({
       course_name: z.string().trim().min(1).max(200),
-      course_code: z.string().trim().max(24).default(""),
+      course_code: z.string().trim().max(24).transform((s) => s.toUpperCase()).default(""),
       term_label: z.string().trim().max(60).default(""),
       institution_name: z.string().trim().max(160).default(""),
       project_slug: z.string().trim().toLowerCase().refine(isValidProjectSlug),

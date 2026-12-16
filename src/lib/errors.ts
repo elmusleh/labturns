@@ -1,6 +1,7 @@
 /** Maps database rule codes (raised in SQL) to plain-English messages. */
 const MESSAGES: Record<string, string> = {
   not_authenticated: "Please sign in again.",
+  sign_in_required: "Please sign in again.",
   invalid_kind: "Choose whether you book for a team or join alone.",
   turn_not_found: "That turn no longer exists. Pick another one.",
   session_cancelled: "This session was cancelled. Pick another day.",
@@ -9,7 +10,7 @@ const MESSAGES: Record<string, string> = {
   turn_ended: "This time has already ended. Pick a later time.",
   turn_ending_soon: "This turn ends in less than 15 minutes. Pick a later time.",
   lab_mismatch: "This kit is not used for that lab.",
-  invalid_seats: "Choose between 1 and 5 seats.",
+  invalid_seats: "Choose a valid number of seats for this hardware.",
   already_booked_lab: "You already have an upcoming booking for this lab. Cancel it first if you want a different turn.",
   already_booked_hardware: "You already have an upcoming booking on this hardware. Free it first (My bookings) if you want a different time.",
   booking_limit: "You have reached the most upcoming bookings allowed at once. Free one in My bookings, or book again after your next visit.",
@@ -20,7 +21,7 @@ const MESSAGES: Record<string, string> = {
   specific_unit_unavailable: "That specific unit is no longer available. Choose Any available unit or pick another unit.",
   unit_change_group_shared: "This group has classmates in it, so its physical unit cannot be changed. Cancel or move the whole group instead.",
   group_not_found: "That group doesn't exist at this time. Pick a letter from the list.",
-  overlapping_booking: "You already have a booking at that time. To switch, open it in My bookings and choose Change time or group.",
+  overlapping_booking: "You already have a booking at that time. To switch, open it in My bookings and choose Pick new time or group.",
   turn_closed: "The team on this turn closed it. Pick a turn with open seats.",
   not_enough_seats: "Not enough free seats on one unit at that time. Choose fewer seats or another time.",
   slot_full: "No unit of this hardware has free seats at that time. Pick another time or join the waitlist.",
@@ -61,12 +62,15 @@ const MESSAGES: Record<string, string> = {
   waitlist_seats_free: "Seats are already free there, so no alert is needed. Book it directly on the schedule.",
   waitlist_not_offered: "That hardware isn't offered in this session. Pick another hardware or day.",
   recurrence_end_before_start: "The repeat end date must be on or after the first session date.",
-  session_after_delete_date: "This session date is after the lab's personal data deletion date. Extend 'Delete personal data after' (or switch to Rolling retention) in Settings first.",
-  recurrence_after_delete_date: "The repeat end date is after the lab's personal data deletion date. Pick an earlier end date, or extend 'Delete personal data after' in Settings first.",
+  session_after_delete_date: "This session date is after the lab's personal data deletion date. Extend 'Delete personal data after' (or switch to Rolling retention) in Admin → Advanced first.",
+  recurrence_after_delete_date: "The repeat end date is after the lab's personal data deletion date. Pick an earlier end date, or extend 'Delete personal data after' in Admin → Advanced first.",
   delete_after_before_sessions: "Cannot set 'Delete personal data after' earlier than an existing upcoming session. Cancel or remove those sessions first, pick a later date, or switch to Rolling retention.",
   delete_project_before_data: "'Delete lab after' must be on or after 'Delete personal data after'.",
   last_admin: "Could not remove: at least one admin must remain.",
-  email_alias_not_allowed: "Please sign in with your regular email address without '+' aliases (e.g. name@domain, not name+1@domain).",
+  staff_identity_fixed: "Staff email and lab cannot be changed. Remove and add a new staff member instead.",
+  only_self_can_publish: "Only each staff member themselves can choose whether to appear on the public Lab contact page.",
+  email_alias_not_allowed: "Use a regular email address without '+' aliases (e.g. name@domain, not name+1@domain).",
+  loan_due_in_past: "Choose today or a future date for when you need the unit.",
   invite_required: "This lab is limited to invited participants. Switch to your invited email address, or ask the lab coordinator for access.",
   allowlist_empty: "Paste at least one valid email address (without '+' aliases).",
   allowlist_full: "The invite list can hold up to 2,000 email addresses.",
@@ -75,7 +79,7 @@ const MESSAGES: Record<string, string> = {
   not_team_unit: "Teammates can only be added to hardware configured as 1 team per unit.",
   cannot_add_self: "You are already the booker on this turn — no need to add yourself as a teammate.",
   already_in_team: "That person is already listed on this team booking.",
-  team_full: "This team booking has reached the maximum number of teammates for this hardware.",
+  team_full: "This team has already reached its maximum size.",
   teammate_overlapping_booking: "That teammate already has another active booking at the same time.",
   team_required: "This lab requires you to join or create a lab team before booking. Open My team first.",
   team_booking_limit: "Your team has already reached the maximum number of upcoming bookings allowed at once.",
@@ -84,6 +88,7 @@ const MESSAGES: Record<string, string> = {
   already_in_project_team: "You already belong to a team in this lab.",
   team_code_not_found: "No team matches that join code. Double-check the 6-character code from your teammate.",
   team_locked: "This team is locked and can no longer be edited by students. Contact lab staff if a change is needed.",
+  team_not_open: "That team is no longer open for classmates to join directly. Ask a member for their join code.",
   team_not_found: "That team was not found.",
   member_already_in_team: "That student email already belongs to a team in this lab.",
   invalid_team_name: "Enter a valid team name.",
@@ -92,6 +97,10 @@ const MESSAGES: Record<string, string> = {
   cancelled_email_partial: "Booking was cancelled, but not every teammate email could be delivered. Please double-check with the team.",
   admin_moved_email_failed: "Booking was moved to the new group, but the notification email could not be sent (mail service unavailable). Please notify the student directly.",
   admin_moved_email_partial: "Booking was moved to the new group, but not every teammate email could be delivered. Please double-check with the team.",
+  support_message_short: "Please write at least 10 characters describing the issue or question.",
+  support_rate_limited: "You've sent several reports recently. Wait an hour before sending another.",
+  support_unconfigured: "Support email is not configured on this server. Use the site Contact page instead.",
+  support_send_failed: "Could not send your report right now (mail service unavailable). Please try again or use the site Contact page.",
   unknown: "Something went wrong. Try again, or walk in — the lab is open to everyone.",
 };
 
@@ -100,10 +109,15 @@ export function messageFor(code: string | null | undefined): string {
   return MESSAGES[code] ?? MESSAGES.unknown;
 }
 
+/** Keys sorted longest-first so specific codes (e.g. hardware_booking_limit) never collide with shorter substrings (booking_limit). */
+const SORTED_MESSAGE_KEYS = Object.keys(MESSAGES).sort((a, b) => b.length - a.length);
+
 /** Extracts our rule code from a Postgres error message, if present. */
 export function ruleCode(error: { message?: string } | null | undefined): string {
-  const msg = error?.message ?? "";
-  const match = Object.keys(MESSAGES).find((k) => msg === k || msg.includes(k));
+  const msg = (error?.message ?? "").trim();
+  if (!msg) return "unknown";
+  if (Object.prototype.hasOwnProperty.call(MESSAGES, msg)) return msg;
+  const match = SORTED_MESSAGE_KEYS.find((k) => msg.includes(k));
   return match ?? "unknown";
 }
 
@@ -115,6 +129,10 @@ export const SUCCESS: Record<string, string> = {
   admin_moved_emailed_team: "Booking moved to the new group — notification emails sent to the student and listed teammates.",
   admin_moved_no_email: "Reservation moved to the new group (no student email attached).",
   booked: "Your booking is confirmed. No instant confirmation email is sent — you'll receive a reminder email the day before, and you can add it to your calendar or view it anytime in My bookings.",
+  booked_emailed: "Your booking is confirmed — a confirmation email has been sent, and you can view or manage it anytime in My bookings.",
+  booked_teammates_skipped: "Your booking is confirmed. One or more teammate emails were skipped (invalid, not eligible, overlapping, or team full) — review Team members below.",
+  reserved: "Seats reserved and added to the schedule.",
+  reserved_emailed: "Seats reserved — confirmation email sent to the student.",
   claimed: "Seat claimed and confirmed. No instant confirmation email is sent — you'll receive a reminder email the day before, and you can manage, move, or cancel it independently.",
   updated: "Booking updated.",
   unit_updated: "Specific unit updated.",
@@ -126,6 +144,7 @@ export const SUCCESS: Record<string, string> = {
   unwaitlisted: "Removed from the waitlist.",
   walkin: "Saved. Thanks, that helps us plan capacity.",
   saved: "Saved.",
+  saved_notified: "Saved. Affected students were emailed about the updated booking mode.",
   access_saved: "Access settings saved.",
   allowlist_added: "Invited email(s) added.",
   allowlist_removed: "Removed from invite list.",
@@ -145,13 +164,22 @@ export const SUCCESS: Record<string, string> = {
   holiday_added_booked_kept: "Holiday saved and unbooked recurring sessions removed. Sessions with active bookings were kept untouched — cancel or move them manually if needed.",
   holiday_removed: "Holiday removed.",
   teammate_added: "Teammate added to your team booking.",
+  teammate_added_some_skipped: "Teammate added, though one or more other addresses were skipped (invalid, overlapping, or already listed).",
   teammate_removed: "Teammate removed from this booking.",
   team_joined: "You've joined this team booking. It now appears in My bookings and you'll receive a reminder the day before.",
   team_left: "You've left that team booking.",
   team_created: "Team created! Share the join code with your teammates so they can join.",
+  team_created_some_skipped: "Team created! One or more teammate emails were skipped (already in another team or not eligible for this lab).",
+  admin_team_created: "Team created.",
+  admin_team_created_some_skipped: "Team created, though one or more member emails were skipped (invalid or already in another team).",
+  teams_imported_some_skipped: "Teams imported, though one or more member emails were skipped (invalid, duplicate, or already in another team).",
+  team_open_on: "Your team is now listed for classmates looking for a team (counts only — emails stay private).",
+  team_open_off: "Your team is now invite-only (teammates can still join with the code or when you add them).",
   team_joined_project: "You've joined the team! Any bookings made by your team will appear in My bookings.",
   team_member_added: "Member added to the team.",
   team_member_removed: "Member removed from the team.",
+  team_member_moved: "Student moved to the selected team.",
+  team_updated: "Team updated.",
   team_renamed: "Team name updated.",
   team_locked_ok: "Team locked. Only staff can change its members now.",
   team_unlocked_ok: "Team unlocked. Members can adjust it again.",
@@ -159,16 +187,17 @@ export const SUCCESS: Record<string, string> = {
   teams_unlocked_all: "All teams unlocked.",
   teams_imported: "Teams imported.",
   team_deleted: "Team deleted.",
+  support_sent: "Report sent to the platform operator — they can reply directly to your email address.",
   series_paused: "Recurring schedule paused. Existing sessions stay on the schedule.",
   series_resumed: "Recurring schedule resumed and upcoming sessions topped up.",
   series_stopped: "Recurring schedule stopped.",
-  project_removed: "Removed from Your projects. Your bookings are unchanged; open the project again to add it back.",
-  project_archived: "Project archived: closed for booking and no longer listed for students (its link still shows the schedule read-only). Restore it from the Archived tab.",
-  project_restored: "Project restored.",
-  project_deleted: "Project deleted with all its sessions, hardware and bookings.",
-  sandbox_created: "Your private sandbox lab is ready! Explore it as a user or admin — it auto-deletes after 7 days (adjustable in Admin → Settings).",
-  template_imported: "Lab imported from template as a Draft. Review the settings, hardware, and sessions, then switch it to Open when ready.",
-  project_created: "Project created as a Draft. Finish the details below, add hardware and sessions, then set the status to Open.",
+  project_removed: "Removed from Your labs. Your bookings are unchanged; open the lab again to add it back.",
+  project_archived: "Lab archived: closed for booking and no longer listed for students (its link still shows the schedule read-only).",
+  project_restored: "Lab restored.",
+  project_deleted: "Lab deleted with all its sessions, hardware and bookings.",
+  sandbox_created: "Your private sandbox lab is ready! Explore it as a user or admin — it auto-deletes after 7 days (adjustable in Admin → Advanced).",
+  template_imported: "Lab imported from template as a Draft. Review the settings, hardware, and sessions, then switch Lab status to Live when ready.",
+  project_created: "Lab created as a Draft. Finish the details below, add hardware and sessions, then switch Lab status to Live.",
   signedout: "You're signed out.",
   account_deleted: "Your account and all personal data have been permanently deleted.",
 };

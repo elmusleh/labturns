@@ -90,7 +90,7 @@ export function StaffCancelledBanner({
       <button
         type="button"
         onClick={dismiss}
-        className="-mr-1 -mt-1 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-lg font-bold leading-none text-bad opacity-75 transition hover:bg-bad/10 hover:opacity-100"
+        className="-mr-1 -mt-1 flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-lg font-bold leading-none text-bad transition hover:bg-bad/15"
         aria-label="Dismiss cancellation notice"
         title="Dismiss"
       >

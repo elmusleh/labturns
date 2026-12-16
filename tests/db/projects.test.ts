@@ -34,6 +34,7 @@ run("multiple projects (database)", () => {
   let sessionB = "";
   let turnB = "";
   let turnAatSameTime = "";
+  let turnAEndsAt = "";
   const users: { id: string; email: string; client: Client }[] = [];
   const created: string[] = [];
 
@@ -57,6 +58,7 @@ run("multiple projects (database)", () => {
       .eq("project_id", A).gt("starts_at", new Date().toISOString()).order("starts_at").limit(1).single();
     turnAatSameTime = aTurn!.id;
     const se = aTurn!.session as unknown as { starts_at: string; ends_at: string };
+    turnAEndsAt = se.ends_at;
 
     const { data: p, error } = await service.from("projects").insert({
       project_slug: `test-b-${tag}`, course_name: "Test project B", course_code: "TST-B", term_label: "Test",
@@ -168,7 +170,14 @@ run("multiple projects (database)", () => {
 
     // A limit of 1 in B ignores the booking in A.
     const v = await makeUser("limit");
-    const { data: laterA } = await service.from("turns").select("id").eq("project_id", A).gt("starts_at", new Date(Date.now() + 40 * 86_400_000).toISOString()).limit(1).single();
+    const { data: laterA } = await service
+      .from("turns")
+      .select("id")
+      .eq("project_id", A)
+      .gt("starts_at", turnAEndsAt)
+      .order("starts_at")
+      .limit(1)
+      .single();
     expect((await v.client.rpc("book_turn", { p_turn_id: laterA!.id, p_lab_id: null as unknown as string, p_kind: "solo" })).error).toBeNull();
     await service.from("projects").update({ max_upcoming_bookings: 1 }).eq("id", B);
     try {
@@ -209,7 +218,14 @@ run("multiple projects (database)", () => {
 
   it("never moves a booking into another project", async () => {
     const u = await makeUser("mover");
-    const { data: laterA } = await service.from("turns").select("id").eq("project_id", A).gt("starts_at", new Date(Date.now() + 41 * 86_400_000).toISOString()).limit(1).single();
+    const { data: laterA } = await service
+      .from("turns")
+      .select("id")
+      .eq("project_id", A)
+      .gt("starts_at", turnAEndsAt)
+      .order("starts_at", { ascending: false })
+      .limit(1)
+      .single();
     const b = await u.client.rpc("book_turn", { p_turn_id: laterA!.id, p_lab_id: null as unknown as string, p_kind: "solo" });
     expect(b.error).toBeNull();
     const { data: t } = await service.from("turns").select("starts_at").eq("id", turnB).single();

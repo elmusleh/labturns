@@ -40,11 +40,18 @@ async function projectRedirect(request: NextRequest): Promise<NextResponse | nul
  * database (RLS), never only here.
  */
 export async function proxy(request: NextRequest) {
-  // Redirect the legacy Vercel alias to the canonical custom domain, preserving path + query.
+  // Optional legacy hostname redirect configured via LEGACY_REDIRECT_HOSTS (comma-separated) -> SITE_URL.
   const host = (request.headers.get("host") ?? "").toLowerCase();
-  if (host === "mro-lab-booking.vercel.app") {
-    const dest = new URL(request.nextUrl.pathname + request.nextUrl.search, "https://labturns.mawqiei.net");
-    return NextResponse.redirect(dest, 308);
+  const legacyHosts = (process.env.LEGACY_REDIRECT_HOSTS ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  const canonicalSiteUrl = process.env.SITE_URL?.trim();
+  if (canonicalSiteUrl && legacyHosts.includes(host)) {
+    const dest = new URL(request.nextUrl.pathname + request.nextUrl.search, canonicalSiteUrl);
+    if (dest.host.toLowerCase() !== host) {
+      return NextResponse.redirect(dest, 308);
+    }
   }
 
   // A broken %-escape in the URL makes Next.js fail on the [project] segment with a 500; it's just "not found".

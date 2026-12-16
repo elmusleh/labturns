@@ -32,14 +32,14 @@ export async function projectForSegment(segment: string): Promise<Project | null
   return p && p.project_slug === segment ? p : null;
 }
 
-/** Base path of a booking's own project (signed email links carry no project in the URL); the default project otherwise. */
+/** Base path of a booking's own project (signed email links carry no project in the URL); "/" when unknown. */
 export async function bookingProjectPath(bookingId: string | null | undefined): Promise<string> {
   if (bookingId) {
     const { data } = await createAdminClient().from("bookings").select("project_id").eq("id", bookingId).maybeSingle();
     const project = data ? await getProjectById(data.project_id) : null;
     if (project) return projectHref(project.project_slug);
   }
-  return projectPath();
+  return "/";
 }
 
 /** Keeps a project on the signed-in student's home page ("Your projects"). Never fails the caller. */

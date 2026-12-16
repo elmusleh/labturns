@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 export type FaqItem = {
   q: string;
@@ -11,12 +11,18 @@ type Row = FaqItem & { key: number };
 
 /** Admin editor for adding, editing, reordering, and removing /guide FAQ items. */
 export function GuideFaqsEditor({ initial }: { initial: FaqItem[] }) {
+  const hiddenRef = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<Row[]>(() => initial.map((item, i) => ({ ...item, key: i + 1 })));
   const [nextKey, setNextKey] = useState(initial.length + 1);
+
+  const notifyDirty = () => {
+    hiddenRef.current?.dispatchEvent(new Event("input", { bubbles: true }));
+  };
 
   const add = () => {
     setRows((prev) => [...prev, { key: nextKey, q: "", a: "" }]);
     setNextKey((k) => k + 1);
+    notifyDirty();
   };
 
   const update = (key: number, field: "q" | "a", value: string) => {
@@ -25,6 +31,7 @@ export function GuideFaqsEditor({ initial }: { initial: FaqItem[] }) {
 
   const remove = (key: number) => {
     setRows((prev) => prev.filter((r) => r.key !== key));
+    notifyDirty();
   };
 
   const move = (idx: number, dir: -1 | 1) => {
@@ -36,6 +43,7 @@ export function GuideFaqsEditor({ initial }: { initial: FaqItem[] }) {
       copy.splice(target, 0, item);
       return copy;
     });
+    notifyDirty();
   };
 
   const serialized = JSON.stringify(
@@ -46,7 +54,7 @@ export function GuideFaqsEditor({ initial }: { initial: FaqItem[] }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <input type="hidden" name="guide_faqs" value={serialized} />
+      <input ref={hiddenRef} type="hidden" name="guide_faqs" value={serialized} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="muted text-sm">Shown as expandable items at the bottom of /guide. Empty items are ignored when saving.</p>
         <button type="button" onClick={add} className="btn-secondary btn-sm">
@@ -71,7 +79,7 @@ export function GuideFaqsEditor({ initial }: { initial: FaqItem[] }) {
                     disabled={idx === 0}
                     aria-label={`Move question ${idx + 1} up`}
                     title="Move up"
-                    className="btn-secondary !min-h-8 !w-8 !p-0 text-xs disabled:opacity-40"
+                    className="btn-secondary !min-h-10 !w-10 !p-0 text-xs disabled:opacity-40 sm:!min-h-8 sm:!w-8"
                   >
                     ↑
                   </button>
@@ -81,7 +89,7 @@ export function GuideFaqsEditor({ initial }: { initial: FaqItem[] }) {
                     disabled={idx === rows.length - 1}
                     aria-label={`Move question ${idx + 1} down`}
                     title="Move down"
-                    className="btn-secondary !min-h-8 !w-8 !p-0 text-xs disabled:opacity-40"
+                    className="btn-secondary !min-h-10 !w-10 !p-0 text-xs disabled:opacity-40 sm:!min-h-8 sm:!w-8"
                   >
                     ↓
                   </button>
@@ -90,7 +98,7 @@ export function GuideFaqsEditor({ initial }: { initial: FaqItem[] }) {
                     onClick={() => remove(r.key)}
                     aria-label={`Remove question ${idx + 1}`}
                     title="Remove question"
-                    className="btn-danger !min-h-8 !w-8 !p-0"
+                    className="btn-danger !min-h-10 !w-10 !p-0 sm:!min-h-8 sm:!w-8"
                   >
                     <svg
                       aria-hidden="true"

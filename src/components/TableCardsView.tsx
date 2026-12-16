@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Icon } from "@/components/Icon";
 
 export type TableCardParticipant = {
   name: string;
@@ -30,37 +31,45 @@ type SessionOption = {
   label: string;
 };
 
-type CardStyle = "flat" | "tent";
+export type LabDayViewMode = "sheet" | "flat" | "tent";
 type PrivacyMode = "names_and_emails" | "names_only" | "anonymous";
 
 /**
- * Interactive print preview & toolbar for cut-out / foldable bench cards (Group A, B, C, D…).
+ * Unified Lab-day sheet (paperless phone view + 1-page A4 print roster) and
+ * Printable Table / Tent Cards (Group A, B, C, D…) workspace.
  * Everything inside `.no-print` disappears automatically when printing or saving to PDF.
  */
 export function TableCardsView({
   base,
   courseLabel,
+  sessionTitle,
   sessions,
   selectedSessionId,
+  initialView = "flat",
   cards,
 }: {
   base: string;
   courseLabel: string;
+  sessionTitle: string;
   sessions: SessionOption[];
   selectedSessionId: string;
+  initialView?: LabDayViewMode;
   cards: TableCardItem[];
 }) {
   const router = useRouter();
   const hasBooked = cards.some((c) => !c.isEmpty);
 
+  const [viewMode, setViewMode] = useState<LabDayViewMode>(initialView);
   const [slotFilter, setSlotFilter] = useState<string>("all");
   const [hwFilter, setHwFilter] = useState<string>("all");
-  const [cardStyle, setCardStyle] = useState<CardStyle>("flat");
   const [privacy, setPrivacy] = useState<PrivacyMode>("names_and_emails");
   const [includeEmpty, setIncludeEmpty] = useState<boolean>(!hasBooked);
+  const [searchQuery, setSearchQuery] = useState<string>("");
 
   const timeSlots = useMemo(() => [...new Set(cards.map((c) => c.timeRange))], [cards]);
   const hardwareList = useMemo(() => [...new Set(cards.map((c) => c.hardware))].sort(), [cards]);
+
+  const query = searchQuery.trim().toLowerCase();
 
   const visibleCards = useMemo(
     () =>
@@ -68,28 +77,82 @@ export function TableCardsView({
         if (!includeEmpty && c.isEmpty) return false;
         if (slotFilter !== "all" && c.timeRange !== slotFilter) return false;
         if (hwFilter !== "all" && c.hardware !== hwFilter) return false;
+        if (query) {
+          const matchesGroup =
+            c.letter.toLowerCase() === query ||
+            `group ${c.letter.toLowerCase()}`.includes(query);
+          const matchesHw =
+            c.hardware.toLowerCase().includes(query) ||
+            c.kitLabel.toLowerCase().includes(query);
+          const matchesPerson = c.participants.some(
+            (p) =>
+              p.name.toLowerCase().includes(query) ||
+              p.email.toLowerCase().includes(query) ||
+              (p.note ?? "").toLowerCase().includes(query),
+          );
+          if (!matchesGroup && !matchesHw && !matchesPerson) return false;
+        }
         return true;
       }),
-    [cards, includeEmpty, slotFilter, hwFilter],
+    [cards, includeEmpty, slotFilter, hwFilter, query],
   );
 
-  const renderParticipants = (c: TableCardItem) => {
+  // Group visible benches by time slot for the Lab-day sheet view.
+  const groupedBySlot = useMemo(() => {
+    const map = new Map<string, TableCardItem[]>();
+    for (const c of visibleCards) {
+      map.set(c.timeRange, [...(map.get(c.timeRange) ?? []), c]);
+    }
+    return [...map.entries()];
+  }, [visibleCards]);
+
+  // Booked count per time slot for quick thumb-tappable slot chips on mobile.
+  const slotBookedCounts = useMemo(() => {
+    const counts = new Map<string, { booked: number; total: number }>();
+    for (const c of cards) {
+      const cur = counts.get(c.timeRange) ?? { booked: 0, total: 0 };
+      cur.total += 1;
+      if (!c.isEmpty) cur.booked += 1;
+      counts.set(c.timeRange, cur);
+    }
+    return counts;
+  }, [cards]);
+
+  const excelHref = `${base}/admin/export?format=xlsx&scope=all&session=${encodeURIComponent(selectedSessionId)}${
+    privacy === "anonymous" ? "&anonymous=1" : ""
+  }`;
+
+  const renderParticipants = (c: TableCardItem, compact = false) => {
     if (privacy === "anonymous") {
       return (
-        <p className="mt-3 text-xs italic text-muted">
-          Reusable table sign · Check the schedule or QR code for your assigned group letter.
+        <p className={`${compact ? "text-xs" : "mt-3 text-xs"} italic text-muted`}>
+          {compact
+            ? "Names hidden (anonymous mode)"
+            : "Reusable table sign · Check the schedule or QR code for your assigned group letter."}
         </p>
       );
     }
     if (c.isEmpty || c.participants.length === 0) {
       return (
-        <p className="mt-3 rounded-lg border border-dashed border-line-strong px-3 py-2 text-sm font-medium text-muted">
+        <p
+          className={
+            compact
+              ? "muted text-xs italic"
+              : "mt-3 rounded-lg border border-dashed border-line-strong px-3 py-2 text-sm font-medium text-muted"
+          }
+        >
           Open / Walk-in bench
         </p>
       );
     }
     return (
-      <ul className="mt-3 flex flex-col gap-1.5 border-t border-line pt-2.5 text-left">
+      <ul
+        className={
+          compact
+            ? "flex flex-col gap-1 text-left"
+            : "mt-3 flex flex-col gap-1.5 border-t border-line pt-2.5 text-left"
+        }
+      >
         {c.participants.map((p, i) => (
           <li key={`${p.email}-${i}`} className="flex flex-col leading-snug">
             {p.role === "reserved" ? (
@@ -98,7 +161,7 @@ export function TableCardsView({
               </span>
             ) : privacy === "names_only" ? (
               <span className="text-sm font-semibold text-fg">
-                {p.name || p.email}
+                {p.name || "Booked student"}
                 {p.role === "teammate" && <span className="muted ml-1.5 text-[11px] font-normal">(team)</span>}
               </span>
             ) : (
@@ -116,17 +179,72 @@ export function TableCardsView({
     );
   };
 
+  const segBtn = (active: boolean) =>
+    `min-h-10 sm:min-h-8 cursor-pointer rounded-md border px-3 py-1.5 transition-colors whitespace-nowrap ${
+      active ? "border-accent/50 bg-accent-soft text-accent shadow-[var(--shadow-xs)]" : "border-transparent muted hover:text-fg"
+    }`;
+
   return (
     <div className="flex flex-col gap-6">
       {/* Toolbar — hidden on print */}
-      <section className="card no-print flex flex-col gap-4" aria-label="Table card options">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="card no-print flex flex-col gap-4" aria-label="Lab-day view and print options">
+        {/* Top bar: 3-way view mode + primary Print / Excel actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg border border-line-strong bg-surface-muted p-0.5 text-xs font-semibold" role="group" aria-label="Layout view">
+            <button
+              type="button"
+              aria-pressed={viewMode === "sheet"}
+              onClick={() => setViewMode("sheet")}
+              className={segBtn(viewMode === "sheet")}
+            >
+              Lab-day sheet
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "flat"}
+              onClick={() => setViewMode("flat")}
+              className={segBtn(viewMode === "flat")}
+            >
+              Cut-out cards (2×2)
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "tent"}
+              onClick={() => setViewMode("tent")}
+              className={segBtn(viewMode === "tent")}
+            >
+              Foldable tent cards
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <a href={excelHref} className="btn-secondary btn-sm">
+              Excel (.xlsx)
+            </a>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              disabled={visibleCards.length === 0}
+              className="btn btn-sm"
+            >
+              <Icon name="print" className="h-3.5 w-3.5" />
+              Print / Save PDF
+            </button>
+          </div>
+        </div>
+
+        {/* Filters row */}
+        <div className="grid grid-cols-1 gap-3 border-t border-line pt-3.5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="label text-xs" htmlFor="cards-session">Session</label>
             <select
               id="cards-session"
               value={selectedSessionId}
-              onChange={(e) => router.push(`${base}/admin/cards?session=${encodeURIComponent(e.target.value)}`)}
+              onChange={(e) =>
+                router.push(
+                  `${base}/admin/cards?session=${encodeURIComponent(e.target.value)}&view=${encodeURIComponent(viewMode)}`,
+                )
+              }
               className="field !min-h-10 !py-1.5 text-sm"
             >
               {sessions.map((s) => (
@@ -175,36 +293,26 @@ export function TableCardsView({
             >
               <option value="names_and_emails">Names + emails</option>
               <option value="names_only">Names only (from email)</option>
-              <option value="anonymous">Anonymous (reusable cards)</option>
+              <option value="anonymous">Anonymous (reusable)</option>
             </select>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5 text-xs font-semibold" role="group" aria-label="Card layout">
-              <button
-                type="button"
-                aria-pressed={cardStyle === "flat"}
-                onClick={() => setCardStyle("flat")}
-                className={`cursor-pointer rounded-md px-3 py-1.5 transition-colors ${
-                  cardStyle === "flat" ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
-                }`}
-              >
-                Cut-out cards (2×2)
-              </button>
-              <button
-                type="button"
-                aria-pressed={cardStyle === "tent"}
-                onClick={() => setCardStyle("tent")}
-                className={`cursor-pointer rounded-md px-3 py-1.5 transition-colors ${
-                  cardStyle === "tent" ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
-                }`}
-              >
-                Foldable tent cards
-              </button>
-            </div>
+        {/* Quick search + include empty toggle (super handy on phone in the lab) */}
+        <div className="flex flex-col gap-3 border-t border-line pt-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
+            <label className="sr-only" htmlFor="cards-search">Search student, group letter, or hardware</label>
+            <input
+              id="cards-search"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search student, Group A–Z, or hardware…"
+              className="field !min-h-9 !py-1 text-sm"
+            />
+          </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
             <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold">
               <input
                 type="checkbox"
@@ -214,33 +322,164 @@ export function TableCardsView({
               />
               Include empty / walk-in benches
             </label>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="muted text-xs tabular-nums">
-              {visibleCards.length} {visibleCards.length === 1 ? "card" : "cards"}
+            <span className="muted text-xs font-semibold tabular-nums">
+              {visibleCards.length} {visibleCards.length === 1 ? "bench" : "benches"}
             </span>
+          </div>
+        </div>
+
+        {/* Thumb-friendly time-slot tabs in Lab-day sheet mode when a session has multiple turns */}
+        {viewMode === "sheet" && timeSlots.length > 1 && (
+          <div className="flex flex-wrap gap-1.5 border-t border-line pt-3" role="group" aria-label="Quick time-slot filter">
             <button
               type="button"
-              onClick={() => window.print()}
-              disabled={visibleCards.length === 0}
-              className="btn btn-sm"
+              onClick={() => setSlotFilter("all")}
+              aria-pressed={slotFilter === "all"}
+              className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                slotFilter === "all"
+                  ? "border-accent bg-accent text-accent-fg"
+                  : "border-line-strong bg-surface text-fg hover:border-accent"
+              }`}
             >
-              Print / Save PDF
+              All slots
             </button>
+            {timeSlots.map((slot) => {
+              const stats = slotBookedCounts.get(slot);
+              const active = slotFilter === slot;
+              return (
+                <button
+                  key={slot}
+                  type="button"
+                  onClick={() => setSlotFilter(slot)}
+                  aria-pressed={active}
+                  className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold tabular-nums transition-colors ${
+                    active
+                      ? "border-accent bg-accent text-accent-fg"
+                      : "border-line-strong bg-surface text-fg hover:border-accent"
+                  }`}
+                >
+                  {slot}
+                  {stats && (
+                    <span className={`ml-1.5 ${active ? "opacity-90" : "text-muted"}`}>
+                      {stats.booked}/{stats.total}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-        </div>
+        )}
       </section>
 
-      {/* Printable cards grid */}
+      {/* Output area */}
       {visibleCards.length === 0 ? (
         <div className="card no-print py-10 text-center">
-          <p className="font-semibold">No table cards match these filters</p>
+          <p className="font-semibold">No benches match these filters</p>
           <p className="muted mt-1 text-sm">
-            Try enabling &ldquo;Include empty / walk-in benches&rdquo; or picking another session.
+            {query
+              ? "Try clearing your search or enabling empty benches."
+              : "Try enabling “Include empty / walk-in benches” or picking another session."}
           </p>
         </div>
-      ) : cardStyle === "flat" ? (
+      ) : viewMode === "sheet" ? (
+        /* Paperless phone roster + 1-page A4 print sheet */
+        <div className="lab-day-sheet flex flex-col gap-5">
+          {/* Compact print-only document header */}
+          <div className="hidden border-b-2 border-black pb-2 print:block">
+            <p className="text-xs font-bold uppercase tracking-widest">{courseLabel}</p>
+            <h1 className="text-xl font-black">{sessionTitle}</h1>
+          </div>
+
+          {groupedBySlot.map(([slotRange, items]) => {
+            const bookedCount = items.filter((i) => !i.isEmpty).length;
+            const totalPeople = items.reduce((n, i) => n + i.seatsTaken, 0);
+            const first = items[0];
+            return (
+              <section key={slotRange} className="flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-1.5 print:border-black/40">
+                  <h2 className="text-base font-extrabold tabular-nums">
+                    {slotRange}
+                    {first?.room && <span className="muted ml-2 text-xs font-medium">· {first.room}</span>}
+                  </h2>
+                  <span className="muted text-xs font-semibold tabular-nums">
+                    {bookedCount}/{items.length} benches · {totalPeople} {totalPeople === 1 ? "seat" : "seats"} booked
+                  </span>
+                </div>
+
+                {/* Mobile & tablet cards (hidden on desktop/print where crisp table takes over) */}
+                <ul className="flex flex-col gap-2.5 sm:hidden print:hidden">
+                  {items.map((c) => (
+                    <li
+                      key={c.turnId}
+                      className={`card !p-3.5 flex items-start gap-3 ${c.isEmpty ? "border-dashed opacity-75" : ""}`}
+                    >
+                      <span
+                        className={`flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl font-display text-xl font-black leading-none ${
+                          c.isEmpty
+                            ? "border border-dashed border-line-strong bg-surface-muted text-muted"
+                            : "bg-accent text-accent-fg"
+                        }`}
+                      >
+                        {c.letter}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <p className="font-bold text-fg">
+                            {c.hardware} <span className="muted text-xs font-semibold">· {c.kitLabel}</span>
+                          </p>
+                          <span className="muted text-xs font-semibold tabular-nums">
+                            {c.seatsTaken}/{c.capacity}
+                          </span>
+                        </div>
+                        <div className="mt-1.5">{renderParticipants(c, true)}</div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                {/* Desktop & A4 print table */}
+                <div className="hidden overflow-hidden rounded-xl border border-line bg-surface sm:block print:block print:rounded-none print:border-black/60">
+                  <table className="w-full border-collapse text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-line bg-surface-muted/60 text-xs font-semibold uppercase tracking-wider text-muted print:border-black/50 print:bg-transparent print:text-black">
+                        <th className="w-20 px-3.5 py-2">Group</th>
+                        <th className="w-56 px-3.5 py-2">Hardware &amp; unit</th>
+                        <th className="px-3.5 py-2">Participants</th>
+                        <th className="w-20 px-3.5 py-2 text-right">Seats</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line print:divide-black/30">
+                      {items.map((c) => (
+                        <tr key={c.turnId} className={`table-card align-top ${c.isEmpty ? "opacity-75 print:opacity-100" : ""}`}>
+                          <td className="px-3.5 py-2.5">
+                            <span
+                              className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 font-display text-base font-black ${
+                                c.isEmpty
+                                  ? "border border-dashed border-line-strong text-muted print:border-black/40 print:text-black"
+                                  : "bg-accent text-accent-fg print:border print:border-black print:bg-transparent print:text-black"
+                              }`}
+                            >
+                              {c.letter}
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <p className="font-semibold text-fg">{c.hardware}</p>
+                            <p className="muted text-xs">{c.kitLabel}</p>
+                          </td>
+                          <td className="px-3.5 py-2.5">{renderParticipants(c, true)}</td>
+                          <td className="px-3.5 py-2.5 text-right text-xs font-semibold tabular-nums text-muted print:text-black">
+                            {c.seatsTaken}/{c.capacity}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      ) : viewMode === "flat" ? (
         <div className="table-cards-grid grid grid-cols-1 gap-4 sm:grid-cols-2 print:grid-cols-2 print:gap-3">
           {visibleCards.map((c) => (
             <article

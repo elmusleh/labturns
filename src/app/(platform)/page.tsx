@@ -228,7 +228,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   const createHref = user ? "/new" : "/login?next=%2Fnew";
 
   const openForm = (
-    <form id="open-project" action={openProjectByCode} className="flex min-w-0 grow flex-col gap-1.5">
+    <form id="open-project" action={openProjectByCode} className="flex min-w-0 grow flex-col gap-2">
       <label className="sr-only" htmlFor="code">Lab code or link</label>
       <div className="flex items-stretch gap-2">
         <input
@@ -245,22 +245,23 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
           spellCheck={false}
         />
         <PasteButton targetId="code" />
-        {openTurnstileSiteKey ? (
-          <HumanCheckButton
-            siteKey={openTurnstileSiteKey}
-            pendingLabel="…"
-            className="btn shrink-0 !w-11 !px-0"
-            ariaLabel="Open lab"
-            title="Open lab"
-          >
-            <Icon name="arrowRight" className="h-5 w-5" />
-          </HumanCheckButton>
-        ) : (
+        {!openTurnstileSiteKey && (
           <SubmitButton pendingLabel="…" className="btn shrink-0 !w-11 !px-0" ariaLabel="Open lab" title="Open lab">
             <Icon name="arrowRight" className="h-5 w-5" />
           </SubmitButton>
         )}
       </div>
+      {openTurnstileSiteKey && (
+        <div className="flex flex-col gap-2">
+          <HumanCheckButton
+            siteKey={openTurnstileSiteKey}
+            pendingLabel="Opening…"
+            className="btn w-full sm:w-auto sm:self-start"
+          >
+            Open lab →
+          </HumanCheckButton>
+        </div>
+      )}
       <p id="code-hint" className="muted text-xs">Have a lab code or link from your course? Paste it here.</p>
     </form>
   );
@@ -364,7 +365,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
           {memberOf.has(p.id) && !manages && (
             <form action={removeMyProject} className="ml-auto">
               <input type="hidden" name="projectId" value={p.id} />
-              <button type="submit" className="muted text-xs underline-offset-2 hover:underline">Remove</button>
+              <button type="submit" className="muted inline-flex min-h-10 cursor-pointer items-center px-2 text-xs underline-offset-2 hover:underline sm:min-h-0 sm:px-0">Remove</button>
             </form>
           )}
         </div>

@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth";
 import { invalidateScheduleCache } from "@/lib/cache";
 import { extractEmails, hasPlusAlias, isAllowedForProject } from "@/lib/domain";
+import { env } from "@/lib/env";
 import { getLabAccess } from "@/lib/public";
 import { ruleCode } from "@/lib/errors";
 import {
@@ -22,8 +23,11 @@ import { projectPath, rememberProject, requireProject } from "@/lib/project";
 
 const uuid = z.uuid();
 const back = (path: string, params: Record<string, string>) => {
+  const hashIdx = path.indexOf("#");
+  const basePath = hashIdx >= 0 ? path.slice(0, hashIdx) : path;
+  const hash = hashIdx >= 0 ? path.slice(hashIdx) : "";
   const q = new URLSearchParams(params).toString();
-  return `${path}${path.includes("?") ? "&" : "?"}${q}`;
+  return `${basePath}${basePath.includes("?") ? "&" : "?"}${q}${hash}`;
 };
 /** A same-site return path from the form; the project's My bookings page otherwise. */
 const safeReturn = async (v: FormDataEntryValue | null) => {
@@ -45,7 +49,7 @@ const bookingFields = z.object({
   letter: z.string().regex(/^[A-Z]{1,2}$/),
   hardwareId: uuid,
   kitId: uuid.or(z.literal("")).default(""),
-  seats: z.coerce.number().int().min(1).max(20).default(1),
+  seats: z.coerce.number().int().min(1).max(50).default(1),
 });
 
 /**
@@ -59,7 +63,7 @@ export async function bookGroup(formData: FormData) {
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
   const d = parsed.data;
-  if (!(await sessionInProject(d.sessionId))) redirect(back(ret, { error: "group_not_found" }));
+  if (!(await sessionInProject(d.sessionId))) redirect(await projectPath("/?error=turn_not_found"));
 
   const supabase = await createClient();
   const bookingArgs = {
@@ -82,16 +86,19 @@ export async function bookGroup(formData: FormData) {
 
   // Optional teammate emails submitted during a team_unit booking.
   const rawTeammates = String(formData.get("teammates") ?? "").trim();
+  let skippedTeammates = 0;
   if (rawTeammates && bookingId) {
-    const { valid } = extractEmails(rawTeammates);
+    const { valid, invalid } = extractEmails(rawTeammates);
+    skippedTeammates += invalid.length;
     const addedMemberIds: string[] = [];
     for (const email of valid.slice(0, 20)) {
       if (email === user.email.toLowerCase()) continue;
-      const { data: memberId } = await supabase.rpc("add_booking_member", {
+      const { data: memberId, error: memberErr } = await supabase.rpc("add_booking_member", {
         p_booking_id: bookingId,
         p_email: email,
       });
-      if (memberId) addedMemberIds.push(memberId);
+      if (memberErr || !memberId) skippedTeammates += 1;
+      else addedMemberIds.push(memberId);
     }
     if (addedMemberIds.length > 0) {
       await notifyTeammatesAdded(bookingId, addedMemberIds);
@@ -101,8 +108,14 @@ export async function bookGroup(formData: FormData) {
   const added = await topUpSeriesForSession(d.sessionId);
   invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
   await sendBookingConfirmation(bookingId);
+  const okCode =
+    skippedTeammates > 0
+      ? "booked_teammates_skipped"
+      : env.sendBookingConfirmations()
+        ? "booked_emailed"
+        : "booked";
   const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
-  redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=booked` : "/me?ok=booked"));
+  redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=${okCode}` : `/me?ok=${okCode}`));
 }
 
 /** Move a booking to another time, group or hardware in one step (the old one is kept if the move fails). */
@@ -112,7 +125,7 @@ export async function moveBooking(formData: FormData) {
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
   const d = parsed.data;
-  if (!(await sessionInProject(d.sessionId))) redirect(back(ret, { error: "group_not_found" }));
+  if (!(await sessionInProject(d.sessionId))) redirect(await projectPath("/?error=turn_not_found"));
 
   const supabase = await createClient();
   const { data: oldMembers } = await createAdminClient()
@@ -131,14 +144,21 @@ export async function moveBooking(formData: FormData) {
   const added = await topUpSeriesForSession(d.sessionId);
   invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
   await clearMatchingWaitlist(user.id, project.id, d.hardwareId, d.sessionId, d.at);
+  const { data: carriedMembers } = bookingId
+    ? await createAdminClient().from("booking_members").select("email").eq("booking_id", bookingId)
+    : { data: [] };
+  const carriedSet = new Set((carriedMembers ?? []).map((m) => m.email.toLowerCase()));
+  const oldList = (oldMembers ?? []).map((m) => m.email.toLowerCase());
+  const retained = oldList.filter((e) => carriedSet.has(e));
+  const dropped = oldList.filter((e) => !carriedSet.has(e));
   await Promise.all([
     notifyWaitlistForBooking(d.moveId, user.id),
-    notifyTeammatesOfChange(
-      d.moveId,
-      (oldMembers ?? []).map((m) => m.email),
-      "moved",
-      bookingId ?? undefined,
-    ),
+    retained.length > 0
+      ? notifyTeammatesOfChange(d.moveId, retained, "moved", bookingId ?? undefined)
+      : Promise.resolve(),
+    dropped.length > 0
+      ? notifyTeammatesOfChange(d.moveId, dropped, "cancelled")
+      : Promise.resolve(),
   ]);
   const { data: b } = await supabase.from("bookings").select("turn_id").eq("id", bookingId).single();
   redirect(await projectPath(b ? `/book/turn/${b.turn_id}?ok=moved` : "/me?ok=moved"));
@@ -157,13 +177,14 @@ export async function changeBookingUnit(formData: FormData) {
   });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
   invalidateScheduleCache((await requireProject()).id);
-  redirect(back(ret, { ok: "unit_updated" }));
+  const { data: updated } = await supabase.from("bookings").select("turn_id").eq("id", parsed.data.bookingId).maybeSingle();
+  redirect(updated ? await projectPath(`/book/turn/${updated.turn_id}?ok=unit_updated`) : back(ret, { ok: "unit_updated" }));
 }
 
 /** Change how many people a booking is for (1 = just me). */
 export async function updateBooking(formData: FormData) {
   const user = await requireUser();
-  const parsed = z.object({ bookingId: uuid, seats: z.coerce.number().int().min(1).max(20) }).safeParse(Object.fromEntries(formData));
+  const parsed = z.object({ bookingId: uuid, seats: z.coerce.number().int().min(1).max(50) }).safeParse(Object.fromEntries(formData));
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
   const supabase = await createClient();
@@ -230,12 +251,14 @@ export async function addBookingTeammate(formData: FormData) {
   const supabase = await createClient();
   const addedIds: string[] = [];
   let firstError: string | null = null;
+  let skipped = invalid.length;
   for (const email of valid.slice(0, 10)) {
     const { data: memberId, error } = await supabase.rpc("add_booking_member", {
       p_booking_id: bookingId.data,
       p_email: email,
     });
     if (error) {
+      skipped += 1;
       if (!firstError) firstError = ruleCode(error);
     } else if (memberId) {
       addedIds.push(memberId);
@@ -245,7 +268,7 @@ export async function addBookingTeammate(formData: FormData) {
     redirect(back(ret, { error: firstError ?? "unknown" }));
   }
   if (user) await notifyTeammatesAdded(bookingId.data, addedIds);
-  redirect(back(ret, { ok: "teammate_added" }));
+  redirect(back(ret, { ok: skipped > 0 ? "teammate_added_some_skipped" : "teammate_added" }));
 }
 
 /** Remove a teammate from a booking (owner removes teammate, or teammate leaves on their own). */

@@ -33,6 +33,14 @@ export function AdminCancelBookingModal({
     ref.current?.showModal();
   };
 
+  const handleAction = async (formData: FormData) => {
+    try {
+      await action(formData);
+    } finally {
+      ref.current?.close();
+    }
+  };
+
   return (
     <>
       <button
@@ -40,7 +48,7 @@ export function AdminCancelBookingModal({
         onClick={open}
         aria-label="Cancel booking"
         title="Cancel booking"
-        className="btn-danger !min-h-9 !w-9 !p-0"
+        className="btn-danger !min-h-10 !w-10 !p-0 sm:!min-h-9 sm:!w-9"
       >
         <svg
           aria-hidden="true"
@@ -67,7 +75,7 @@ export function AdminCancelBookingModal({
         }}
         className="m-auto max-h-[94dvh] w-[min(92vw,30rem)] overflow-hidden rounded-2xl border-2 border-line-strong/85 bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/55 backdrop:backdrop-blur-[2px]"
       >
-        <form action={action} className="flex max-h-[92vh] flex-col">
+        <form action={handleAction} className="flex max-h-[92vh] flex-col">
           <input type="hidden" name="bookingId" value={bookingId} />
           <input type="hidden" name="return" value={returnTo} />
 
@@ -80,7 +88,7 @@ export function AdminCancelBookingModal({
               type="button"
               onClick={() => ref.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
             >
               ×
             </button>

@@ -101,12 +101,22 @@ export function ScheduleViewSwitch() {
         onClick={(e) => {
           if (e.target === dialog.current) dialog.current?.close();
         }}
-        className="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/40"
+        className="m-auto max-h-[90dvh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/40"
       >
         <div className="flex flex-col gap-5 p-5">
-          <div>
-            <h2 id={titleId} className="text-xl font-semibold">Schedule view</h2>
-            <p className="muted mt-1 text-sm">Saved automatically on this device.</p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 id={titleId} className="text-xl font-semibold">Schedule view</h2>
+              <p className="muted mt-1 text-sm">Saved automatically on this device.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => dialog.current?.close()}
+              aria-label="Close"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
+            >
+              ×
+            </button>
           </div>
 
           <div className="flex flex-col gap-2">

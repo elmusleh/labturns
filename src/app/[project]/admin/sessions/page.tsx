@@ -27,7 +27,7 @@ import {
   parseMultiParam,
   shouldShowPageSize,
 } from "@/lib/admin-prefs";
-import { describeRecurrence } from "@/lib/recurrence";
+import { describeRecurrence, matchingHoliday } from "@/lib/recurrence";
 import { summarizeHardwareSelection, type HardwareOption } from "@/lib/hardware-selection";
 import { isSeriesCappedByRetention } from "@/lib/retention";
 import { normaliseSessionTypes, sessionKindBadgeClass, sessionKindLabel, splitGroupName } from "@/lib/schedule";
@@ -126,7 +126,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
     supabase.from("project_staff").select("email, title, room").eq("project_id", project.id).order("added_at"),
   ]);
   const holidays = holidayRows ?? [];
-  const holidayRanges = holidays.map((h) => ({ start: h.start_date, end: h.end_date }));
+  const holidayRanges = holidays.map((h) => ({ start: h.start_date, end: h.end_date, label: h.label }));
   // Session contact suggestions: "Lab assistant · email (B 1.23)". Admin-only page, so all staff are offered.
   const contactSuggestions = (staffRows ?? []).map(
     (m) => `${m.title ? `${m.title} · ` : ""}${m.email}${m.room ? ` (${m.room})` : ""}`.slice(0, 160),
@@ -196,6 +196,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
     }
   }
 
+  const totalSessions = upcomingTotal + pastTotal;
   const knownRooms = [...roomSet];
   const rollingTarget = project.schedule_open_sessions_limit ?? DEFAULT_OPEN_SESSIONS_LIMIT;
 
@@ -280,7 +281,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
           <>
             <HolidaysModal holidays={holidays} today={today} addAction={addHoliday} deleteAction={deleteHoliday} />
             <SessionSettingsModal
-              defaults={{ turnMinutes: project.turn_minutes, gapMinutes: project.default_gap_minutes }}
+              openSessionsLimit={project.schedule_open_sessions_limit}
               saveDefaultsAction={saveSessionDefaults}
               types={savedTypes.map((label) => ({
                 label,
@@ -301,7 +302,6 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
               rollingLimit={project.schedule_open_sessions_limit}
               sessionTypes={savedTypes}
               knownRooms={knownRooms}
-              settingsHref={`${base}/admin/settings#schedule_open_sessions_limit`}
               retentionMode={project.retention_mode}
               deleteAfter={project.delete_after}
               timezone={tz}
@@ -317,14 +317,13 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
         <section className="flex flex-col gap-3" aria-labelledby="recurring">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id="recurring" className="text-xl font-semibold">Recurring schedules</h2>
+              <h2 id="recurring" className="scroll-mt-36 text-xl font-semibold sm:scroll-mt-28">Recurring schedules</h2>
               <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
                 {seriesList.length}
               </span>
             </div>
             <p className="muted text-xs">
-              Rolling queue keeps up to <b className="text-fg">{rollingTarget} open sessions</b> ahead ·{" "}
-              <Link className="link" href={`${base}/admin/settings#schedule_open_sessions_limit`}>Change in Settings</Link>
+              Rolling queue keeps up to <b className="text-fg">{rollingTarget} open sessions</b> ahead (adjustable in <b className="text-fg">Session settings</b>)
             </p>
           </div>
           <ul className="flex flex-col gap-3">
@@ -335,7 +334,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
               const kindLabel = sessionKindLabel(sr.kind);
               const srHw = summarizeHardwareSelection(sr.included_group_ids, hardwareGroups);
               return (
-                <li key={sr.id} className="card flex flex-col gap-3">
+                <li key={sr.id} id={`series-${sr.id}`} className="card flex scroll-mt-36 flex-col gap-3 sm:scroll-mt-28">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-col gap-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -378,7 +377,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                       {isSeriesCappedByRetention(sr, project.retention_mode, project.delete_after) && (
                         <p className="muted text-xs">
                           Stops at data deletion date (<b className="text-fg">{project.delete_after}</b>) ·{" "}
-                          <Link className="link" href={`${base}/admin/settings#s-schedule`}>Extend or switch to Rolling in Settings</Link>
+                          <Link className="link" href={`${base}/admin/advanced#s-retention`}>Extend or switch to Rolling in Advanced</Link>
                         </p>
                       )}
                     </div>
@@ -413,7 +412,6 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         upcomingCount={upcomingCount}
                         upcomingBookedCount={upcomingBookedCount}
                         defaultTurnMinutes={project.turn_minutes}
-                        defaultGapMinutes={project.default_gap_minutes}
                         retentionMode={project.retention_mode}
                         deleteAfter={project.delete_after}
                         timezone={tz}
@@ -422,6 +420,40 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         sessionTypes={savedTypes}
                         knownRooms={knownRooms}
                         hardwareGroups={hardwareGroups}
+                      />
+                      <AddSessionModal
+                        contactSuggestions={contactSuggestions}
+                        action={addSession}
+                        defaultDate={today}
+                        defaultTurnMinutes={project.turn_minutes}
+                        defaultGapMinutes={project.default_gap_minutes}
+                        availableUnits={availableUnits ?? 0}
+                        hardwareGroups={hardwareGroups}
+                        rollingLimit={project.schedule_open_sessions_limit}
+                        sessionTypes={savedTypes}
+                        knownRooms={knownRooms}
+                        retentionMode={project.retention_mode}
+                        deleteAfter={project.delete_after}
+                        timezone={tz}
+                        holidays={holidayRanges}
+                        triggerLabel="Duplicate"
+                        triggerClassName="btn-secondary btn-sm"
+                        triggerIcon="copy"
+                        dialogTitle="Duplicate recurring schedule"
+                        initial={{
+                          title: sr.title ?? "",
+                          kind: kindLabel,
+                          day: today,
+                          start: shortTime(sr.start_time),
+                          end: shortTime(sr.end_time),
+                          room: sr.room ?? "",
+                          note: sr.note ?? "",
+                          turnMinutes: sr.turn_minutes ? String(sr.turn_minutes) : "",
+                          gapMinutes: String(sr.gap_minutes ?? 0),
+                          maxPeople: sr.max_people ? String(sr.max_people) : "",
+                          contact: sr.contact ?? "",
+                          includedGroupIds: sr.included_group_ids,
+                        }}
                       />
                       {!completed && (
                         <form action={setSeriesActive}>
@@ -469,19 +501,19 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
       <section className="flex flex-col gap-3" aria-labelledby="list">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 id="list" className="text-xl font-semibold">All sessions</h2>
+            <h2 id="list" className="scroll-mt-36 text-xl font-semibold sm:scroll-mt-28">All sessions</h2>
             <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
               {filteredSessions.length}
             </span>
           </div>
           <p className="muted text-xs tabular-nums">
-            {upcomingTotal} upcoming · {allSessions.length} total
+            {upcomingTotal} upcoming · {totalSessions} total
           </p>
         </div>
 
-        {allSessions.length > 0 && (
+        {totalSessions > 0 && (
           <>
-            <SessionsControls filter={filter} counts={{ upcoming: upcomingTotal, all: allSessions.length, past: pastTotal }}>
+            <SessionsControls filter={filter} counts={{ upcoming: upcomingTotal, all: totalSessions, past: pastTotal }}>
               <AdminFilterButton title="Filter sessions" sections={filterSections} active={activeFilters} anchor="list" />
               <AdminViewButton
                 title="Sessions view"
@@ -504,7 +536,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
           </>
         )}
 
-        {allSessions.length === 0 ? (
+        {totalSessions === 0 ? (
           <div className="card flex flex-col items-center gap-3 px-6 py-10 text-center">
             <span className="grid h-11 w-11 place-items-center rounded-xl bg-accent-soft text-accent">
               <Icon name="calendar" className="h-5 w-5" />
@@ -537,6 +569,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                 const kindLabel = sessionKindLabel(s.kind);
                 const rowTypes = normaliseSessionTypes([...savedTypes, kindLabel]);
                 const sessionDay = berlinDay(s.starts_at, tz);
+                const holidayHit = matchingHoliday(sessionDay, holidayRanges);
                 const duplicateDay = addDays(sessionDay, 7) >= today ? addDays(sessionDay, 7) : today;
                 const sessHw = summarizeHardwareSelection(s.included_group_ids, hardwareGroups);
                 const booked = Object.values(bookedCountsBySession.get(s.id) ?? {}).reduce((n, c) => n + c, 0);
@@ -558,8 +591,10 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                     bookedCounts={bookedCountsBySession.get(s.id) ?? {}}
                     bookedTotal={booked}
                     past={past}
+                    isRecurring={Boolean(s.series_id)}
+                    seriesAnchorId={s.series_id ? `series-${s.series_id}` : "recurring"}
                     defaultTurnMinutes={project.turn_minutes}
-                    defaultGapMinutes={project.default_gap_minutes}
+                    deleteAfter={project.retention_mode === "semester" ? project.delete_after : null}
                     initial={{
                       title: s.title ?? "",
                       kind: kindLabel,
@@ -613,7 +648,25 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         {kindLabel && (
                           <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${sessionKindBadgeClass(s.kind, savedTypes)}`}>{kindLabel}</span>
                         )}
+                        {s.series_id && (
+                          <a
+                            href={`#series-${s.series_id}`}
+                            title="Jump to parent recurring schedule"
+                            className="inline-flex items-center gap-1 rounded bg-surface-muted px-2 py-0.5 text-xs font-medium text-muted no-underline transition hover:bg-accent-soft hover:text-accent"
+                          >
+                            <Icon name="repeat" className="h-3 w-3" />
+                            recurring
+                          </a>
+                        )}
                         {s.cancelled && <span className="rounded bg-bad-bg px-2 py-0.5 text-xs font-semibold text-bad">cancelled</span>}
+                        {holidayHit && !s.cancelled && (
+                          <span
+                            title={`Falls on configured holiday: ${holidayHit.label || "Holiday"}`}
+                            className="rounded border border-warn-border bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn"
+                          >
+                            Holiday{holidayHit.label ? `: ${holidayHit.label}` : ""}
+                          </span>
+                        )}
                         {s.room && <span className="muted truncate text-xs">{s.room}</span>}
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
@@ -646,12 +699,24 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           </span>
                         )}
                         {s.series_id && (
-                          <span className="inline-flex items-center gap-1 rounded bg-surface-muted px-2 py-0.5 text-xs font-medium text-muted">
+                          <a
+                            href={`#series-${s.series_id}`}
+                            title="Jump to parent recurring schedule"
+                            className="inline-flex items-center gap-1 rounded bg-surface-muted px-2 py-0.5 text-xs font-medium text-muted no-underline transition hover:bg-accent-soft hover:text-accent"
+                          >
                             <Icon name="repeat" className="h-3 w-3" />
                             recurring
-                          </span>
+                          </a>
                         )}
                         {s.cancelled && <span className="rounded bg-bad-bg px-2 py-0.5 text-xs font-semibold text-bad">cancelled</span>}
+                        {holidayHit && !s.cancelled && (
+                          <span
+                            title={`Falls on configured holiday: ${holidayHit.label || "Holiday"}`}
+                            className="rounded border border-warn-border bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn"
+                          >
+                            Holiday{holidayHit.label ? `: ${holidayHit.label}` : ""}
+                          </span>
+                        )}
                       </div>
                       <span className="muted text-xs tabular-nums">
                         {s.turn_minutes ? `${s.turn_minutes}′ turns` : "default turns"}
@@ -674,48 +739,49 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                       <Link className="btn-secondary btn-sm" href={`${base}/admin/bookings?session=${s.id}`}>
                         Bookings{booked > 0 && <span className="ml-1 rounded-full bg-accent-soft px-1.5 text-xs tabular-nums text-accent">{booked}</span>}
                       </Link>
-                      <AddSessionModal
-                        contactSuggestions={contactSuggestions}
-                        action={addSession}
-                        defaultDate={duplicateDay}
-                        defaultTurnMinutes={project.turn_minutes}
-                        defaultGapMinutes={project.default_gap_minutes}
-                        availableUnits={availableUnits ?? 0}
-                        hardwareGroups={hardwareGroups}
-                        rollingLimit={project.schedule_open_sessions_limit}
-                        sessionTypes={savedTypes}
-                        knownRooms={knownRooms}
-                        settingsHref={`${base}/admin/settings#schedule_open_sessions_limit`}
-                        retentionMode={project.retention_mode}
-                        deleteAfter={project.delete_after}
-                        timezone={tz}
-                        holidays={holidayRanges}
-                        triggerLabel="Duplicate"
-                        triggerClassName="btn-secondary btn-sm"
-                        triggerIcon="copy"
-                        dialogTitle="Duplicate session"
-                        initial={{
-                          title: s.title ?? "",
-                          kind: kindLabel,
-                          day: duplicateDay,
-                          start: formatTime(s.starts_at, tz),
-                          end: formatTime(s.ends_at, tz),
-                          room: s.room ?? "",
-                          note: s.note ?? "",
-                          turnMinutes: s.turn_minutes ? String(s.turn_minutes) : "",
-                          gapMinutes: String(s.gap_minutes ?? 0),
-                          maxPeople: s.max_people ? String(s.max_people) : "",
-                          contact: s.contact ?? "",
-                          includedGroupIds: s.included_group_ids,
-                        }}
-                      />
+                      {!s.series_id && (
+                        <AddSessionModal
+                          contactSuggestions={contactSuggestions}
+                          action={addSession}
+                          defaultDate={duplicateDay}
+                          defaultTurnMinutes={project.turn_minutes}
+                          defaultGapMinutes={project.default_gap_minutes}
+                          availableUnits={availableUnits ?? 0}
+                          hardwareGroups={hardwareGroups}
+                          rollingLimit={project.schedule_open_sessions_limit}
+                          sessionTypes={savedTypes}
+                          knownRooms={knownRooms}
+                          retentionMode={project.retention_mode}
+                          deleteAfter={project.delete_after}
+                          timezone={tz}
+                          holidays={holidayRanges}
+                          triggerLabel="Duplicate"
+                          triggerClassName="btn-secondary btn-sm"
+                          triggerIcon="copy"
+                          dialogTitle="Duplicate session"
+                          initial={{
+                            title: s.title ?? "",
+                            kind: kindLabel,
+                            day: duplicateDay,
+                            start: formatTime(s.starts_at, tz),
+                            end: formatTime(s.ends_at, tz),
+                            room: s.room ?? "",
+                            note: s.note ?? "",
+                            turnMinutes: s.turn_minutes ? String(s.turn_minutes) : "",
+                            gapMinutes: String(s.gap_minutes ?? 0),
+                            maxPeople: s.max_people ? String(s.max_people) : "",
+                            contact: s.contact ?? "",
+                            includedGroupIds: s.included_group_ids,
+                          }}
+                        />
+                      )}
                       {!past && !s.cancelled && (
                         <CopyLinkButton
                           url={`${env.siteUrl()}${base}#day-${sessionDay}`}
                           label="Copy day link"
                           copiedLabel="Link copied"
                           iconOnly
-                          className="btn-secondary btn-sm !w-9 !px-0"
+                          className="btn-secondary btn-sm !w-10 !px-0 sm:!w-9"
                         />
                       )}
                     </div>

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { RememberProjectOnDevice } from "@/components/RecentProjects";
 import { SiteFrame } from "@/components/SiteFrame";
@@ -32,9 +33,11 @@ export default async function ProjectLayout({ children, params }: LayoutProps<"/
     if (moved) redirect(projectHref(moved.project_slug));
     notFound();
   }
-  if (project.status === "draft" && !(await getUser())?.isAdmin) notFound();
+  const user = project.status !== "open" ? await getUser() : null;
+  if (project.status === "draft" && !user?.isAdmin) notFound();
 
   const banner = BANNER[project.status];
+  const base = projectHref(project.project_slug);
   return (
     <SiteFrame slug={project.project_slug}>
       {project.status !== "draft" && (
@@ -43,9 +46,14 @@ export default async function ProjectLayout({ children, params }: LayoutProps<"/
         />
       )}
       {banner && (
-        <p role="status" className="no-print mb-6 rounded-lg border border-warn bg-warn-bg px-4 py-3 text-sm text-warn">
-          {banner}
-        </p>
+        <div role="status" className="no-print mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn bg-warn-bg px-4 py-3 text-sm text-warn">
+          <span>{banner}</span>
+          {user?.isAdmin && (project.status === "draft" || project.status === "closed") && (
+            <Link href={`${base}/admin/settings#status`} className="font-semibold underline hover:opacity-80 shrink-0">
+              {project.status === "draft" ? "Publish in Settings →" : "Reopen in Settings →"}
+            </Link>
+          )}
+        </div>
       )}
       {children}
     </SiteFrame>

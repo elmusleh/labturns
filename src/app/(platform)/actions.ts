@@ -6,6 +6,7 @@ import { invalidateProjectCache, invalidateScheduleCache, invalidateUserRoles } 
 import { isValidEmail, normaliseEmail } from "@/lib/domain";
 import { env } from "@/lib/env";
 import { isDemoCode, parseProjectCode, projectHref } from "@/lib/paths";
+import { notifyTeammatesOfChange, notifyWaitlistForBooking } from "@/lib/notify";
 import { rememberProject } from "@/lib/project";
 import { getProjectByFormerSlug, getProjectBySlug } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -138,14 +139,39 @@ export async function deleteMyPlatformAccount(f: FormData) {
 
   const { data: userBookings } = await admin
     .from("bookings")
-    .select("project_id")
+    .select("id, project_id, booking_members(email)")
     .eq("user_id", user.id)
     .eq("status", "active");
+  // Notify affected teammates and waitlists before hard-deleting active bookings.
+  for (const b of userBookings ?? []) {
+    const memberEmails = ((b.booking_members as unknown as { email: string }[] | null) ?? []).map((m) => m.email);
+    await Promise.all([
+      notifyWaitlistForBooking(b.id, user.id),
+      memberEmails.length > 0 ? notifyTeammatesOfChange(b.id, memberEmails, "cancelled") : Promise.resolve(),
+    ]);
+  }
   await admin.from("bookings").delete().eq("user_id", user.id);
   await admin.from("booking_members").delete().eq("user_id", user.id);
   await admin.from("booking_members").delete().eq("email", email);
   for (const pid of new Set((userBookings ?? []).map((b) => b.project_id))) {
     invalidateScheduleCache(pid);
+  }
+  // Remove lab team memberships (by user_id and email) and prune any team left empty.
+  const [{ data: tmByUid }, { data: tmByEmail }] = await Promise.all([
+    admin.from("project_team_members").select("team_id").eq("user_id", user.id),
+    admin.from("project_team_members").select("team_id").eq("email", email),
+  ]);
+  const touchedTeamIds = [...new Set([...(tmByUid ?? []), ...(tmByEmail ?? [])].map((r) => r.team_id))];
+  await admin.from("project_team_members").delete().eq("user_id", user.id);
+  await admin.from("project_team_members").delete().eq("email", email);
+  for (const tid of touchedTeamIds) {
+    const { count } = await admin
+      .from("project_team_members")
+      .select("id", { count: "exact", head: true })
+      .eq("team_id", tid);
+    if ((count ?? 0) === 0) {
+      await admin.from("project_teams").delete().eq("id", tid);
+    }
   }
   await admin.from("waitlist").delete().eq("user_id", user.id);
   await admin.from("walkin_done").delete().eq("user_id", user.id);
@@ -161,7 +187,24 @@ export async function deleteMyPlatformAccount(f: FormData) {
       .eq("status", "active");
   }
   await admin.from("project_allowlist").delete().eq("email", email);
-  await admin.from("project_staff").delete().eq("email", email);
+  // Clear coordinator_email / created_by references so deleted user's email never stays public.
+  const { data: coordProjects } = await admin
+    .from("projects")
+    .select("id, project_slug, previous_project_slugs")
+    .ilike("coordinator_email", email);
+  if ((coordProjects ?? []).length > 0) {
+    await admin.from("projects").update({ coordinator_email: null }).ilike("coordinator_email", email);
+    for (const cp of coordProjects ?? []) {
+      invalidateProjectCache({ id: cp.id, slugs: [cp.project_slug, ...(cp.previous_project_slugs ?? [])] });
+    }
+  }
+  await admin.from("projects").update({ created_by: null }).ilike("created_by", email);
+  const { error: staffErr } = await admin.from("project_staff").delete().eq("email", email);
+  if (staffErr) redirect("/account?error=last_admin#del-account");
+  if (user.isPlatformAdmin && (paCount ?? 0) > 1) {
+    const { error: paErr } = await admin.from("platform_admins").delete().eq("email", email);
+    if (paErr) redirect("/account?error=last_admin#del-account");
+  }
   const { error } = await admin.auth.admin.deleteUser(user.id);
   if (error) redirect("/account?error=unknown#del-account");
   invalidateUserRoles(email);
@@ -188,5 +231,6 @@ export async function removePlatformAdmin(f: FormData) {
   const email = normaliseEmail(String(f.get("email") ?? ""));
   const supabase = await createClient();
   const { error } = await supabase.from("platform_admins").delete().eq("email", email);
+  if (!error) invalidateUserRoles(email);
   redirect(error ? "/account?error=last_admin#platform-admins" : "/account?ok=saved#platform-admins");
 }

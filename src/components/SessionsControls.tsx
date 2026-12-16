@@ -44,7 +44,7 @@ export function SessionsControls({ filter, counts, children }: Props) {
 
   return (
     <div className="no-print flex flex-wrap items-center justify-between gap-2.5">
-      <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-line bg-surface-muted/60 p-1" role="group" aria-label="Show sessions">
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-line-strong bg-surface-muted/60 p-1" role="group" aria-label="Show sessions">
         {tabs.map((tab) => {
           const active = filter === tab.value;
           return (
@@ -53,10 +53,10 @@ export function SessionsControls({ filter, counts, children }: Props) {
               type="button"
               aria-pressed={active}
               onClick={() => update({ filter: tab.value })}
-              className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors sm:min-h-8 ${
                 active
-                  ? "bg-surface text-fg shadow-[var(--shadow-xs)]"
-                  : "text-muted hover:text-fg"
+                  ? "border-accent/50 bg-accent-soft text-accent shadow-[var(--shadow-xs)]"
+                  : "border-transparent text-muted hover:text-fg"
               }`}
             >
               <span>{tab.label}</span>

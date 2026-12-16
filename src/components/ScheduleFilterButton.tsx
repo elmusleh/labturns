@@ -65,7 +65,7 @@ export function ScheduleFilterButton({
   };
 
   const chipClass = (on: boolean) =>
-    `min-h-9 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+    `min-h-10 sm:min-h-9 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
       on
         ? "border-accent bg-accent text-accent-fg"
         : "border-line-strong bg-surface text-fg hover:border-accent hover:bg-surface-muted"
@@ -96,7 +96,7 @@ export function ScheduleFilterButton({
         </svg>
         <span>Filter</span>
         {activeCount > 0 && (
-          <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums">
+          <span className="rounded-full bg-black/25 px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums">
             {activeCount}
           </span>
         )}
@@ -120,7 +120,7 @@ export function ScheduleFilterButton({
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
             >
               ×
             </button>
@@ -288,7 +288,7 @@ export function ScheduleFilterButton({
             {draftCount > 0 ? (
               <button
                 type="button"
-                className="muted text-xs font-semibold underline-offset-2 hover:text-fg hover:underline"
+                className="muted inline-flex min-h-10 items-center px-1 text-xs font-semibold underline-offset-2 hover:text-fg hover:underline sm:min-h-0"
                 onClick={() => setDraft(EMPTY_FILTERS)}
               >
                 Reset all
@@ -391,7 +391,7 @@ export function ActiveFilterBar({
         <Link
           key={c.key}
           href={c.removeHref}
-          className="inline-flex items-center gap-1.5 rounded-full border border-accent/35 bg-accent-soft px-2.5 py-1 font-semibold text-accent no-underline hover:bg-accent hover:text-accent-fg"
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-accent/35 bg-accent-soft px-3 py-1.5 font-semibold text-accent no-underline hover:bg-accent hover:text-accent-fg sm:min-h-0 sm:px-2.5 sm:py-1"
           aria-label={`Remove filter ${c.label}`}
         >
           <span>{c.label}</span>
@@ -400,7 +400,7 @@ export function ActiveFilterBar({
       ))}
       <Link
         href={href(EMPTY_FILTERS)}
-        className="muted ml-auto font-semibold underline-offset-2 hover:text-fg hover:underline"
+        className="muted ml-auto inline-flex min-h-10 items-center px-1 font-semibold underline-offset-2 hover:text-fg hover:underline sm:min-h-0"
       >
         Clear all
       </Link>

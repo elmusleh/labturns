@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/Icon";
+import { SubmitButton } from "@/components/SubmitButton";
 
 /**
  * Edit one staff member's title and room, with optional destructive removal in the footer.
@@ -66,7 +67,7 @@ export function EditStaffModal({
               <h2 id={headingId} className="text-lg font-bold">Edit staff</h2>
               <p className="muted mt-0.5 break-all text-xs">{email}</p>
             </div>
-            <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0">
+            <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8">
               ×
             </button>
           </div>
@@ -106,9 +107,9 @@ export function EditStaffModal({
               <button type="button" className="btn-secondary btn-sm" onClick={() => dialog.current?.close()}>
                 Cancel
               </button>
-              <button type="submit" form={formId} className="btn btn-sm">
+              <SubmitButton form={formId} className="btn btn-sm" pendingLabel="Saving…">
                 Save
-              </button>
+              </SubmitButton>
             </div>
           </div>
         </div>

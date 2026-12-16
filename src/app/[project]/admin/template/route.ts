@@ -28,12 +28,12 @@ export async function GET(_req: Request, ctx: RouteContext<"/[project]/admin/tem
     admin.from("kits").select("lab_group_id, label, available").eq("project_id", p.id).order("label"),
     admin
       .from("session_series")
-      .select("title, kind, start_time, end_time, room, contact, note, turn_minutes, gap_minutes, max_people, freq, interval_n, weekdays, monthly_mode, ends_type, ends_count, active, included_group_ids")
+      .select("title, kind, start_time, end_time, room, note, turn_minutes, gap_minutes, max_people, freq, interval_n, weekdays, monthly_mode, ends_type, ends_count, active, included_group_ids")
       .eq("project_id", p.id)
       .order("created_at"),
     admin
       .from("sessions")
-      .select("starts_at, ends_at, kind, room, title, contact, note, max_people, turn_minutes, gap_minutes, series_id, cancelled, included_group_ids")
+      .select("starts_at, ends_at, kind, room, title, note, max_people, turn_minutes, gap_minutes, series_id, cancelled, included_group_ids")
       .eq("project_id", p.id)
       .order("starts_at"),
     admin.from("project_holidays").select("label, start_date, end_date").eq("project_id", p.id).order("start_date"),

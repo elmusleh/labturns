@@ -3,14 +3,18 @@ import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { CalendarSyncMenu } from "@/components/CalendarSyncMenu";
 import { Flash } from "@/components/Flash";
+import { Icon } from "@/components/Icon";
+import { PrivateLabCard } from "@/components/LabAccessNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { RequestLoanModal, type RequestableUnit } from "@/components/RequestLoanModal";
 import { StaffCancelledBanner } from "@/components/StaffCancelledBanner";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
+import { isAllowedForProject } from "@/lib/domain";
 import { env } from "@/lib/env";
 import { deletionCountdown, formatRetentionDate } from "@/lib/legal";
 import { projectHref } from "@/lib/paths";
+import { getLabAccess } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
 import { berlinDay, formatDay, formatRange, formatShortDay, formatTime, relativeTurn } from "@/lib/time";
 import { signCalendarFeedToken } from "@/lib/tokens";
@@ -67,10 +71,19 @@ function BookingCard({ b, nowMs, base, tz }: { b: MyBooking; nowMs: number; base
 export default async function MePage({ searchParams }: PageProps<"/[project]/me">) {
   const [user, sp, project, supabase] = await Promise.all([requireUser(), searchParams, requireProject(), createClient()]);
   const base = projectHref(project.project_slug);
+  const inviteOnly = project.access_mode === "invite_only";
+  const access = inviteOnly ? await getLabAccess(project.id) : null;
+  const invitedOk = !inviteOnly || Boolean(access && (access.staff || access.invited));
+  if (inviteOnly && project.private_schedule && !invitedOk) {
+    return <PrivateLabCard courseName={project.course_name} email={user.email} returnTo={`${base}/me`} />;
+  }
+  const domainAllowed = invitedOk && (project.access_mode !== "domains" || isAllowedForProject(user.email, project.allowed_domains, user.isAdmin));
+  const canRequestLoan = project.borrowing_enabled && project.status === "open" && invitedOk && domainAllowed;
   const tz = project.timezone;
   const nowMs = requestTime();
   const nowIso = new Date(nowMs).toISOString();
-  const [{ upcoming, past }, { data: waitlist }, { data: staffCancelled }, { data: myLoans }, { data: availKits }] = await Promise.all([
+  const myEmailLower = user.email.toLowerCase();
+  const [{ upcoming, past }, { data: waitlist }, { data: staffCancelled }, { data: teammateCancelled }, { data: myLoans }, { data: availKits }] = await Promise.all([
     getMyAllBookings(nowMs),
     supabase
       .from("waitlist")
@@ -81,16 +94,23 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
       .from("bookings").select("id, turns!inner(ends_at)")
       .eq("user_id", user.id).eq("project_id", project.id).eq("status", "cancelled").in("cancel_reason", ["admin", "kit_unavailable", "session_cancelled"])
       .gt("turns.ends_at", nowIso),
+    supabase
+      .from("booking_members")
+      .select("booking_id, bookings!inner(id, project_id, status, cancel_reason, turns!inner(ends_at))")
+      .eq("email", myEmailLower)
+      .eq("bookings.project_id", project.id)
+      .eq("bookings.status", "cancelled")
+      .in("bookings.cancel_reason", ["admin", "kit_unavailable", "session_cancelled"])
+      .gt("bookings.turns.ends_at", nowIso),
     project.borrowing_enabled
       ? supabase
           .from("kit_loans")
           .select("id, kind, status, due_at, location, note, created_at, kit:kits(label, note, lab_group:lab_groups(name))")
           .eq("project_id", project.id)
-          .eq("user_id", user.id)
           .in("status", ["requested", "active", "declined"])
           .order("created_at", { ascending: false })
       : Promise.resolve({ data: [] }),
-    project.borrowing_enabled
+    canRequestLoan
       ? supabase
           .from("kits")
           .select("id, label, note, lab_group:lab_groups(name)")
@@ -99,6 +119,10 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
           .order("label")
       : Promise.resolve({ data: [] }),
   ]);
+  const staffCancelledIds = [...new Set([
+    ...(staffCancelled ?? []).map((r) => r.id),
+    ...(teammateCancelled ?? []).map((r) => r.booking_id),
+  ])];
 
   const requestableUnits: RequestableUnit[] = (availKits ?? []).map((k) => {
     const grp = k.lab_group as unknown as { name?: string } | null;
@@ -126,6 +150,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
           <>
             {project.teams_mode !== "off" && (
               <Link href={`${base}/team`} className="btn-secondary btn-sm">
+                <Icon name="users" className="h-3.5 w-3.5" />
                 My team
               </Link>
             )}
@@ -136,7 +161,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
                 icsHref={`${base}/me/ics`}
               />
             )}
-            {project.borrowing_enabled && requestableUnits.length > 0 && (
+            {canRequestLoan && requestableUnits.length > 0 && (
               <RequestLoanModal action={requestKitLoan} units={requestableUnits} />
             )}
             <Link className="btn btn-sm" href={base}>Book another time</Link>
@@ -145,9 +170,9 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
       />
       <Flash ok={sp.ok} error={sp.error} />
 
-      {(staffCancelled ?? []).length > 0 && (
+      {staffCancelledIds.length > 0 && (
         <StaffCancelledBanner
-          ids={(staffCancelled ?? []).map((r) => r.id)}
+          ids={staffCancelledIds}
           projectSlug={project.project_slug}
           base={base}
         />
@@ -158,8 +183,8 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
         {upcoming.length > 0 && (
           <p className="muted text-xs">
             {!env.sendBookingConfirmations() ? "Bookings listed here are active immediately — no instant confirmation email is sent. " : ""}
-            Want a notification right before your session? Use{" "}
-            <a className="link" href={`${base}/me/ics`}>Add all to calendar</a>{" "}
+            Want a notification right before your session? Use <b>Add to calendar</b> above or{" "}
+            <a className="link" href={`${base}/me/ics`}>download .ics</a>{" "}
             to get alerts from your own calendar app.
           </p>
         )}
@@ -183,7 +208,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
           <ul className="flex flex-col gap-2.5">
             {(myLoans ?? []).map((loan) => {
               const kit = loan.kit as unknown as { label?: string; note?: string | null; lab_group?: { name?: string } | null } | null;
-              const kindLabel = loan.kind === "take_home" ? "Borrowed (take home)" : "Reserved (in lab)";
+              const kindLabel = loan.kind === "take_home" ? "Take home" : "In lab";
               const badgeClass =
                 loan.status === "active"
                   ? "bg-accent-soft text-accent"
@@ -209,7 +234,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
                     </div>
                     <p className="muted text-xs">
                       {kindLabel}
-                      {loan.due_at ? ` · until ${loan.due_at}` : ""}
+                      {loan.due_at ? ` · until ${formatRetentionDate(loan.due_at)}` : ""}
                       {loan.location ? ` · ${loan.location}` : ""}
                       {loan.note ? ` · ${loan.note}` : ""}
                     </p>
@@ -283,7 +308,7 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
         <details className="flex flex-col gap-2">
           <summary className="cursor-pointer text-lg font-semibold">Past visits ({past.length})</summary>
           <ul className="muted mt-2 flex flex-col gap-1 text-sm">
-            {past.reverse().map((b) => (
+            {[...past].reverse().map((b) => (
               <li key={b.id}>
                 {formatShortDay(b.starts_at, tz)} {formatRange(b.starts_at, b.ends_at, tz)} · group {b.letter ?? "?"} · {b.hardware}
               </li>
@@ -310,9 +335,9 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
         </div>
         {project.retention_mode === "rolling" ? (
           <p className="muted text-sm">
-            This is an ongoing lab. Past bookings, waitlist entries, and walk-in records are deleted automatically{" "}
+            This is an ongoing lab. Past bookings, waitlist entries, and returned/declined hardware loans are deleted automatically{" "}
             <b className="text-fg">{project.rolling_retention_days} {project.rolling_retention_days === 1 ? "day" : "days"}</b>{" "}
-            after each session ends (configured by the lab administrator).
+            after each session or loan ends (configured by the lab administrator). Active teams and active loans remain until removed or returned.
           </p>
         ) : (
           <p className="muted text-sm">

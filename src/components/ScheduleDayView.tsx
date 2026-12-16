@@ -37,7 +37,7 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
   return (
     // content-visibility lets the browser skip drawing days far below the screen until you scroll near them;
     // contain-intrinsic-size keeps the scroll position stable (and remembers each day's real height once drawn).
-    <section id={`day-${d.day}`} className={`flex scroll-mt-36 flex-col gap-3 [content-visibility:auto] [contain-intrinsic-size:auto_480px] lg:scroll-mt-20 ${d.past ? "opacity-60" : ""}`} aria-labelledby={`h-${d.day}`}>
+    <section id={`day-${d.day}`} className={`flex scroll-mt-44 flex-col gap-3 [content-visibility:auto] [contain-intrinsic-size:auto_480px] lg:scroll-mt-20 ${d.past ? "opacity-60" : ""}`} aria-labelledby={`h-${d.day}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 id={`h-${d.day}`} className="text-xl font-semibold">{formatDay(d.first, tz)}</h2>
@@ -75,12 +75,16 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
           ) : !t.ended && !tooEarly && t.free === 0 && slotNotifyAction ? (
             slotNotifyAction(t)
           ) : null;
+          const allTeamUnit = t.hardware.length > 0 && t.hardware.every((h) => h.bookingMode === "team_unit");
+          const allSolo = t.hardware.length > 0 && t.hardware.every((h) => h.bookingMode === "solo");
+          const unitWord = (n: number) =>
+            allTeamUnit ? (n === 1 ? "team" : "teams") : allSolo ? (n === 1 ? "unit" : "units") : n === 1 ? "seat" : "seats";
           const statusTitle = myGroup
             ? `Your group: ${myGroup.letter}`
-            : t.ended ? "Ended" : t.free === 0 ? "Full" : `${t.free} places free`;
+            : t.ended ? "Ended" : t.free === 0 ? "Full" : `${t.free} ${unitWord(t.free)} free`;
           const statusSub = myGroup || t.ended || t.free === 0
             ? `${t.free} of ${t.capacity} free`
-            : `of ${t.capacity} places`;
+            : `of ${t.capacity} ${unitWord(t.capacity)}`;
           return (
             <li
               key={t.at}

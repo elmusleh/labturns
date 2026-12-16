@@ -91,6 +91,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   const submission = settings?.submission_date ? new Date(`${settings.submission_date}T12:00:00Z`) : null;
   const waitlistOn = settings?.waitlist_enabled ?? true;
   const domainAllowed = !user || (invitedOk && isAllowedForProject(user.email, project.allowed_domains, user.isAdmin));
+  const canBook = project.status === "open" || Boolean(user?.isAdmin);
   const loginHref = `/login?next=${encodeURIComponent(base)}`;
   const notifyHardware = (() => {
     const map = new Map<string, { name: string; seats: number }>();
@@ -139,7 +140,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
               tz={tz}
             />
           )}
-          {user && domainAllowed && waitlistOn && notifyHardware.length > 0 && (
+          {user && canBook && domainAllowed && waitlistOn && notifyHardware.length > 0 && (
             <NotifyMeButton
               hardware={notifyHardware}
               sessions={notifySessions}
@@ -281,14 +282,20 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 key={d.day}
                 d={d}
                 mine={mine}
-                bookHref={user ? (t, g) => timeHref(base, t, g?.letter, moving?.id, bookPreselect) : () => loginHref}
+                bookHref={
+                  canBook
+                    ? user
+                      ? (t, g) => timeHref(base, t, g?.letter, moving?.id, bookPreselect)
+                      : (t, g) => `/login?next=${encodeURIComponent(timeHref(base, t, g?.letter, moving?.id, bookPreselect))}`
+                    : undefined
+                }
                 bookLabel="Book"
                 bookingWindowUntilMs={settings?.booking_window_days ? now + settings.booking_window_days * 86_400_000 : undefined}
                 bookingWindowDays={settings?.booking_window_days ?? null}
                 sessionTypes={settings?.session_types}
                 tz={tz}
                 notifyAction={
-                  user && domainAllowed && waitlistOn && notifyHardware.length > 0 ? (
+                  user && canBook && domainAllowed && waitlistOn && notifyHardware.length > 0 ? (
                     <NotifyMeButton
                       hardware={notifyHardware}
                       sessions={notifySessions}
@@ -300,7 +307,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                   ) : undefined
                 }
                 slotNotifyAction={
-                  user && domainAllowed && waitlistOn && notifyHardware.length > 0
+                  user && canBook && domainAllowed && waitlistOn && notifyHardware.length > 0
                     ? (t) => (
                         <NotifyMeButton
                           hardware={notifyHardware}

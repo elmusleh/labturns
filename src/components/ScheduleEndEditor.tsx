@@ -55,6 +55,16 @@ export function ScheduleEndEditor({
         Show end-of-schedule banner at the bottom of the schedule page
       </label>
 
+      {!enabled && (
+        <>
+          <input type="hidden" name="schedule_end_eyebrow" value={eyebrow} />
+          <input type="hidden" name="schedule_end_title" value={title} />
+          <input type="hidden" name="submission_label" value={deadlineLabel} />
+          <input type="hidden" name="submission_date" value={deadlineDate} />
+          <input type="hidden" name="schedule_end_note" value={note} />
+        </>
+      )}
+
       {enabled && (
         <div className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2">

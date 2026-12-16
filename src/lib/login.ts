@@ -21,7 +21,7 @@ export function safeNext(v: unknown): string {
 }
 
 /** The lab a sign-in is for, when `next` points inside one that is not a draft. */
-export type LoginLab = { name: string; domains: string[] };
+export type LoginLab = { name: string; domains: string[]; accessMode?: string | null };
 
 /** Copy for the sign-in email step, chosen by where the student goes next and which lab (if any) they sign in for. */
 export type LoginCopy = { intro: string; placeholder: string; hint: string | null };
@@ -41,6 +41,13 @@ export function loginCopy(next: string, lab: LoginLab | null, openSignup: boolea
             ? `Sign in to continue to ${lab.name}.`
             : "No password needed. We'll email you a sign-in code.";
 
+  if (lab?.accessMode === "invite_only") {
+    return {
+      intro,
+      placeholder: "you@example.com",
+      hint: "This lab is limited to invited participants. Sign in with the email address you were invited with.",
+    };
+  }
   if (domains.length > 0) {
     return { intro, placeholder: `you@${domains[0]}`, hint: `This lab accepts ${formatDomainList(domains)} email addresses.` };
   }

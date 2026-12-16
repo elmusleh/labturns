@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Flash } from "@/components/Flash";
@@ -29,7 +30,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   // If the user came from a specific lab URL (e.g. /mro-m-1-f26/...), show its domain hint.
   const firstSeg = next.split("?")[0]!.split("/")[1] ?? "";
   const targetLab = isValidProjectSlug(firstSeg) ? await getProjectBySlug(firstSeg) : null;
-  const lab = targetLab && targetLab.status !== "draft" ? { name: targetLab.course_name, domains: targetLab.allowed_domains } : null;
+  const lab =
+    targetLab && targetLab.status !== "draft"
+      ? { name: targetLab.course_name, domains: targetLab.allowed_domains, accessMode: targetLab.access_mode }
+      : null;
 
   const privacyHref = lab && targetLab ? projectHref(targetLab.project_slug, "/privacy") : "/privacy";
   const jar = await cookies();
@@ -54,7 +58,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           <HumanCheckButton siteKey={siteKey} pendingLabel="Sending…">Send me a sign-in code</HumanCheckButton>
           <p className="muted text-sm">
             You stay signed in on this device afterwards. We store only your email, your bookings and the labs you open. See{" "}
-            <a className="link" href={privacyHref}>Privacy</a>.
+            <Link className="link" href={privacyHref}>Privacy</Link>.
           </p>
         </form>
       ) : (
@@ -101,7 +105,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
               <ResendButton secondsLeft={secondsLeft} siteKey={siteKey} />
             </form>
             <form action={startOver}>
-              <button className="link text-sm" type="submit">Use a different email address</button>
+              <button className="link inline-flex min-h-10 cursor-pointer items-center text-sm sm:min-h-0" type="submit">Use a different email address</button>
             </form>
           </section>
         </div>

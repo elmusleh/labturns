@@ -214,28 +214,31 @@ export async function buildAdminExportWorkbook(
   rows: AdminBookingExportRow[],
   days: ScheduleDay[],
   tz?: string | null,
-  opts?: { includeNames?: boolean },
+  opts?: { includeNames?: boolean; anonymous?: boolean },
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "LabTurns";
   wb.created = new Date();
   const used = new Set<string>(["Bookings", "Utilization (anonymous)"]);
-  const includeNames = opts?.includeNames !== false;
+  const anonymous = opts?.anonymous === true;
+  const includeNames = !anonymous && opts?.includeNames !== false;
 
   const ws = wb.addWorksheet("Bookings", {
     views: [{ state: "frozen", ySplit: 1 }],
     pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
 
-  const headers = includeNames
-    ? ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Name (from email)", "Student email", "Teammate names", "Teammates", "Note"]
-    : ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Student email", "Teammates", "Note"];
+  const headers = anonymous
+    ? ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others"]
+    : includeNames
+      ? ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Name (from email)", "Student email", "Teammate names", "Teammates", "Note"]
+      : ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Student email", "Teammates", "Note"];
   const headerRow = ws.addRow(headers);
   styleHeaderRow(headerRow);
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } };
 
   rows.forEach((r, idx) => {
-    const values = includeNames
+    const values = anonymous
       ? [
           safeCell(formatShortDay(r.startsAt, tz)),
           safeCell(formatRange(r.startsAt, r.endsAt, tz)),
@@ -245,32 +248,45 @@ export async function buildAdminExportWorkbook(
           r.seats,
           safeCell(r.kind),
           r.openToJoin ? "Yes" : "No",
-          safeCell(r.studentName ?? ""),
-          safeCell(r.email),
-          safeCell(r.teammateNames ?? ""),
-          safeCell(r.teammates ?? ""),
-          safeCell(r.note),
         ]
-      : [
-          safeCell(formatShortDay(r.startsAt, tz)),
-          safeCell(formatRange(r.startsAt, r.endsAt, tz)),
-          safeCell(r.groupLetter ? `Group ${r.groupLetter}` : ""),
-          safeCell(r.hardware),
-          safeCell(r.kit),
-          r.seats,
-          safeCell(r.kind),
-          r.openToJoin ? "Yes" : "No",
-          safeCell(r.email),
-          safeCell(r.teammates ?? ""),
-          safeCell(r.note),
-        ];
+      : includeNames
+        ? [
+            safeCell(formatShortDay(r.startsAt, tz)),
+            safeCell(formatRange(r.startsAt, r.endsAt, tz)),
+            safeCell(r.groupLetter ? `Group ${r.groupLetter}` : ""),
+            safeCell(r.hardware),
+            safeCell(r.kit),
+            r.seats,
+            safeCell(r.kind),
+            r.openToJoin ? "Yes" : "No",
+            safeCell(r.studentName ?? ""),
+            safeCell(r.email),
+            safeCell(r.teammateNames ?? ""),
+            safeCell(r.teammates ?? ""),
+            safeCell(r.note),
+          ]
+        : [
+            safeCell(formatShortDay(r.startsAt, tz)),
+            safeCell(formatRange(r.startsAt, r.endsAt, tz)),
+            safeCell(r.groupLetter ? `Group ${r.groupLetter}` : ""),
+            safeCell(r.hardware),
+            safeCell(r.kit),
+            r.seats,
+            safeCell(r.kind),
+            r.openToJoin ? "Yes" : "No",
+            safeCell(r.email),
+            safeCell(r.teammates ?? ""),
+            safeCell(r.note),
+          ];
     const row = ws.addRow(values);
     styleDataRow(row, idx % 2 === 1);
   });
 
-  const widths = includeNames
-    ? [16, 15, 11, 22, 16, 8, 11, 14, 24, 30, 28, 32, 24]
-    : [16, 15, 11, 22, 16, 8, 11, 14, 30, 32, 24];
+  const widths = anonymous
+    ? [16, 15, 11, 22, 16, 8, 11, 14]
+    : includeNames
+      ? [16, 15, 11, 22, 16, 8, 11, 14, 24, 30, 28, 32, 24]
+      : [16, 15, 11, 22, 16, 8, 11, 14, 30, 32, 24];
   widths.forEach((w, i) => {
     ws.getColumn(i + 1).width = w;
   });

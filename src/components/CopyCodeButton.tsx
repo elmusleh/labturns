@@ -6,7 +6,7 @@ import { useState } from "react";
 export function CopyCodeButton({
   value,
   label = "Copy",
-  copiedLabel = "Copied!",
+  copiedLabel = "Copied ✓",
   className = "btn-secondary btn-sm",
 }: {
   value: string;
@@ -19,15 +19,27 @@ export function CopyCodeButton({
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Clipboard unavailable (non-HTTPS or blocked).
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = value;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        return;
+      }
     }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
   };
 
   return (
-    <button type="button" onClick={copy} className={className}>
+    <button type="button" onClick={copy} aria-live="polite" className={className}>
       {copied ? copiedLabel : label}
     </button>
   );

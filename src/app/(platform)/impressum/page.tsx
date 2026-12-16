@@ -3,18 +3,13 @@ import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { PLATFORM_NAME } from "@/lib/brand";
 import { getOperator, LEGAL_LAST_UPDATED } from "@/lib/legal";
-import { projectHref } from "@/lib/paths";
-import { getProjectSlug } from "@/lib/project";
-import { getPublicSettings } from "@/lib/public";
 
 export const metadata: Metadata = { title: "Legal notice (Impressum)" };
 
 /** Platform-level legal notice under German law (§ 18(2) MStV). Non-commercial volunteer project. */
 export default async function ImpressumPage() {
-  const [slug, s] = await Promise.all([getProjectSlug(), getPublicSettings()]);
   const operator = getOperator();
-  // The operator's own address; a lab's coordinator is that lab's contact, not the platform's.
-  const contactEmail = operator.fallbackEmail || s?.coordinator_email?.trim() || "";
+  const contactEmail = operator.fallbackEmail || "";
 
   return (
     <article className="flex max-w-3xl flex-col gap-6">
@@ -40,18 +35,20 @@ export default async function ImpressumPage() {
       </address>
 
       <h2 className="text-xl font-semibold">Contact</h2>
-      <ul className="list-disc space-y-1 pl-5">
-        {contactEmail && (
-          <li>
-            Email: <a className="link" href={`mailto:${contactEmail}`}>{contactEmail}</a>
-          </li>
-        )}
-        {operator.phone && (
-          <li>
-            Telephone: <a className="link" href={`tel:${operator.phone.replace(/\s+/g, "")}`}>{operator.phone}</a>
-          </li>
-        )}
-      </ul>
+      {(contactEmail || operator.phone) && (
+        <ul className="list-disc space-y-1 pl-5">
+          {contactEmail && (
+            <li>
+              Email: <a className="link break-all" href={`mailto:${contactEmail}`}>{contactEmail}</a>
+            </li>
+          )}
+          {operator.phone && (
+            <li>
+              Telephone: <a className="link" href={`tel:${operator.phone.replace(/\s+/g, "")}`}>{operator.phone}</a>
+            </li>
+          )}
+        </ul>
+      )}
       <p className="muted text-sm">
         More ways to reach us, and which contact fits your question, are on the{" "}
         <Link className="link" href="/contact">contact page</Link>. Questions about a lab&apos;s sessions go to that lab&apos;s own
@@ -66,8 +63,8 @@ export default async function ImpressumPage() {
       <h2 className="text-xl font-semibold">Privacy &amp; terms</h2>
       <p>
         Details on personal data processing are in the{" "}
-        <Link className="link" href={projectHref(slug, "/privacy")}>privacy notice</Link>. Rules for using the platform are in the{" "}
-        <Link className="link" href={projectHref(slug, "/terms")}>terms of use</Link>.
+        <Link className="link" href="/privacy">privacy notice</Link>. Rules for using the platform are in the{" "}
+        <Link className="link" href="/terms">terms of use</Link>.
       </p>
     </article>
   );

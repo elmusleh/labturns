@@ -125,7 +125,7 @@ export function extractFilterOptions(days: ScheduleDay[], tz?: string | null): F
   const roomSet = new Set<string>();
   let hasAm = false;
   let hasPm = false;
-  let maxSeats = 5;
+  let maxSeats = 1;
 
   for (const d of days) {
     weekdaySet.add(isoWeekday(d.day));

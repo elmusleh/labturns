@@ -3,36 +3,41 @@
 import { useId, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { SubmitButton } from "@/components/SubmitButton";
+import type { TeamsMode } from "@/lib/public";
 import type { BookingMode } from "@/lib/schedule";
 
 type Props = {
   action: (formData: FormData) => Promise<void>;
-  /** Students per group new hardware starts with (from Session settings); null = the admin types it. */
+  /** Students per group new hardware starts with (legacy default); null = the admin types it. */
   defaultSeats: number | null;
+  teamsMode?: TeamsMode;
+  teamsMaxSize?: number;
 };
 
 /**
  * Modal for adding a new hardware type and its initial physical units.
  * Lets staff choose clearly between 1 person per unit, 1 team per unit, or a shared open bench.
  */
-export function AddHardwareModal({ action, defaultSeats }: Props) {
+export function AddHardwareModal({ action, defaultSeats, teamsMode = "off", teamsMaxSize = 4 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const uid = useId();
   const headingId = `${uid}-heading`;
 
-  const initMode: BookingMode = defaultSeats === 1 ? "solo" : "seats";
+  const initMode: BookingMode = teamsMode === "required" ? "team_unit" : defaultSeats === 1 ? "solo" : "seats";
+  const defaultTeamStr = String(teamsMaxSize || 4);
   const [name, setName] = useState("");
   const [labs, setLabs] = useState("");
   const [units, setUnits] = useState("1");
   const [note, setNote] = useState("");
   const [bookingMode, setBookingMode] = useState<BookingMode>(initMode);
   const [seats, setSeats] = useState(defaultSeats && defaultSeats > 1 ? String(defaultSeats) : "5");
-  const [maxTeamSize, setMaxTeamSize] = useState("5");
+  const [maxTeamSize, setMaxTeamSize] = useState(defaultTeamStr);
 
   const unitCount = Math.max(0, Math.min(50, Math.trunc(Number(units) || 0)));
   const seatCount = bookingMode === "seats" ? Math.max(2, Math.min(50, Math.trunc(Number(seats) || 0))) : 1;
-  const teamCap = Math.max(2, Math.min(50, Math.trunc(Number(maxTeamSize) || 5)));
+  const usesTeamSettings = bookingMode === "team_unit" && teamsMode !== "off";
+  const teamCap = usesTeamSettings ? teamsMaxSize : Math.max(2, Math.min(50, Math.trunc(Number(maxTeamSize) || 5)));
 
   const open = () => {
     setName("");
@@ -41,7 +46,7 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
     setNote("");
     setBookingMode(initMode);
     setSeats(defaultSeats && defaultSeats > 1 ? String(defaultSeats) : "5");
-    setMaxTeamSize("5");
+    setMaxTeamSize(defaultTeamStr);
     dialog.current?.showModal();
     window.requestAnimationFrame(() => nameInput.current?.focus());
   };
@@ -55,8 +60,8 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
   };
 
   const modeBtn = (active: boolean) =>
-    `flex-1 cursor-pointer rounded-md px-2.5 py-2 text-xs font-semibold transition-colors ${
-      active ? "bg-surface text-fg shadow-[var(--shadow-xs)]" : "muted hover:text-fg"
+    `min-h-10 sm:min-h-8 flex-1 cursor-pointer rounded-md border px-2.5 py-2 text-xs font-semibold transition-colors ${
+      active ? "border-accent/50 bg-accent-soft text-accent shadow-[var(--shadow-xs)]" : "border-transparent muted hover:text-fg"
     }`;
 
   return (
@@ -77,6 +82,7 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
         <form action={handleAction} className="flex max-h-[92vh] flex-col">
           <input type="hidden" name="booking_mode" value={bookingMode} />
           {bookingMode !== "seats" && <input type="hidden" name="seats_per_turn" value="1" />}
+          {usesTeamSettings && <input type="hidden" name="max_team_size" value={teamsMaxSize} />}
 
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 pt-4 pb-3.5">
             <div className="min-w-0 flex-1">
@@ -89,7 +95,7 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
             >
               ×
             </button>
@@ -127,7 +133,7 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
 
             <div className="flex flex-col gap-2">
               <span className="label text-xs">How each unit is booked</span>
-              <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5" role="group" aria-label="Booking mode">
+              <div className="inline-flex rounded-lg border border-line-strong bg-surface-muted p-0.5" role="group" aria-label="Booking mode">
                 <button type="button" aria-pressed={bookingMode === "solo"} onClick={() => setBookingMode("solo")} className={modeBtn(bookingMode === "solo")}>
                   1 person / unit
                 </button>
@@ -142,7 +148,9 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
                 {bookingMode === "solo"
                   ? "One student books one unit alone. No seat-count picker is shown."
                   : bookingMode === "team_unit"
-                    ? "One person books the whole unit exclusively for their team and lists teammates (or shares a join link) so nobody double-books."
+                    ? teamsMode !== "off"
+                      ? `Fixed lab teams are active (${teamsMode === "required" ? "Required" : "Optional"}, up to ${teamsMaxSize} members) — teammates are attached automatically when a team books.`
+                      : "One person books the whole unit exclusively for their team and lists teammates (or shares a join link) so nobody double-books."
                     : "Open bench: teams book multiple seats together and solo students can fill remaining seats."}
               </p>
             </div>
@@ -179,7 +187,7 @@ export function AddHardwareModal({ action, defaultSeats }: Props) {
                   />
                 </div>
               )}
-              {bookingMode === "team_unit" && (
+              {bookingMode === "team_unit" && !usesTeamSettings && (
                 <div>
                   <label className="label text-xs" htmlFor={`${uid}-team-size`}>Max people per team</label>
                   <input

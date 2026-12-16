@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { invalidateProjectCache, invalidateUserRoles } from "@/lib/cache";
 import type { Database, Json } from "@/lib/database.types";
 import { env } from "@/lib/env";
 import { labTemplateSchema, type LabTemplate } from "@/lib/lab-template";
@@ -318,6 +319,8 @@ export async function provisionOrResumeSandbox(
     expiryDays: SANDBOX_EXPIRY_DAYS,
     includeSampleReservations: true,
   });
+  invalidateProjectCache({ id: projectId, slugs: [slug], includeSchedule: true });
+  invalidateUserRoles(user.email);
 
   return { ok: true, slug, created: true };
 }

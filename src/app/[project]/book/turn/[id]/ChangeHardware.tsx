@@ -66,7 +66,7 @@ export function ChangeHardware({ base, bookingId, turnId, seats, sessionId, at, 
           </p>
         ) : (
           <p className="rounded-md border border-warn bg-warn-bg px-3 py-2 text-sm text-warn">
-            No {hw.short} has room for {seats === 1 ? "you" : `${seats} people`} at this time. Use <b>Change time or group</b> to pick another time.
+            No {hw.short} has room for {seats === 1 ? "you" : `${seats} people`} at this time. Use <b>Pick new time or group</b> to pick another time.
           </p>
         )
       )}

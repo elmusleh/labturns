@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Flash } from "@/components/Flash";
+import { SubmitButton } from "@/components/SubmitButton";
 import { env } from "@/lib/env";
 import { loadBookings } from "@/lib/notify";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -10,6 +11,11 @@ import { freeSeatFromLink, leaveTeamFromLink } from "./actions";
 import { bookingProjectPath } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Your turn" };
+
+/** Request time, read once per render outside the component body. */
+function requestTime(): number {
+  return new Date().getTime();
+}
 
 /** Target of reminder & teammate email links. GET only shows details; mutating requires POST. */
 export default async function ReminderPage({ params, searchParams }: PageProps<"/r/[token]">) {
@@ -25,11 +31,18 @@ export default async function ReminderPage({ params, searchParams }: PageProps<"
       : Promise.resolve({ data: null }),
   ]);
 
-  if (!payload || !booking?.turn) {
+  const validAction = payload?.a === "manage" || payload?.a === "leave_team";
+  const ended = booking?.turn ? Date.parse(booking.turn.ends_at) <= requestTime() : true;
+  const myBookingsHref = base === "/" ? "/account" : `${base}/me`;
+
+  if (!payload || !validAction || !booking?.turn || ended) {
     return (
       <div className="mx-auto flex max-w-md flex-col gap-4">
         <h1 className="text-3xl font-extrabold">Link expired</h1>
-        <p>This link is invalid or the turn is over. <Link className="link" href={`${base}/me`}>Open My bookings</Link>.</p>
+        <p>
+          This link is invalid or the turn is over.{" "}
+          <Link className="link" href={myBookingsHref}>{base === "/" ? "Open My account" : "Open My bookings"}</Link>.
+        </p>
       </div>
     );
   }
@@ -56,7 +69,7 @@ export default async function ReminderPage({ params, searchParams }: PageProps<"
             </p>
             <form action={leaveTeamFromLink}>
               <input type="hidden" name="token" value={token} />
-              <button className="btn-danger" type="submit">Remove me from this team booking</button>
+              <SubmitButton className="btn-danger" pendingLabel="Removing…">Remove me from this team booking</SubmitButton>
             </form>
           </>
         ) : (
@@ -83,7 +96,7 @@ export default async function ReminderPage({ params, searchParams }: PageProps<"
           <p><b>Still coming?</b> Great, nothing to do. If you&apos;re delayed or can&apos;t make it, please free your seat below so someone else can take the spot.</p>
           <form action={freeSeatFromLink}>
             <input type="hidden" name="token" value={token} />
-            <button className="btn-danger" type="submit">I can&apos;t come: free my seat</button>
+            <SubmitButton className="btn-danger" pendingLabel="Freeing seat…">I can&apos;t come: free my seat</SubmitButton>
           </form>
         </>
       ) : (

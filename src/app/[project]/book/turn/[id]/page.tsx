@@ -10,7 +10,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { projectShortName } from "@/lib/brand";
 import { env } from "@/lib/env";
-import { googleCalendarUrl, outlookCalendarUrl } from "@/lib/ics";
+import { buildCalendarEvent, googleCalendarUrl, outlookCalendarUrl } from "@/lib/ics";
 import { claimUrl, joinTeamUrl } from "@/lib/notify";
 import { getPublicSchedule, getPublicSettings } from "@/lib/public";
 import { groupDays, withoutBooking } from "@/lib/schedule";
@@ -74,11 +74,15 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
   const showSeatEditor = !ended && !b.isTeammate && !isSingleUnit && maxSeats > 1;
 
   const supabase = await createClient();
-  const [{ data: unitGroup }, { data: unitRows }, { data: unitTurns }] = await Promise.all([
+  const [{ data: unitGroup }, { data: unitRows }, { data: unitTurns }, { data: ownerEmailData }] = await Promise.all([
     supabase.from("lab_groups").select("allow_unit_choice").eq("id", b.groupId).maybeSingle(),
     supabase.from("kits").select("id, label, note, available").eq("lab_group_id", b.groupId).eq("available", true).order("label"),
     supabase.from("turns").select("kit_id, letter").eq("session_id", b.sessionId).eq("starts_at", b.starts_at),
+    b.isTeammate
+      ? supabase.rpc("booking_owner_email", { p_booking_id: b.id })
+      : Promise.resolve({ data: null }),
   ]);
+  const ownerEmail = typeof ownerEmailData === "string" && ownerEmailData ? ownerEmailData : null;
   const busyUnitIds = new Set((unitTurns ?? []).filter((row) => row.letter && row.kit_id !== b.kitId).map((row) => row.kit_id));
   const changeableUnits = (unitRows ?? []).filter((unit) => !busyUnitIds.has(unit.id));
   const when = `${formatDay(b.starts_at, tz)}, ${formatRange(b.starts_at, b.ends_at, tz)}`;
@@ -87,7 +91,7 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
   const joinUrl = b.letter
     ? `${env.siteUrl()}${base}/book/time?s=${b.sessionId}&at=${encodeURIComponent(new Date(b.starts_at).toISOString())}&u=${b.letter}`
     : `${env.siteUrl()}${base}#day-${dayStr}`;
-  const shareClaimUrl = !isTeamUnit && !b.isTeammate && b.seats > 1 && !ended ? claimUrl(b.id, b.ends_at) : null;
+  const shareClaimUrl = !isTeamUnit && !isSingleUnit && !b.isTeammate && b.seats > 1 && !ended ? claimUrl(b.id, b.ends_at) : null;
   const teamSpotsLeft = isTeamUnit ? Math.max(0, b.maxTeamSize - 1 - b.teammates.length) : 0;
   const shareTeamUrl = isTeamUnit && !b.isTeammate && !ended && teamSpotsLeft > 0 ? joinTeamUrl(b.id, b.ends_at) : null;
   const canInviteMore = !isTeamUnit && !isSingleUnit && !shareClaimUrl && Boolean(b.letter) && (group ? group.free > 0 : true);
@@ -96,17 +100,20 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
     ? await QRCode.toString(qrTarget, { type: "svg", margin: 0, errorCorrectionLevel: "M", color: { dark: "#16212b", light: "#ffffff" } })
     : null;
 
-  const calEvent = {
+  const calEvent = buildCalendarEvent({
+    id: b.id,
     start: b.starts_at,
     end: b.ends_at,
-    summary: `${projectShortName(settings) || "Lab"}: Group ${b.letter ?? ""} · ${b.hardware} (${b.kit})`.trim(),
-    location: b.room,
-    description: isTeamUnit
-      ? `Team booking (${b.teammates.length + 1} listed). Manage booking: ${env.siteUrl()}${base}/book/turn/${b.turnId}`
-      : isSingleUnit
-        ? `1 unit reserved. Manage booking: ${env.siteUrl()}${base}/book/turn/${b.turnId}`
-        : `Booked for ${b.seats} ${b.seats === 1 ? "person" : "people"}. Manage booking: ${env.siteUrl()}${base}/book/turn/${b.turnId}`,
-  };
+    labShort: projectShortName(settings) || "Lab",
+    letter: b.letter,
+    hardware: b.hardware,
+    kit: b.kit,
+    room: b.room,
+    bookingMode: b.bookingMode,
+    seats: b.seats,
+    teammateCount: b.teammates.length,
+    manageUrl: `${env.siteUrl()}${base}/book/turn/${b.turnId}`,
+  });
   const googleCalHref = googleCalendarUrl(calEvent);
   const outlookCalHref = outlookCalendarUrl(calEvent);
   const manageReturn = `${base}/book/turn/${b.turnId}`;
@@ -209,49 +216,63 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
         )}
       </section>
 
-      {/* Card 2a: Team members (for team_unit hardware) */}
-      {isTeamUnit && !ended && (
+      {/* Card 2a: Team members (for team_unit hardware, or legacy listed teammates if hardware mode changed) */}
+      {(isTeamUnit || b.teammates.length > 0) && !ended && (
         <section className={section} aria-labelledby="team">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h2 id="team" className="text-lg font-semibold">Team members</h2>
               <p className="muted text-sm">
-                Listed teammates see this turn in <b>My bookings</b>, receive reminders, and won&apos;t accidentally book a second slot.
+                {isTeamUnit ? (
+                  <>Listed teammates see this turn in <b>My bookings</b>, receive reminders, and won&apos;t accidentally book a second slot.</>
+                ) : (
+                  <>Staff switched this hardware out of team mode. Teammates already listed below keep their booking visibility and reminders unless removed.</>
+                )}
               </p>
             </div>
-            <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
-              {b.teammates.length + 1} / {b.maxTeamSize}
-            </span>
+            {isTeamUnit && (
+              <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
+                {b.teammates.length + 1} / {b.maxTeamSize}
+              </span>
+            )}
           </div>
 
           <ul className="flex flex-col divide-y divide-line rounded-xl border border-line text-sm">
-            <li className="flex items-center justify-between gap-2 px-3.5 py-2.5">
-              <span className="truncate font-medium">
-                {b.isTeammate ? "Primary booker (your teammate)" : `${user.email} (you)`}
+            <li className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+              <span className="min-w-0 break-all font-medium">
+                {b.isTeammate ? (ownerEmail ?? "Primary booker (your teammate)") : `${user.email} (you)`}
               </span>
-              <span className="rounded bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">Booker</span>
+              <span className="shrink-0 rounded bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">Booker</span>
             </li>
             {b.teammates.map((m) => {
               const isMe = m.email === user.email.toLowerCase();
               return (
-                <li key={m.id} className="flex items-center justify-between gap-2 px-3.5 py-2.5">
-                  <span className="truncate">
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                  <span className="min-w-0 break-all">
                     {m.email}
                     {isMe ? <span className="muted"> (you)</span> : null}
                   </span>
                   {!b.isTeammate && (
-                    <form action={removeBookingTeammate}>
-                      <input type="hidden" name="memberId" value={m.id} />
-                      <input type="hidden" name="return" value={manageReturn} />
-                      <button type="submit" className="btn-secondary btn-sm">Remove</button>
-                    </form>
+                    <ConfirmForm
+                      action={removeBookingTeammate}
+                      fields={{ memberId: m.id, return: manageReturn }}
+                      trigger="Remove"
+                      triggerClassName="btn-secondary btn-sm shrink-0"
+                      title="Remove teammate from booking?"
+                      confirm="Remove teammate"
+                      pending="Removing…"
+                    >
+                      <p>
+                        Remove <b>{m.email}</b> from Group {b.letter} on {when}? This booking will no longer appear in their My bookings or reminders.
+                      </p>
+                    </ConfirmForm>
                   )}
                 </li>
               );
             })}
           </ul>
 
-          {!b.isTeammate && teamSpotsLeft > 0 && (
+          {isTeamUnit && !b.isTeammate && teamSpotsLeft > 0 && (
             <div className="flex flex-col gap-3 border-t border-line pt-3">
               <form action={addBookingTeammate} className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="bookingId" value={b.id} />
@@ -349,7 +370,7 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
                 </p>
                 <p className="muted text-xs">
                   Pick another time or letter on the schedule. Your current place is kept until the new one is booked
-                  {isTeamUnit && b.teammates.length > 0 ? " (your listed teammates move with you and are notified)" : ""}.
+                  {isTeamUnit && b.teammates.length > 0 ? " (your listed teammates move with you when moving to another team-unit bench, and are emailed if anything changes)" : ""}.
                 </p>
               </div>
               <Link className="btn-secondary btn-sm shrink-0" href={`${base}?move=${b.id}#day-${dayStr}`}>Pick new time or group</Link>
@@ -382,7 +403,7 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
               <div className="flex flex-col gap-2 border-t border-line pt-4">
                 <div className="flex flex-col gap-1">
                   <p className="font-semibold text-sm">Specific unit</p>
-                  <p className="muted text-xs">Your group is private, so you can switch to another unused unit without changing the time or group.</p>
+                  <p className="muted text-xs">No one else has joined this group yet, so you can switch to another unused unit without changing the time or group.</p>
                 </div>
                 <ChangeUnit
                   bookingId={b.id}
@@ -427,11 +448,11 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
           <p className="muted text-sm">
             {live
               ? `Finished with the ${b.hardware.toLowerCase()} early? Free the remaining time so walk-ins or waiting students can use it right away.`
-              : isTeamUnit
+              : isTeamUnit || b.teammates.length > 0
                 ? `Free your team's ${b.hardware.toLowerCase()} so another team can use it.${b.teammates.length > 0 ? " Listed teammates and students on the waitlist will be notified." : " Students on the waitlist get an email."}`
                 : `Free your ${b.seats > 1 ? `${b.seats} places` : "place"} so others can use the ${b.hardware.toLowerCase()}. Students on the waitlist get an email.`}
           </p>
-          {b.seats > 1 && (
+          {showSeatEditor && b.seats > 1 && (
             <p className="rounded-md bg-warn-bg px-3 py-2 text-sm text-warn">
               <b>Only you can&apos;t come?</b> Change <b>Number of people</b> above from {b.seats} to {b.seats - 1} instead so your teammates keep their spots.
             </p>
@@ -447,10 +468,15 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
               pending="Freeing…"
             >
               <p>You will release group {b.letter} on {when}. Someone else may take it right away.</p>
-              {isTeamUnit && b.teammates.length > 0 && (
+              {b.teammates.length > 0 && (
                 <p>This cancels the turn for your whole team ({b.teammates.length + 1} people) and notifies your listed teammates by email.</p>
               )}
-              {b.seats > 1 && <p>This frees all {b.seats} places you booked, including your teammates&apos;. To free only some, change the number of people instead.</p>}
+              {b.seats > 1 && (
+                <p>
+                  This frees all {b.seats} places you booked, including your teammates&apos;.
+                  {showSeatEditor ? " To free only some, change the number of people instead." : ""}
+                </p>
+              )}
               {others > 0 && <p className="muted text-sm">The {others} other {others === 1 ? "person" : "people"} who booked group {b.letter} themselves keep their places.</p>}
             </ConfirmForm>
           </div>

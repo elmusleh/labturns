@@ -10,6 +10,7 @@ export function SubmitButton({
   disabled = false,
   ariaLabel,
   title,
+  form,
 }: {
   children: React.ReactNode;
   pendingLabel: string;
@@ -17,11 +18,12 @@ export function SubmitButton({
   disabled?: boolean;
   ariaLabel?: string;
   title?: string;
+  form?: string;
 }) {
   const { pending } = useFormStatus();
   const off = pending || disabled;
   return (
-    <button className={className} type="submit" disabled={off} aria-disabled={off} aria-label={ariaLabel} title={title}>
+    <button className={className} type="submit" form={form} disabled={off} aria-disabled={off} aria-label={ariaLabel} title={title}>
       {pending ? pendingLabel : children}
     </button>
   );

@@ -19,7 +19,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/[project]/
 
   return (
     <div className="flex flex-col gap-6">
-      <AdminNav base={base} />
+      <AdminNav base={base} flushTop={project.status === "open"} />
       {isOperatorOnly && (
         <div
           role="note"

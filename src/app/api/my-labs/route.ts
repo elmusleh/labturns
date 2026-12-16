@@ -21,14 +21,26 @@ export async function GET(request: NextRequest) {
 
   const admin = createAdminClient();
   const email = user.email.toLowerCase();
-  const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
+  const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }, { data: teammateByUid }, { data: teammateByEmail }, { data: teamByUid }, { data: teamByEmail }] = await Promise.all([
     admin.from("project_staff").select("project_id").eq("email", email),
     admin.from("project_members").select("project_id").eq("user_id", user.id),
     admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active"),
+    admin.from("booking_members").select("project_id, bookings!inner(status)").eq("user_id", user.id).eq("bookings.status", "active"),
+    admin.from("booking_members").select("project_id, bookings!inner(status)").eq("email", email).eq("bookings.status", "active"),
+    admin.from("project_team_members").select("project_id").eq("user_id", user.id),
+    admin.from("project_team_members").select("project_id").eq("email", email),
   ]);
   const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
-  const memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
-  const bookedIn = new Set((bookingRows ?? []).map((r) => r.project_id));
+  const memberOf = new Set([
+    ...(memberRows ?? []).map((r) => r.project_id),
+    ...(teamByUid ?? []).map((r) => r.project_id),
+    ...(teamByEmail ?? []).map((r) => r.project_id),
+  ]);
+  const bookedIn = new Set([
+    ...(bookingRows ?? []).map((r) => r.project_id),
+    ...(teammateByUid ?? []).map((r) => r.project_id),
+    ...(teammateByEmail ?? []).map((r) => r.project_id),
+  ]);
 
   // Keep the top-left switcher personal even for platform admins: show labs you are staff/member/booked in,
   // plus whichever lab is currently open in the URL (never clutter with every student sandbox-* demo).

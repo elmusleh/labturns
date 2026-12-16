@@ -101,21 +101,20 @@ test("full sandbox feature tour + smartphone (375px) & desktop (1280px) dropdown
   await expectInsideViewport(page, page.locator('[role="menu"]').first(), "LabSwitcher menu (375px)");
   await page.keyboard.press("Escape");
 
-  // 3. Student creates a Fixed Lab Team on /[project]/team (mobile viewport).
+  // 3. Student creates an auto-numbered Fixed Lab Team on /[project]/team (mobile viewport).
   await page.goto(`/${slug}/team`, { waitUntil: "networkidle" });
   await expectNoHorizontalOverflow(page, `/${slug}/team (mobile)`);
-  await page.getByLabel("Team name (optional)").fill("Team Vision");
   await page.getByRole("button", { name: "Create team" }).click();
   await expect(page.getByText("Team created!")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Team Vision" })).toBeVisible();
-  await expect(page.getByText("Open to edit")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Team 1" })).toBeVisible();
+  await expect(page.getByText("Invite only", { exact: true }).first()).toBeVisible();
 
   // 4. Book a 1-person solo hardware turn & verify NO redundant "How many people" picker + AddToCalendar fits 375px!
   await page.goto(`/${slug}`, { waitUntil: "networkidle" });
   await page.getByRole("link", { name: "Book", exact: true }).first().click();
   await expect(page).toHaveURL(new RegExp(`/${slug}/book/time\\?`));
   await expectNoHorizontalOverflow(page, `/${slug}/book/time (mobile)`);
-  await expect(page.getByText(/Booking as Team Vision/i)).toBeVisible();
+  await expect(page.getByText(/Booking as Team 1/i)).toBeVisible();
 
   const hwSelect = page.locator("select").first();
   // Pick the Oscilloscope (solo, 1 person / unit) hardware option.
@@ -143,7 +142,7 @@ test("full sandbox feature tour + smartphone (375px) & desktop (1280px) dropdown
 
   // 6. Verify team auto-locked after first booking!
   await page.goto(`/${slug}/team`, { waitUntil: "networkidle" });
-  await expect(page.getByText("Locked", { exact: true })).toBeVisible();
+  await expect(page.getByText("Locked", { exact: true }).first()).toBeVisible();
 
   // 7. Admin verification on Desktop (1280×800) AND Mobile (375×812):
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -151,7 +150,7 @@ test("full sandbox feature tour + smartphone (375px) & desktop (1280px) dropdown
   // 7a. Admin → Sessions: verify Holidays modal & Edit recurring schedule modal (pre-populated!)
   await page.goto(`/${slug}/admin/sessions`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /Holidays/i }).click();
-  await expect(page.getByText("Public Holiday (Demo)")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Public Holiday (Demo)").first()).toBeVisible();
   await page.keyboard.press("Escape");
 
   // Open Edit on the recurring schedule & verify start/end times are populated (NOT empty!)
@@ -162,15 +161,15 @@ test("full sandbox feature tour + smartphone (375px) & desktop (1280px) dropdown
   await expect(editSeriesDialog.locator('input[name="end"]')).toHaveValue("12:45");
   await page.keyboard.press("Escape");
 
-  // 7b. Admin → Teams: verify Team Vision appears with Lock/Unlock control
+  // 7b. Admin → Teams: verify Team 1 appears with derived member name
   await page.goto(`/${slug}/admin/teams`, { waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { name: "Team Vision" })).toBeVisible();
-  await expect(page.getByText("Priya Sharma")).toBeVisible();
+  await expect(page.locator("main").getByText("Team 1").filter({ visible: true }).first()).toBeVisible();
+  await expect(page.locator("main").getByText("Priya Sharma").filter({ visible: true }).first()).toBeVisible();
 
   // 7c. Admin → Bookings: verify Capacity forecast, derived Title Case name "Priya Sharma", and Cancel modal with custom note!
   await page.goto(`/${slug}/admin/bookings`, { waitUntil: "networkidle" });
-  await expect(page.getByText("Capacity forecast")).toBeVisible();
-  await expect(page.getByText("Priya Sharma").first()).toBeVisible();
+  await expect(page.locator("main").getByText("Capacity forecast", { exact: true })).toBeVisible();
+  await expect(page.locator("main").getByText("Priya Sharma").filter({ visible: true }).first()).toBeVisible();
 
   // Open Cancel booking modal on Priya's booking and verify recipient info + custom message textarea!
   const priyaRow = page.locator("li, tr", { hasText: email }).first();
@@ -191,8 +190,8 @@ test("full sandbox feature tour + smartphone (375px) & desktop (1280px) dropdown
 
   // 7d. Admin → Table Cards: verify flat & foldable tent cards render cleanly on desktop and mobile
   await page.goto(`/${slug}/admin/cards`, { waitUntil: "networkidle" });
-  await expect(page.getByText(/GROUP [A-Z]/).first()).toBeVisible();
-  await expect(page.getByText("Priya Sharma").first()).toBeVisible();
+  await expect(page.locator("main").getByText(/GROUP [A-Z]/).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.locator("main").getByText("Priya Sharma").filter({ visible: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "Foldable tent cards" }).click();
   await expect(page.getByText(/Fold along center dashed line/i).first()).toBeVisible();
 
@@ -209,7 +208,7 @@ test("full sandbox feature tour + smartphone (375px) & desktop (1280px) dropdown
   await page.getByRole("button", { name: "Permanently delete lab" }).click();
   await page.locator('dialog[open] input:not([type="hidden"])').first().fill(slug);
   await page.locator('dialog[open] button[type="submit"]').click();
-  await expect(page.getByText(/Project deleted/i)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/(Lab|Project) deleted/i)).toBeVisible({ timeout: 15_000 });
 
   await page.goto("/account", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Delete my account" }).click();

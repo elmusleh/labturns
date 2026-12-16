@@ -27,7 +27,10 @@ function useFilterHref(anchor?: string) {
     }
     if (search) {
       if (search.value.trim()) qs.set(search.key, search.value.trim());
-      else qs.delete(search.key);
+      else {
+        qs.delete(search.key);
+        if (search.key === "email") qs.delete("q");
+      }
     }
     qs.delete("page");
     const q = qs.toString();
@@ -87,7 +90,7 @@ export function AdminFilterButton({
         </svg>
         <span>Filter</span>
         {activeCount > 0 && (
-          <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums">{activeCount}</span>
+          <span className="rounded-full bg-black/25 px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums">{activeCount}</span>
         )}
       </button>
 
@@ -105,7 +108,7 @@ export function AdminFilterButton({
               <h2 id={titleId} className="text-xl font-semibold">{title}</h2>
               <p className="muted mt-0.5 text-sm">Combine any of these. Filters stay in the address, so you can bookmark or share them.</p>
             </div>
-            <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0">
+            <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8">
               ×
             </button>
           </div>
@@ -154,7 +157,7 @@ export function AdminFilterButton({
             {count(draft) > 0 || text ? (
               <button
                 type="button"
-                className="muted text-xs font-semibold underline-offset-2 hover:text-fg hover:underline"
+                className="muted inline-flex min-h-10 items-center px-1 text-xs font-semibold underline-offset-2 hover:text-fg hover:underline sm:min-h-0"
                 onClick={() => {
                   setDraft(cleared);
                   setText("");
@@ -223,14 +226,14 @@ export function AdminActiveFilters({
           key={c.key}
           href={c.remove}
           scroll={false}
-          className="inline-flex items-center gap-1.5 rounded-full border border-accent/35 bg-accent-soft px-2.5 py-1 font-semibold text-accent no-underline hover:bg-accent hover:text-accent-fg"
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-accent/35 bg-accent-soft px-3 py-1.5 font-semibold text-accent no-underline hover:bg-accent hover:text-accent-fg sm:min-h-0 sm:px-2.5 sm:py-1"
           aria-label={`Remove filter ${c.label}`}
         >
           <span>{c.label}</span>
           <span aria-hidden="true">×</span>
         </Link>
       ))}
-      <Link href={clearAll} scroll={false} className="muted ml-auto font-semibold underline-offset-2 hover:text-fg hover:underline">
+      <Link href={clearAll} scroll={false} className="muted ml-auto inline-flex min-h-10 items-center px-1 font-semibold underline-offset-2 hover:text-fg hover:underline sm:min-h-0">
         Clear all
       </Link>
     </div>
@@ -290,12 +293,17 @@ export function AdminViewButton({
         onClick={(e) => {
           if (e.target === dialog.current) dialog.current?.close();
         }}
-        className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/40"
+        className="m-auto max-h-[90dvh] w-[min(26rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/40"
       >
         <div className="flex flex-col gap-4 p-5">
-          <div>
-            <h2 id={titleId} className="text-xl font-semibold">{title}</h2>
-            <p className="muted mt-1 text-sm">Saved for your next visit on this device.</p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 id={titleId} className="text-xl font-semibold">{title}</h2>
+              <p className="muted mt-1 text-sm">Saved for your next visit on this device.</p>
+            </div>
+            <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8">
+              ×
+            </button>
           </div>
           <div className="flex flex-col gap-2" role="radiogroup" aria-labelledby={titleId}>
             {options.map((o) => {

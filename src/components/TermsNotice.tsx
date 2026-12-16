@@ -10,8 +10,6 @@ export function TermsNotice({ base }: { base: string | null }) {
   const operator = getOperator();
   const backHref = base ?? "/";
   const backLabel = base ? "Back to schedule" : "Back to Labs";
-  const meHref = base ? `${base}/me` : "/account";
-  const meLabel = base ? "My bookings" : "My account";
   const privacyHref = base ? `${base}/privacy` : "/privacy";
 
   return (
@@ -34,18 +32,18 @@ export function TermsNotice({ base }: { base: string | null }) {
 
       <h2 className="text-xl font-semibold">Use of the platform</h2>
       <ul className="list-disc space-y-1 pl-5">
-        <li>Anyone with a valid email address can sign in to browse, test, or create a lab. Each lab administrator decides whether their lab is open to any email address or restricted to specific organisation domains.</li>
-        <li>Each lab administrator is responsible for their own lab&apos;s schedule, rules, and participant communication. Institutions that require a formal data processing agreement (AVV / DPA) should self-host the open-source application.</li>
-        <li>Booking is completely voluntary and provides organisational priority only. Walk-in access remains possible, and on-site instructions from lab or teaching staff always take precedence.</li>
-        <li>Book only seats you intend to use, and cancel or free them if your plans change. Book for teammates only with their agreement.</li>
-        <li>Do not attempt to bypass booking limits, sign in as someone else, or disrupt the platform. Lab administrators may cancel bookings that break these rules.</li>
+        <li>Anyone with a valid email address can sign in to browse, test, or create a lab. Each lab administrator decides whether their lab is open to any email address, restricted to specific organisation domains, or limited to an invite list.</li>
+        <li>Each lab administrator is responsible for their own lab&apos;s schedule, rules, hardware loan terms, and participant communication. Institutions that require a formal data processing agreement (AVV / DPA) should self-host the open-source application.</li>
+        <li>Each lab sets whether booking is voluntary (walk-ins welcome) or required. In all cases, on-site instructions from lab or teaching staff take precedence.</li>
+        <li>Book only seats you intend to use, and cancel or free them if your plans change. Add teammates to a lab team or booking only with their agreement, and return any borrowed hardware according to the lab&apos;s instructions.</li>
+        <li>Do not attempt to bypass booking or team limits, sign in as someone else, or disrupt the platform. Lab administrators may cancel bookings or remove team members that break these rules.</li>
       </ul>
 
       <h2 className="text-xl font-semibold">Availability &amp; liability</h2>
       <p>
         The platform is provided as is, free of charge, with no guarantee of uninterrupted availability. Sessions, hardware, and
         bookings may change — for example if equipment goes out of service or a session is cancelled; affected participants are
-        notified by email. If the platform is unavailable, simply walk in.
+        notified by email. If the platform is unavailable during a session, check directly with lab staff on site.
       </p>
       <p>
         As a free volunteer service, liability is limited to intent and gross negligence (as well as mandatory statutory liability
@@ -54,11 +52,16 @@ export function TermsNotice({ base }: { base: string | null }) {
 
       <h2 className="text-xl font-semibold">Data retention &amp; lab lifecycle</h2>
       <p>
-        Only your email address and booking data are stored. Each lab has its own automatic deletion schedule configured by
-        its lab administrator — you can view the exact cleanup date and countdown for your lab on{" "}
-        <Link className="link" href={meHref}>{meLabel}</Link>. Once that date passes, all personal data for the lab is
-        deleted automatically and the lab is archived (or removed completely if a lab-deletion date is also set). You can
-        also delete your account and all your data immediately at any time from{" "}
+        Only your email address and booking, team, waitlist, or hardware-loan data are stored. Each lab configures automatic
+        cleanup in either <b>Semester mode</b> (all personal data deleted after a set date and the lab archived or deleted) or{" "}
+        <b>Rolling mode</b> (past bookings, expired waitlists, and finished loans deleted a set number of days after they end while
+        the lab stays active).{" "}
+        {base ? (
+          <>You can view the exact cleanup schedule for this lab on <Link className="link" href={`${base}/me`}>My bookings</Link>.</>
+        ) : (
+          <>You can view the exact cleanup schedule for any lab on its <b>My bookings</b> page.</>
+        )}{" "}
+        You can also delete your account and all your data immediately at any time from{" "}
         <Link className="link" href="/account#del-account">My account</Link>. Full details are in the{" "}
         <Link className="link" href={privacyHref}>privacy notice</Link>.
       </p>

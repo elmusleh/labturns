@@ -4,7 +4,7 @@
     "course_name": "Robotics & Control Lab (Sandbox)",
     "course_code": "SANDBOX",
     "term_label": "Sandbox",
-    "description": "Full-featured LabTurns sandbox lab — try booking hardware or a no-hardware lab visit, sharing team QR codes, joining waitlists, managing sessions/hardware in Admin, and exporting Excel or JSON templates. Auto-deletes after 7 days (adjustable in Admin → Settings).",
+    "description": "Full-featured LabTurns sandbox lab — try booking hardware or a no-hardware lab visit, sharing team QR codes, joining waitlists, managing sessions/hardware in Admin, and exporting Excel or JSON templates. Auto-deletes after 7 days (adjustable in Admin → Advanced).",
     "seats_per_turn": 5,
     "turn_minutes": 60,
     "timezone": "Europe/Berlin",
@@ -46,7 +46,7 @@
         "a": "Open Admin → Advanced → Danger zone and delete this sandbox lab. Typing demo on the home page afterwards imports a fresh copy."
       }
     ],
-    "contact_note": "Sandbox example contact — replace with your coordinator email, office room, or course chat link in Admin → Staff."
+    "contact_note": "Sandbox example contact — replace with your coordinator email, office room, or course chat link in Admin → People & access."
   },
   "hardware": [
     {

@@ -55,7 +55,8 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const perPage = parsePageSize(sp.perPage, prefs.hardwarePerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
-  const [{ data: groups }, { data: kits }, { data: loans }] = await Promise.all([
+  const nowIso = new Date().toISOString();
+  const [{ data: groups }, { data: kits }, { data: loans }, { data: upcomingBookings }] = await Promise.all([
     supabase.from("lab_groups").select("*").eq("project_id", project.id).order("sort"),
     supabase.from("kits").select("*").eq("project_id", project.id).order("label"),
     supabase
@@ -64,6 +65,12 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
       .eq("project_id", project.id)
       .in("status", ["requested", "active"])
       .order("created_at", { ascending: false }),
+    supabase
+      .from("bookings")
+      .select("id, seats, turns!inner(kit_id, ends_at), booking_members(id)")
+      .eq("project_id", project.id)
+      .eq("status", "active")
+      .gt("turns.ends_at", nowIso),
   ]);
 
   const allGroups = groups ?? [];
@@ -72,6 +79,22 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
   const pendingLoans = allLoans.filter((l) => l.status === "requested");
   const activeLoanByKit = new Map(allLoans.filter((l) => l.status === "active").map((l) => [l.kit_id, l]));
   const kitById = new Map(allKits.map((k) => [k.id, k]));
+  const upcomingByGroup = new Map<string, { bookings: number; multiSeat: number; teammates: number }>();
+  for (const b of (upcomingBookings ?? []) as unknown as {
+    id: string;
+    seats: number;
+    turns: { kit_id: string; ends_at: string } | { kit_id: string; ends_at: string }[];
+    booking_members?: { id: string }[] | null;
+  }[]) {
+    const turn = Array.isArray(b.turns) ? b.turns[0] : b.turns;
+    const kit = turn ? kitById.get(turn.kit_id) : undefined;
+    if (!kit) continue;
+    const prev = upcomingByGroup.get(kit.lab_group_id) ?? { bookings: 0, multiSeat: 0, teammates: 0 };
+    prev.bookings += 1;
+    if (b.seats > 1) prev.multiSeat += 1;
+    prev.teammates += (b.booking_members ?? []).length;
+    upcomingByGroup.set(kit.lab_group_id, prev);
+  }
   const groupNameById = new Map(allGroups.map((g) => [g.id, splitGroupName(g.name).name]));
   const totalInService = allKits.filter((k) => k.available).length;
   const totalOutOfService = allKits.length - totalInService;
@@ -126,7 +149,12 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
         actions={
           <>
             <HardwareSettingsModal borrowingEnabled={project.borrowing_enabled} saveAction={saveHardwareSettings} />
-            <AddHardwareModal action={addLabGroup} defaultSeats={project.seats_per_turn} />
+            <AddHardwareModal
+              action={addLabGroup}
+              defaultSeats={project.seats_per_turn}
+              teamsMode={project.teams_mode}
+              teamsMaxSize={project.teams_max_size}
+            />
           </>
         }
         description={
@@ -139,7 +167,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
             <p className="mt-2 text-sm">
               <span className="font-semibold text-fg">Lab visits without hardware?</span> Add an entry such as{" "}
               <strong>Lab visit</strong> used for <strong>No hardware</strong>, set how many groups can attend per slot and how many students each holds, then pick
-              which sessions include it on the <Link href={`${base}/admin/sessions`} className="underline">Sessions</Link> page.
+              which sessions include it on the <Link href={`${base}/admin/sessions`} className="link">Sessions</Link> page.
             </p>
           </>
         }
@@ -177,10 +205,22 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <form action={approveKitLoan}>
-                      <input type="hidden" name="loanId" value={loan.id} />
-                      <button type="submit" className="btn btn-sm">Approve &amp; assign</button>
-                    </form>
+                    <Confirm
+                      label="Approve & assign"
+                      title={`Assign ${kit?.label ?? "this unit"} to ${loan.borrower_email}?`}
+                      className="btn btn-sm"
+                    >
+                      <p>
+                        Approving assigns <b>{kit?.label ?? "this unit"}</b> ({isTakeHome ? "take home" : "in lab"}) and blocks it from regular course turns.
+                      </p>
+                      <p className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
+                        Any upcoming student bookings on this unit will be cancelled automatically and those students will be emailed to rebook.
+                      </p>
+                      <form action={approveKitLoan}>
+                        <input type="hidden" name="loanId" value={loan.id} />
+                        <button type="submit" className="btn">Approve &amp; assign</button>
+                      </form>
+                    </Confirm>
                     <form action={declineKitLoan}>
                       <input type="hidden" name="loanId" value={loan.id} />
                       <button type="submit" className="btn-secondary btn-sm">Decline</button>
@@ -196,9 +236,9 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
       <section className="flex flex-col gap-3" aria-labelledby="all-hardware">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 id="all-hardware" className="text-xl font-semibold">All hardware</h2>
+            <h2 id="all-hardware" className="scroll-mt-36 text-xl font-semibold sm:scroll-mt-28">All hardware</h2>
             <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
-              {allGroups.length}
+              {filteredGroups.length}
             </span>
           </div>
           {allGroups.length > 0 && (
@@ -278,6 +318,9 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                     action={updateLabGroup}
                     labGroupId={g.id}
                     seatsPerTurn={g.seats_per_turn}
+                    teamsMode={project.teams_mode}
+                    teamsMaxSize={project.teams_max_size}
+                    upcomingStats={upcomingByGroup.get(g.id) ?? { bookings: 0, multiSeat: 0, teammates: 0 }}
                     initial={{
                       name: cleanName,
                       labs: labsLabel ?? "",

@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/Icon";
+import { SubmitButton } from "@/components/SubmitButton";
 
 type Props = {
   action: (formData: FormData) => Promise<void>;
@@ -67,7 +68,7 @@ export function EditUnitModal({ action, kitId, initial, dangerAction }: Props) {
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
             >
               ×
             </button>
@@ -122,9 +123,9 @@ export function EditUnitModal({ action, kitId, initial, dangerAction }: Props) {
               <button type="button" className="btn-secondary btn-sm" onClick={() => dialog.current?.close()}>
                 Cancel
               </button>
-              <button type="submit" form={formId} className="btn btn-sm">
+              <SubmitButton form={formId} className="btn btn-sm" pendingLabel="Saving…">
                 Save unit
-              </button>
+              </SubmitButton>
             </div>
           </div>
         </div>

@@ -25,6 +25,8 @@ export type HolidayRange = {
   start: string;
   /** Inclusive YYYY-MM-DD end date (equal to `start` for a single-day holiday). */
   end: string;
+  /** Optional display label (e.g. "Easter Break"). */
+  label?: string;
 };
 
 export type GenerateOptions = {
@@ -42,13 +44,18 @@ export type GenerateOptions = {
   excludedRanges?: HolidayRange[];
 };
 
+/** Returns the first holiday range covering `day` (YYYY-MM-DD), or null if none match. */
+export function matchingHoliday(day: string, ranges?: HolidayRange[]): HolidayRange | null {
+  if (!ranges || ranges.length === 0) return null;
+  for (const r of ranges) {
+    if (day >= r.start && day <= r.end) return r;
+  }
+  return null;
+}
+
 /** True when `day` (YYYY-MM-DD) falls inside any inclusive holiday range. */
 export function isExcludedDate(day: string, ranges?: HolidayRange[]): boolean {
-  if (!ranges || ranges.length === 0) return false;
-  for (const r of ranges) {
-    if (day >= r.start && day <= r.end) return true;
-  }
-  return false;
+  return matchingHoliday(day, ranges) !== null;
 }
 
 const WEEKDAY_SHORT = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;

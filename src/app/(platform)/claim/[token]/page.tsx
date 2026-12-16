@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DomainMismatchBanner } from "@/components/DomainMismatchBanner";
 import { Flash } from "@/components/Flash";
+import { InviteRequiredBanner, PrivateLabCard } from "@/components/LabAccessNotice";
 import { SubmitButton } from "@/components/SubmitButton";
 import { getUser } from "@/lib/auth";
 import { isAllowedForProject } from "@/lib/domain";
@@ -22,7 +23,14 @@ type SourceBooking = {
   status: string;
   seats: number;
   turn_id: string;
-  project: { allowed_domains: string[]; timezone: string } | null;
+  project: {
+    allowed_domains: string[];
+    timezone: string;
+    access_mode: string;
+    private_schedule: boolean;
+    status: string;
+    course_name: string;
+  } | null;
   turn: {
     starts_at: string;
     ends_at: string;
@@ -56,7 +64,7 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
   const [{ data }, { data: members }] = await Promise.all([
     admin
       .from("bookings")
-      .select("id, project_id, user_id, status, seats, turn_id, project:projects(allowed_domains, timezone), turn:turns(starts_at, ends_at, letter, kit:kits(label, available, lab_group:lab_groups(name, booking_mode, max_team_size)), session:sessions(room, cancelled))")
+      .select("id, project_id, user_id, status, seats, turn_id, project:projects(allowed_domains, timezone, access_mode, private_schedule, status, course_name), turn:turns(starts_at, ends_at, letter, kit:kits(label, available, lab_group:lab_groups(name, booking_mode, max_team_size)), session:sessions(room, cancelled))")
       .eq("id", payload.b)
       .maybeSingle(),
     payload.a === "join_team"
@@ -76,18 +84,37 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
   }
 
   const allowedDomains = src.project?.allowed_domains ?? [];
-  let isStaff = Boolean(user?.isPlatformAdmin);
-  if (user && !isStaff && allowedDomains.length > 0) {
-    const { data: staffRow } = await admin
-      .from("project_staff")
-      .select("email")
-      .eq("project_id", src.project_id)
-      .eq("email", user.email.toLowerCase())
-      .maybeSingle();
-    isStaff = Boolean(staffRow);
-  }
-  const domainAllowed = !user || isAllowedForProject(user.email, allowedDomains, isStaff);
+  const accessMode = src.project?.access_mode ?? "domains";
+  const inviteOnly = accessMode === "invite_only";
+  const privateSchedule = Boolean(src.project?.private_schedule);
+  const projectOpen = src.project?.status === "open";
   const claimPath = `/claim/${token}`;
+
+  let isStaff = Boolean(user?.isPlatformAdmin);
+  let invited = false;
+  if (user) {
+    const [{ data: staffRow }, { data: allowRow }] = await Promise.all([
+      !isStaff
+        ? admin.from("project_staff").select("email").eq("project_id", src.project_id).eq("email", user.email.toLowerCase()).maybeSingle()
+        : Promise.resolve({ data: null }),
+      inviteOnly && !isStaff
+        ? admin.from("project_allowlist").select("email").eq("project_id", src.project_id).eq("email", user.email.toLowerCase()).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    if (staffRow) isStaff = true;
+    invited = Boolean(allowRow);
+  }
+  const invitedOk = !inviteOnly || isStaff || invited;
+  if (inviteOnly && privateSchedule && !invitedOk) {
+    return (
+      <PrivateLabCard
+        courseName={src.project?.course_name ?? "this lab"}
+        email={user?.email ?? null}
+        returnTo={claimPath}
+      />
+    );
+  }
+  const domainAllowed = !user || accessMode !== "domains" || isAllowedForProject(user.email, allowedDomains, isStaff);
 
   const tz = src.project?.timezone;
   const hw = splitGroupName(src.turn.kit?.lab_group?.name ?? "Hardware").name;
@@ -118,8 +145,13 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
         </header>
         <Flash ok={sp.ok} error={sp.error} />
 
-        {unavailable ? (
-          <p className="card">This session or hardware unit is currently unavailable. <Link className="link" href={base}>Open the schedule</Link>.</p>
+        {unavailable || (!projectOpen && !isStaff) ? (
+          <p className="card">
+            {unavailable
+              ? "This session or hardware unit is currently unavailable."
+              : "Bookings for this lab are currently paused."}{" "}
+            <Link className="link" href={base}>Open the schedule</Link>.
+          </p>
         ) : isOwner || alreadyInTeam ? (
           <div className="card flex flex-col gap-3">
             <p>{isOwner ? "This is your own team booking." : "You are already listed on this team booking."} No need to book another slot.</p>
@@ -138,6 +170,8 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
             <p className="muted text-sm">Sign in first, then you&apos;ll be returned here to join this team booking so it appears in My bookings and you receive reminders.</p>
             <div><Link className="btn" href={`/login?next=${encodeURIComponent(claimPath)}`}>Sign in to join team</Link></div>
           </div>
+        ) : !invitedOk ? (
+          <InviteRequiredBanner email={user.email} returnTo={claimPath} />
         ) : !domainAllowed ? (
           <DomainMismatchBanner email={user.email} allowedDomains={allowedDomains} returnTo={claimPath} />
         ) : (
@@ -178,8 +212,13 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
       </header>
       <Flash ok={sp.ok} error={sp.error} />
 
-      {unavailable ? (
-        <p className="card">This session or hardware unit is currently unavailable. <Link className="link" href={base}>Open the schedule</Link>.</p>
+      {unavailable || (!projectOpen && !isStaff) ? (
+        <p className="card">
+          {unavailable
+            ? "This session or hardware unit is currently unavailable."
+            : "Bookings for this lab are currently paused."}{" "}
+          <Link className="link" href={base}>Open the schedule</Link>.
+        </p>
       ) : isOwner ? (
         <div className="card flex flex-col gap-3">
           <p>This is your own booking ({src.seats} {src.seats === 1 ? "seat" : "seats"}). Share this link with your teammates so they can claim their own seat.</p>
@@ -199,6 +238,8 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
           <p className="muted text-sm">Sign in first, then you&apos;ll be returned here to claim 1 seat as your own.</p>
           <div><Link className="btn" href={`/login?next=${encodeURIComponent(claimPath)}`}>Sign in to claim a seat</Link></div>
         </div>
+      ) : !invitedOk ? (
+        <InviteRequiredBanner email={user.email} returnTo={claimPath} />
       ) : !domainAllowed ? (
         <DomainMismatchBanner email={user.email} allowedDomains={allowedDomains} returnTo={claimPath} />
       ) : (

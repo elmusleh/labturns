@@ -71,15 +71,17 @@ export function bookingConfirmation(to: string, t: TurnInfo, manageUrl: string):
   return { to, subject: `Booked: ${t.lab}, ${t.day} ${t.time}`, html, text };
 }
 
-export function reminder(to: string, t: TurnInfo, manageUrl: string, googleCalUrl?: string): Email {
+export function reminder(to: string, t: TurnInfo, manageUrl: string, googleCalUrl?: string, isTeammate = false): Email {
   const { html, text } = wrap(
     "Reminder: your lab turn is tomorrow",
     [
       where(t),
       ...(t.note ? [`Hardware note: ${t.note}`] : []),
-      "Still coming? Nothing to do. Running late or can't make it? Please free your seat with one click so another student can take the spot.",
+      isTeammate
+        ? "You're listed as a teammate on this turn. Still coming? Nothing to do. Can't make it? Let your team know or open My bookings to leave the team booking."
+        : "Still coming? Nothing to do. Running late or can't make it? Please free your seat with one click so another student can take the spot.",
     ],
-    { label: "Free my seat or check details", url: manageUrl },
+    { label: isTeammate ? "View my bookings" : "Free my seat or check details", url: manageUrl },
     googleCalUrl ? { label: "Add to Google Calendar", url: googleCalUrl } : undefined,
   );
   return { to, subject: `Tomorrow: ${t.lab}, ${t.time}`, html, text };
@@ -139,6 +141,7 @@ export function bookingMovedByStaff(
   oldLetter: string | null,
   manageUrl: string,
   staffMessage?: string | null,
+  isTeammate = false,
 ): Email {
   const from = oldLetter ? ` from Group ${oldLetter}` : "";
   const extra = staffMessage?.trim();
@@ -146,15 +149,17 @@ export function bookingMovedByStaff(
     where(t),
     `The lab coordinator moved your booking${from} to help balance groups in the room. Your time and hardware stay the same.`,
     ...(extra ? [`Message from lab staff: ${extra}`] : []),
-    "If this doesn't work for you, you can change or free your seat anytime.",
-  ], { label: "View my booking", url: manageUrl });
+    isTeammate
+      ? "Open My bookings to see the updated details for your team turn."
+      : "If this doesn't work for you, you can change or free your seat anytime.",
+  ], { label: isTeammate ? "View my bookings" : "View my booking", url: manageUrl });
   return { to, subject: `Group updated: ${t.lab}, ${t.day} ${t.time}`, html, text };
 }
 
 export function setupAlert(to: string, problem: string, adminUrl: string): Email {
   const { html, text } = wrap("Sign-in needs attention", [
     problem,
-    "Students may not be able to sign in until this is fixed. Run scripts/enable-turnstile.sh with the Secret key of the Turnstile widget in Cloudflare (docs/DEPLOYMENT.md).",
+    "Students may not be able to sign in until this is fixed. Run scripts/enable-turnstile.sh with the Secret key of the Turnstile widget in Cloudflare (docs/SELF_HOSTING.md).",
   ], { label: "Open the site", url: adminUrl });
   return { to, subject: `${PLATFORM_NAME}: sign-in needs attention`, html, text };
 }
@@ -170,8 +175,8 @@ export function seatClaimed(to: string, t: TurnInfo, remainingSeats: number, man
 
 export function capacityWarning(to: string, lines: string[], settingsUrl: string, expectedStudents?: number | null): Email {
   const basis = expectedStudents
-    ? `Based on your lab's configured class size of ${expectedStudents} expected ${expectedStudents === 1 ? "student" : "students"} (including upcoming recurring sessions). You can adjust this number or turn off capacity alerts anytime in Admin → Settings.`
-    : "Consider adding an extra session or adjusting the expected student count in Admin → Settings.";
+    ? `Based on your lab's configured class size of ${expectedStudents} expected ${expectedStudents === 1 ? "student" : "students"} (including upcoming recurring sessions). You can adjust this number or turn off capacity alerts anytime in Admin → Bookings → Booking settings.`
+    : "Consider adding an extra session or adjusting the expected student count in Admin → Bookings → Booking settings.";
   const { html, text } = wrap("Capacity warning", [
     "Some hardware types may not have enough open slots left before the last regular lab day:",
     ...lines,
@@ -223,7 +228,7 @@ export function prePurgeWarning(
     ...(activeSeriesCount > 0
       ? [`You currently have ${activeSeriesCount} active recurring ${activeSeriesCount === 1 ? "schedule" : "schedules"} capped at this date.`]
       : []),
-    "If the lab is still running, open Settings to extend 'Delete personal data after' or switch to Rolling retention mode.",
+    "If the lab is still running, open Admin → Advanced to extend 'Delete personal data after' or switch to Rolling retention mode.",
   ];
   const { html, text } = wrap("Upcoming automatic data cleanup", lines, {
     label: "Review retention settings",
@@ -269,4 +274,28 @@ export function teammateBookingChanged(
     url: targetUrl,
   });
   return { to, subject: `${change === "moved" ? "Team booking moved" : "Team booking cancelled"}: ${t.lab}, ${t.day} ${t.time}`, html, text };
+}
+
+export function hardwareModeChanged(
+  to: string,
+  t: TurnInfo,
+  newMode: "solo" | "team_unit" | "seats",
+  seatsPerTurn: number,
+  keptPrivate: boolean,
+  manageUrl: string,
+): Email {
+  const detail =
+    newMode === "team_unit"
+      ? "Lab staff updated this hardware to 1 team per unit. You can now add teammates or share a team join link from your booking page so everyone receives reminders."
+      : newMode === "solo"
+        ? "Lab staff updated this hardware to 1 person per unit. Your existing reservation remains active as booked."
+        : keptPrivate
+          ? "Lab staff updated this hardware to a shared bench for future bookings. Your existing unit stays reserved privately for you."
+          : `Lab staff updated this hardware to a shared bench (up to ${seatsPerTurn} seats per bench). Additional students may join remaining free seats on this bench.`;
+  const { html, text } = wrap(
+    "Your lab booking is still confirmed",
+    [where(t), "Your booking is still confirmed — no action is required.", detail],
+    { label: "View my booking", url: manageUrl },
+  );
+  return { to, subject: `Booking update: ${t.lab}, ${t.day} ${t.time}`, html, text };
 }

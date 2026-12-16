@@ -22,15 +22,15 @@ function NavLinkContent({ icon, label }: { icon: IconName; label: string }) {
 type Item = { href: string; label: string; icon: IconName; match: (p: string) => boolean };
 
 const navBtn =
-  "inline-flex min-h-9 items-center gap-2 rounded-xl px-2.5 text-sm font-semibold no-underline transition whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "inline-flex min-h-10 sm:min-h-9 items-center gap-2 rounded-xl px-2.5 text-sm font-semibold no-underline transition whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const idle = "text-fg hover:bg-accent-soft/60 hover:text-accent";
 const active = "bg-accent-soft text-accent";
 const triggerIdle =
-  "border border-line bg-surface-muted text-fg shadow-[var(--shadow-xs)] hover:border-line-strong hover:bg-accent-soft/60 hover:text-accent group-open:border-line-strong group-open:bg-surface";
+  "border border-line-strong bg-surface-muted text-fg shadow-[var(--shadow-xs)] hover:border-accent hover:bg-accent-soft/60 hover:text-accent group-open:border-accent group-open:bg-surface";
 const triggerActive =
-  "border border-accent/40 bg-accent-soft text-accent shadow-[var(--shadow-xs)] hover:border-accent";
+  "border border-accent/50 bg-accent-soft text-accent shadow-[var(--shadow-xs)] hover:border-accent";
 const menuItem =
-  "flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-semibold no-underline transition";
+  "flex min-h-10 sm:min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-semibold no-underline transition";
 const sectionLabel =
   "muted px-2.5 pb-0.5 pt-1 text-[11px] font-semibold uppercase tracking-wider";
 
@@ -59,7 +59,7 @@ function useCloseOnNavigate(path: string) {
 /**
  * Compact 1-row top-right navigation: identical on smartphone and desktop.
  * Shows Sign in when logged out, or a single Account dropdown with clearly labeled
- * lab-specific items (Schedule, My bookings, Guide, Lab contact, Lab admin) and global items (My account, Sign out).
+ * lab-specific items (Schedule, My bookings, Guide, Lab contact, Admin) and global items (My account, Sign out).
  * Lab contact is this lab's staff; LabTurns' own contact is the footer's Contact (/contact).
  * Lab switching and "+ Create a lab" live in the top-left LabSwitcher; Guide is also linked from the lab header.
  */
@@ -95,12 +95,12 @@ export function SiteNav({
           { href: "/", label: "Schedule", icon: "calendar", match: (p) => p === "/" || p.startsWith("/book") },
           { href: "/me", label: "My bookings", icon: "bookings", match: (p) => p.startsWith("/me") },
           ...(teamsEnabled
-            ? [{ href: "/team", label: "My team", icon: "user" as const, match: (p: string) => p.startsWith("/team") }]
+            ? [{ href: "/team", label: "My team", icon: "users" as const, match: (p: string) => p.startsWith("/team") }]
             : []),
           { href: "/guide", label: "Guide", icon: "help", match: (p) => p.startsWith("/guide") },
           { href: "/contact", label: "Lab contact", icon: "mail", match: (p) => p.startsWith("/contact") },
           ...(isAdmin
-            ? [{ href: "/admin/bookings", label: "Lab admin", icon: "shield" as const, match: (p: string) => p.startsWith("/admin") }]
+            ? [{ href: "/admin/bookings", label: "Admin", icon: "shield" as const, match: (p: string) => p.startsWith("/admin") }]
             : []),
         ]
       : [];
@@ -124,7 +124,13 @@ export function SiteNav({
   const initial = email?.trim().charAt(0).toUpperCase() || null;
   const onAccountPage = full === "/account";
   const accountActive =
-    onAccountPage || (inProject && (path.startsWith("/me") || path.startsWith("/admin")));
+    onAccountPage ||
+    (inProject &&
+      (path.startsWith("/me") ||
+        path.startsWith("/team") ||
+        path.startsWith("/admin") ||
+        path.startsWith("/guide") ||
+        path.startsWith("/contact")));
 
   return (
     <>
@@ -207,10 +213,21 @@ export function SiteNav({
             </div>
           </details>
         ) : (
-          <Link href={signInHref(full)} className="btn btn-sm !gap-1.5">
-            <Icon name="login" />
-            Sign in
-          </Link>
+          <div className="flex items-center gap-1.5">
+            {inProject && (
+              <Link
+                href={href("/contact")}
+                aria-current={path.startsWith("/contact") ? "page" : undefined}
+                className={`${navBtn} hidden sm:inline-flex ${path.startsWith("/contact") ? active : idle}`}
+              >
+                Lab contact
+              </Link>
+            )}
+            <Link href={signInHref(full)} className="btn btn-sm !gap-1.5">
+              <Icon name="login" />
+              Sign in
+            </Link>
+          </div>
         )}
       </nav>
 
@@ -224,6 +241,7 @@ export function SiteNav({
           className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/40"
         >
           <form action="/auth/signout" method="post" className="flex flex-col gap-4 p-5">
+            <input type="hidden" name="next" value={base ? `${base}?ok=signedout` : "/?ok=signedout"} />
             <h2 id="signout-title" className="text-xl font-semibold">Sign out?</h2>
             <p className="muted text-sm">You&apos;ll need a new sign-in email to book or manage your bookings on this device.</p>
             <div className="flex flex-wrap justify-end gap-2">

@@ -61,7 +61,7 @@ function LabRow({
           <Link href={projectHref(p.project_slug, "/me")} className="btn-secondary btn-sm">My bookings</Link>
         )}
         {manages && (
-          <Link href={projectHref(p.project_slug, "/admin/settings")} className="btn-secondary btn-sm">Settings</Link>
+          <Link href={projectHref(p.project_slug, "/admin")} className="btn-secondary btn-sm">Admin</Link>
         )}
         <ShareLabButton
           slug={p.project_slug}
@@ -84,19 +84,31 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const email = user.email.toLowerCase();
   const siteUrl = env.siteUrl();
 
-  const [projects, { data: staffRows }, { data: memberRows }, { data: bookingRows }, blockers] = await Promise.all([
+  const [projects, { data: staffRows }, { data: memberRows }, { data: bookingRows }, { data: teammateRows }, { data: teamRows }, blockers] = await Promise.all([
     listProjects(),
     admin.from("project_staff").select("project_id").eq("email", email),
     admin.from("project_members").select("project_id").eq("user_id", user.id),
-    admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active"),
+    admin.from("bookings").select("id, project_id").eq("user_id", user.id).eq("status", "active"),
+    admin.from("booking_members").select("booking_id, bookings!inner(project_id, status)").eq("email", email).eq("bookings.status", "active"),
+    admin.from("project_team_members").select("project_teams!inner(project_id)").eq("email", email),
     accountDeletionBlockers(user.email, user.isPlatformAdmin),
   ]);
 
   const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
   const memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
+  for (const t of (teamRows ?? []) as unknown as { project_teams: { project_id: string } | null }[]) {
+    if (t.project_teams?.project_id) memberOf.add(t.project_teams.project_id);
+  }
+  const seenBookings = new Set<string>();
   const bookingCountByProject = new Map<string, number>();
   for (const b of bookingRows ?? []) {
+    seenBookings.add(b.id);
     bookingCountByProject.set(b.project_id, (bookingCountByProject.get(b.project_id) ?? 0) + 1);
+  }
+  for (const tm of (teammateRows ?? []) as unknown as { booking_id: string; bookings: { project_id: string } | null }[]) {
+    if (!tm.bookings?.project_id || seenBookings.has(tm.booking_id)) continue;
+    seenBookings.add(tm.booking_id);
+    bookingCountByProject.set(tm.bookings.project_id, (bookingCountByProject.get(tm.bookings.project_id) ?? 0) + 1);
   }
 
   const isDirectStaff = (id: string) => staffOf.has(id);
@@ -225,16 +237,16 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
                   <span key={p.id}>
                     {idx > 0 ? ", " : ""}
                     <span className="font-mono text-fg">{p.project_slug}</span> (
-                    <Link className="link" href={projectHref(p.project_slug, "/admin/staff")}>Staff</Link>
+                    <Link className="link" href={projectHref(p.project_slug, "/admin/staff")}>People &amp; access</Link>
                     {" · "}
                     <Link className="link" href={projectHref(p.project_slug, "/admin/advanced")}>Advanced</Link>)
                   </span>
                 ))}
-                . To avoid accidentally stranding active bookings, add another admin in <b>Staff</b> or delete the lab in{" "}
+                . To avoid accidentally stranding active bookings, add another admin in <b>People &amp; access</b> or delete the lab in{" "}
                 <b>Advanced → Danger zone</b> before deleting your account.
               </>
             ) : (
-              "You are currently the only platform admin, so your account cannot be deleted until another platform admin is added."
+              "You are currently the only platform admin, so your account cannot be deleted until the site operator adds another platform admin."
             )}
           </p>
         ) : (
@@ -244,7 +256,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
               {totalActiveBookings > 0
                 ? `, cancels your ${totalActiveBookings} active ${totalActiveBookings === 1 ? "booking" : "bookings"} across the labs above,`
                 : ","}{" "}
-              and clears your waitlist alerts. You can sign in again anytime.
+              removes your team memberships and waitlist alerts, and clears your email from any past or pending hardware loans (active loans remain tracked as &ldquo;Deleted account&rdquo; until the hardware is returned). You can sign in again anytime.
             </p>
             <div>
               <TypedConfirmDialog

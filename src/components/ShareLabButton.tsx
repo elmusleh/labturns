@@ -114,7 +114,7 @@ export function ShareLabButton({
         onClick={open}
         aria-label={`Share ${name}`}
         title={`Share ${name}`}
-        className="btn-secondary btn-sm !w-9 !px-0"
+        className="btn-secondary btn-sm !w-10 !px-0 sm:!w-9"
       >
         <Icon name="share" />
       </button>
@@ -134,7 +134,7 @@ export function ShareLabButton({
         onClick={(e) => {
           if (e.target === dialog.current) dialog.current?.close();
         }}
-        className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/45"
+        className="m-auto max-h-[90dvh] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line bg-surface p-0 text-fg shadow-xl backdrop:bg-black/45"
       >
         <div className="flex flex-col gap-4 p-5">
           <div className="flex items-start justify-between gap-3">
@@ -147,7 +147,7 @@ export function ShareLabButton({
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="btn-secondary btn-sm !min-h-8 !w-8 !px-0 shrink-0"
+              className="btn-secondary btn-sm !min-h-10 !w-10 !px-0 shrink-0 sm:!min-h-8 sm:!w-8"
             >
               ×
             </button>
@@ -177,7 +177,7 @@ export function ShareLabButton({
               <button
                 type="button"
                 onClick={() => copy("link", shareUrl)}
-                className="btn-secondary btn-sm !min-h-8 shrink-0 text-xs"
+                className="btn-secondary btn-sm !min-h-10 shrink-0 text-xs sm:!min-h-8"
               >
                 {copied === "link" ? "Copied ✓" : "Copy link"}
               </button>
@@ -190,7 +190,7 @@ export function ShareLabButton({
               <button
                 type="button"
                 onClick={() => copy("code", slug)}
-                className="btn-secondary btn-sm !min-h-8 shrink-0 text-xs"
+                className="btn-secondary btn-sm !min-h-10 shrink-0 text-xs sm:!min-h-8"
               >
                 {copied === "code" ? "Copied ✓" : "Copy code"}
               </button>

@@ -22,7 +22,7 @@
   --fg: #111318;
   --muted: #525866;
   --line: #d4d8e1;
-  --line-strong: #8e96a8;
+  --line-strong: #767f94;
   --accent: #4338ca;
   --accent-fg: #ffffff;
   --accent-soft: #eef2ff;
@@ -30,12 +30,12 @@
   --btn-bg: #4338ca;
   --btn-fg: #ffffff;
   --focus-ring: rgba(67, 56, 202, 0.25);
-  --dot-open: #10b981;
+  --dot-open: #059669;
   --good: #156933;
   --good-bg: #dcf2e3;
   --warn: #92400e;
   --warn-bg: #fef3c7;
-  --warn-border: #fde68a;
+  --warn-border: #d97706;
   --bad: #b91c1c;
   --bad-bg: #fee2e2;
   --seat-empty: #f7f8fa;
@@ -51,7 +51,7 @@
   --fg: #f3f4f6;
   --muted: #9ca3af;
   --line: #282c3d;
-  --line-strong: #4e5570;
+  --line-strong: #68708f;
   --accent: #818cf8;
   --accent-fg: #0e0f19;
   --accent-soft: #1e1b4b;
@@ -232,7 +232,12 @@ details > summary svg {
   }
   .btn-sm {
     @apply px-3 py-1 text-sm;
-    min-height: 36px;
+    min-height: 40px;
+  }
+  @media (min-width: 640px) {
+    .btn-sm {
+      min-height: 36px;
+    }
   }
   .card {
     @apply rounded-xl p-4 transition-all duration-150 ease-out;

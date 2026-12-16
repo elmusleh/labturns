@@ -1,6 +1,7 @@
 "use client";
 
 import { Children, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { pageWindow } from "@/components/Pagination";
 
 /**
  * Splits lab cards into pages of `pageSize` (2×2 on wider screens, stacked on phones) and lets people
@@ -52,11 +53,12 @@ export function LabPager({
   }
 
   const last = pages.length - 1;
+  const pageNumbers = pageWindow(page + 1, pages.length);
   return (
     <div className="flex flex-col gap-4" role="region" aria-roledescription="carousel" aria-label={label}>
       <div
         ref={track}
-        className="flex snap-x snap-mandatory items-start overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="-m-1 flex snap-x snap-mandatory items-start overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         tabIndex={-1}
       >
         {pages.map((p, i) => (
@@ -73,36 +75,42 @@ export function LabPager({
         ))}
       </div>
 
-      <nav aria-label={`${label} pages`} className="flex items-center justify-center gap-1.5">
+      <nav aria-label={`${label} pages`} className="flex flex-wrap items-center justify-center gap-1.5">
         <button
           type="button"
           onClick={() => go(Math.max(0, page - 1))}
           disabled={page === 0}
           aria-label="Previous page"
-          className="btn-secondary btn-sm !w-9 !px-0 disabled:opacity-40"
+          className="btn-secondary btn-sm !h-10 !w-10 !px-0 disabled:opacity-40 sm:!h-9 sm:!w-9"
         >
           ‹
         </button>
-        {pages.map((_, i) => (
-          <button
-            key={i}
-            type="button"
-            onClick={() => go(i)}
-            aria-label={`Page ${i + 1}`}
-            aria-current={i === page ? "page" : undefined}
-            className={`h-9 min-w-9 rounded-lg px-2 text-sm font-semibold tabular-nums transition ${
-              i === page ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-muted hover:text-fg"
-            }`}
-          >
-            {i + 1}
-          </button>
-        ))}
+        {pageNumbers.map((item, idx) =>
+          item === "…" ? (
+            <span key={`ellipsis-${idx}`} aria-hidden="true" className="muted inline-flex h-10 min-w-7 items-center justify-center text-sm select-none sm:h-9">
+              …
+            </span>
+          ) : (
+            <button
+              key={item}
+              type="button"
+              onClick={() => go(item - 1)}
+              aria-label={`Page ${item}`}
+              aria-current={item - 1 === page ? "page" : undefined}
+              className={`h-10 min-w-10 rounded-lg px-2 text-sm font-semibold tabular-nums transition sm:h-9 sm:min-w-9 ${
+                item - 1 === page ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-muted hover:text-fg"
+              }`}
+            >
+              {item}
+            </button>
+          ),
+        )}
         <button
           type="button"
           onClick={() => go(Math.min(last, page + 1))}
           disabled={page === last}
           aria-label="Next page"
-          className="btn-secondary btn-sm !w-9 !px-0 disabled:opacity-40"
+          className="btn-secondary btn-sm !h-10 !w-10 !px-0 disabled:opacity-40 sm:!h-9 sm:!w-9"
         >
           ›
         </button>

@@ -10,7 +10,7 @@ export function ScheduleGroupList({ children }: { children: ReactNode }) {
     mode === "list"
       ? "flex flex-col gap-1.5"
       : size === "sm"
-        ? "grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-1.5"
+        ? "grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:gap-1.5"
         : size === "lg"
           ? "grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-3"
           : "grid grid-cols-3 gap-2.5 sm:flex sm:flex-wrap sm:gap-2";

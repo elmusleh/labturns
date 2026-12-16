@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { env } from "@/lib/env";
-import { icsEvent } from "@/lib/ics";
+import { buildCalendarEvent, icsEvent } from "@/lib/ics";
 import { PLATFORM_SLUG, projectShortName } from "@/lib/brand";
 import { getPublicSettings } from "@/lib/public";
 import { getMyBookings } from "@/app/[project]/book/data";
@@ -16,15 +16,24 @@ export async function GET(_req: Request, ctx: RouteContext<"/[project]/me/bookin
   const [mine, settings, base] = await Promise.all([getMyBookings("upcoming"), getPublicSettings(), projectPath()]);
   const b = mine.find((x) => x.id === id);
   if (!b) return new NextResponse("Booking not found", { status: 404 });
-  const body = icsEvent({
-    uid: `${b.id}@${PLATFORM_SLUG}`,
-    start: b.starts_at,
-    end: b.ends_at,
-    summary: `${projectShortName(settings)} lab: group ${b.letter ?? "?"}, ${b.hardware.toLowerCase()}`,
-    location: b.room,
-    description: `${b.kind === "team" ? `Team of ${b.seats}` : "1 seat"} · unit ${b.kit}. Free your seat if you can't come: ${env.siteUrl()}${base}/me`,
-    url: `${env.siteUrl()}${base}/me`,
-  });
+  const siteUrl = env.siteUrl().replace(/\/+$/, "");
+  const body = icsEvent(
+    buildCalendarEvent({
+      id: b.id,
+      start: b.starts_at,
+      end: b.ends_at,
+      labShort: projectShortName(settings) || "Lab",
+      letter: b.letter,
+      hardware: b.hardware,
+      kit: b.kit,
+      room: b.room,
+      seats: b.seats,
+      bookingMode: b.bookingMode,
+      teammateCount: b.teammates.length,
+      manageUrl: `${siteUrl}${base}/book/turn/${b.turnId}`,
+      uidDomain: PLATFORM_SLUG,
+    }),
+  );
   return new NextResponse(body, {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
