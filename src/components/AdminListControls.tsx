@@ -16,7 +16,7 @@ type Active = Record<string, string[]>;
 const count = (a: Active) => Object.values(a).reduce((n, l) => n + l.length, 0);
 
 /** Same address with the given filter values (page reset to 1), keeping every other parameter. */
-function useFilterHref(anchor?: string) {
+function useFilterHref(anchor?: string, pageParamName = "page") {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   return (next: Active, search?: { key: string; value: string }) => {
@@ -32,7 +32,7 @@ function useFilterHref(anchor?: string) {
         if (search.key === "email") qs.delete("q");
       }
     }
-    qs.delete("page");
+    qs.delete(pageParamName);
     const q = qs.toString();
     return `${pathname}${q ? `?${q}` : ""}${anchor ? `#${anchor}` : ""}`;
   };
@@ -49,15 +49,17 @@ export function AdminFilterButton({
   active,
   anchor,
   search,
+  pageParamName = "page",
 }: {
   title: string;
   sections: FilterSection[];
   active: Active;
   anchor?: string;
   search?: FilterSearch;
+  pageParamName?: string;
 }) {
   const router = useRouter();
-  const href = useFilterHref(anchor);
+  const href = useFilterHref(anchor, pageParamName);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const usable = sections.filter((s) => s.options.length >= 1);
@@ -192,6 +194,7 @@ export function AdminActiveFilters({
   noun,
   anchor,
   search,
+  pageParamName = "page",
 }: {
   sections: FilterSection[];
   active: Active;
@@ -200,8 +203,9 @@ export function AdminActiveFilters({
   noun: [string, string];
   anchor?: string;
   search?: FilterSearch;
+  pageParamName?: string;
 }) {
-  const href = useFilterHref(anchor);
+  const href = useFilterHref(anchor, pageParamName);
   if (count(active) === 0 && !search?.value) return null;
   const chips = sections.flatMap((s) =>
     (active[s.key] ?? []).map((v) => ({

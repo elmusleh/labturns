@@ -73,6 +73,12 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const repeatFilter = parseMultiParam(sp.repeat, ["recurring", "single"]);
   const perPage = parsePageSize(sp.perPage, prefs.sessionsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
+  const seriesView = adminView(prefs, "seriesView");
+  const seriesPerPage = parsePageSize(sp.rPerPage, prefs.seriesPerPage ?? 5);
+  const rStatusFilter = parseMultiParam(sp.rStatus, ["active", "paused", "completed"]);
+  const rTypeFilter = parseMultiParam(sp.rType);
+  const rRoomFilter = parseMultiParam(sp.rRoom);
+
   const tz = project.timezone;
   const now = new Date();
   const nowIso = now.toISOString();
@@ -262,14 +268,60 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
     }
   }
 
+  const seriesStatusOf = (sr: (typeof seriesList)[number]): "active" | "paused" | "completed" =>
+    isSeriesExhausted(sr, today, holidayRanges) ? "completed" : sr.active ? "active" : "paused";
+  const seriesStatusRank = { active: 0, paused: 1, completed: 2 } as const;
+  const seriesStatusSet = new Set(seriesList.map(seriesStatusOf));
+  const seriesTypes = [...new Set(seriesList.map((sr) => sessionKindLabel(sr.kind)).filter(Boolean))].sort();
+  const seriesRooms = [...new Set(seriesList.map((sr) => sr.room?.trim() ?? "").filter(Boolean))].sort();
+  const seriesFilterSections: FilterSection[] = [
+    {
+      key: "rStatus",
+      label: "Status",
+      options: (
+        [
+          { value: "active", label: "Active" },
+          { value: "paused", label: "Paused" },
+          { value: "completed", label: "Completed" },
+        ] as const
+      ).filter((o) => seriesStatusSet.has(o.value)),
+    },
+    { key: "rType", label: "Session type", options: seriesTypes.map((t) => ({ value: t, label: t })) },
+    { key: "rRoom", label: "Room", options: seriesRooms.map((r) => ({ value: r, label: r })) },
+  ];
+  const activeSeriesFilters = { rStatus: rStatusFilter, rType: rTypeFilter, rRoom: rRoomFilter };
+  const filteredSeries = [...seriesList]
+    .filter((sr) => rStatusFilter.length === 0 || rStatusFilter.includes(seriesStatusOf(sr)))
+    .filter((sr) => rTypeFilter.length === 0 || rTypeFilter.includes(sessionKindLabel(sr.kind)))
+    .filter((sr) => rRoomFilter.length === 0 || rRoomFilter.includes(sr.room?.trim() ?? ""))
+    .sort((a, b) => seriesStatusRank[seriesStatusOf(a)] - seriesStatusRank[seriesStatusOf(b)]);
+  const pagedSeries = paginateSlice(filteredSeries, sp.rPage, seriesPerPage);
+  const showSeriesPerPage = shouldShowPageSize(filteredSeries.length, seriesPerPage, 5);
+
   const sessionsHref = (p: number) => {
     const qs = new URLSearchParams();
     if (filter !== "upcoming" || sp.filter) qs.set("filter", filter);
     for (const [key, values] of Object.entries(activeFilters)) if (values.length) qs.set(key, values.join(","));
     if (perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage) qs.set("perPage", String(perPage));
     if (p > 1) qs.set("page", String(p));
+    for (const [key, values] of Object.entries(activeSeriesFilters)) if (values.length) qs.set(key, values.join(","));
+    if (seriesPerPage !== 5 || sp.rPerPage) qs.set("rPerPage", String(seriesPerPage));
+    if (pagedSeries.page > 1) qs.set("rPage", String(pagedSeries.page));
     const s = qs.toString();
     return s ? `${base}/admin/sessions?${s}#list` : `${base}/admin/sessions#list`;
+  };
+
+  const seriesHref = (p: number) => {
+    const qs = new URLSearchParams();
+    if (filter !== "upcoming" || sp.filter) qs.set("filter", filter);
+    for (const [key, values] of Object.entries(activeFilters)) if (values.length) qs.set(key, values.join(","));
+    if (perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage) qs.set("perPage", String(perPage));
+    if (paged.page > 1) qs.set("page", String(paged.page));
+    for (const [key, values] of Object.entries(activeSeriesFilters)) if (values.length) qs.set(key, values.join(","));
+    if (seriesPerPage !== 5 || sp.rPerPage) qs.set("rPerPage", String(seriesPerPage));
+    if (p > 1) qs.set("rPage", String(p));
+    const s = qs.toString();
+    return s ? `${base}/admin/sessions?${s}#recurring` : `${base}/admin/sessions#recurring`;
   };
 
   return (
@@ -319,182 +371,271 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
             <div className="flex flex-wrap items-center gap-2">
               <h2 id="recurring" className="scroll-mt-36 text-xl font-semibold sm:scroll-mt-28">Recurring schedules</h2>
               <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-fg">
-                {seriesList.length}
+                {pagedSeries.totalItems}
               </span>
             </div>
             <p className="muted text-xs">
               Rolling queue keeps up to <b className="text-fg">{rollingTarget} open sessions</b> ahead (adjustable in <b className="text-fg">Session settings</b>)
             </p>
           </div>
-          <ul className="flex flex-col gap-3">
-            {seriesList.map((sr) => {
-              const completed = isSeriesExhausted(sr, today, holidayRanges);
-              const upcomingCount = upcomingBySeries.get(sr.id) ?? 0;
-              const upcomingBookedCount = upcomingBookedBySeries.get(sr.id) ?? 0;
-              const kindLabel = sessionKindLabel(sr.kind);
-              const srHw = summarizeHardwareSelection(sr.included_group_ids, hardwareGroups);
-              return (
-                <li key={sr.id} id={`series-${sr.id}`} className="card flex scroll-mt-36 flex-col gap-3 sm:scroll-mt-28">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-bold">
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <AdminFilterButton
+              title="Filter recurring schedules"
+              sections={seriesFilterSections}
+              active={activeSeriesFilters}
+              anchor="recurring"
+              pageParamName="rPage"
+            />
+            <AdminViewButton
+              title="Recurring schedules view"
+              prefKey="seriesView"
+              value={seriesView}
+              options={[
+                { value: "cards", label: "Cards", hint: "Full cards with recurrence details, retention notice, and actions." },
+                { value: "compact", label: "Compact list", hint: "One tight row per recurring schedule — easiest to scan many rules." },
+              ]}
+            />
+          </div>
+
+          <AdminActiveFilters
+            sections={seriesFilterSections}
+            active={activeSeriesFilters}
+            shown={filteredSeries.length}
+            total={seriesList.length}
+            noun={["recurring schedule", "recurring schedules"]}
+            anchor="recurring"
+            pageParamName="rPage"
+          />
+
+          {pagedSeries.items.length === 0 ? (
+            <div className="card flex flex-col items-center gap-2 px-6 py-8 text-center">
+              <p className="font-semibold">No recurring schedules match these filters</p>
+              <p className="muted text-sm">Remove a filter above, or use Clear all.</p>
+            </div>
+          ) : (
+            <ul className={seriesView === "compact" ? "card flex flex-col divide-y divide-line !p-0" : "flex flex-col gap-3"}>
+              {pagedSeries.items.map((sr) => {
+                const completed = isSeriesExhausted(sr, today, holidayRanges);
+                const upcomingCount = upcomingBySeries.get(sr.id) ?? 0;
+                const upcomingBookedCount = upcomingBookedBySeries.get(sr.id) ?? 0;
+                const kindLabel = sessionKindLabel(sr.kind);
+                const srHw = summarizeHardwareSelection(sr.included_group_ids, hardwareGroups);
+                const statusBadge = completed ? (
+                  <span className="rounded bg-surface-muted px-2 py-0.5 text-xs font-semibold text-muted">completed</span>
+                ) : sr.active ? (
+                  <span className="rounded bg-good-bg px-2 py-0.5 text-xs font-semibold text-good">active</span>
+                ) : (
+                  <span className="rounded bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn">paused</span>
+                );
+                const actions = (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <EditSeriesModal
+                      contactSuggestions={contactSuggestions}
+                      action={updateSeriesFuture}
+                      series={{
+                        id: sr.id,
+                        title: sr.title,
+                        kind: sr.kind,
+                        start_time: sr.start_time,
+                        end_time: sr.end_time,
+                        turn_minutes: sr.turn_minutes,
+                        gap_minutes: sr.gap_minutes,
+                        freq: sr.freq,
+                        interval_n: sr.interval_n,
+                        weekdays: sr.weekdays,
+                        monthly_mode: sr.monthly_mode,
+                        start_date: sr.start_date,
+                        ends_type: sr.ends_type,
+                        ends_on: sr.ends_on,
+                        ends_count: sr.ends_count,
+                        room: sr.room,
+                        max_people: sr.max_people,
+                        contact: sr.contact,
+                        note: sr.note,
+                        included_group_ids: sr.included_group_ids,
+                        scheduleLabel: `${shortTime(sr.start_time)}–${shortTime(sr.end_time)} · ${describeRecurrence(seriesToRule(sr))}`,
+                      }}
+                      upcomingCount={upcomingCount}
+                      upcomingBookedCount={upcomingBookedCount}
+                      defaultTurnMinutes={project.turn_minutes}
+                      retentionMode={project.retention_mode}
+                      deleteAfter={project.delete_after}
+                      timezone={tz}
+                      today={today}
+                      holidays={holidayRanges}
+                      sessionTypes={savedTypes}
+                      knownRooms={knownRooms}
+                      hardwareGroups={hardwareGroups}
+                    />
+                    <AddSessionModal
+                      contactSuggestions={contactSuggestions}
+                      action={addSession}
+                      defaultDate={today}
+                      defaultTurnMinutes={project.turn_minutes}
+                      defaultGapMinutes={project.default_gap_minutes}
+                      availableUnits={availableUnits ?? 0}
+                      hardwareGroups={hardwareGroups}
+                      rollingLimit={project.schedule_open_sessions_limit}
+                      sessionTypes={savedTypes}
+                      knownRooms={knownRooms}
+                      retentionMode={project.retention_mode}
+                      deleteAfter={project.delete_after}
+                      timezone={tz}
+                      holidays={holidayRanges}
+                      triggerLabel="Duplicate"
+                      triggerClassName="btn-secondary btn-sm"
+                      triggerIcon="copy"
+                      dialogTitle="Duplicate recurring schedule"
+                      initial={{
+                        title: sr.title ?? "",
+                        kind: kindLabel,
+                        day: today,
+                        start: shortTime(sr.start_time),
+                        end: shortTime(sr.end_time),
+                        room: sr.room ?? "",
+                        note: sr.note ?? "",
+                        turnMinutes: sr.turn_minutes ? String(sr.turn_minutes) : "",
+                        gapMinutes: String(sr.gap_minutes ?? 0),
+                        maxPeople: sr.max_people ? String(sr.max_people) : "",
+                        contact: sr.contact ?? "",
+                        includedGroupIds: sr.included_group_ids,
+                      }}
+                    />
+                    {!completed && (
+                      <form action={setSeriesActive}>
+                        <input type="hidden" name="seriesId" value={sr.id} />
+                        <input type="hidden" name="active" value={sr.active ? "no" : "yes"} />
+                        <button className="btn-secondary btn-sm" type="submit">
+                          {sr.active ? "Pause" : "Resume"}
+                        </button>
+                      </form>
+                    )}
+                    <Confirm label="Stop" title="Stop this recurring schedule?">
+                      <p>
+                        Choose whether to simply stop generating new dates (keeping existing sessions on the schedule) or also delete all{" "}
+                        <b>{upcomingCount} upcoming {upcomingCount === 1 ? "session" : "sessions"}</b> from this schedule.
+                      </p>
+                      <p className="muted text-xs">
+                        If you delete upcoming sessions, any students with active bookings in them are notified by email first. Past sessions are never deleted.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <form action={deleteSeries}>
+                          <input type="hidden" name="seriesId" value={sr.id} />
+                          <input type="hidden" name="delete_future" value="no" />
+                          <button className="btn-secondary btn-sm" type="submit">Stop repeating only</button>
+                        </form>
+                        {upcomingCount > 0 && (
+                          <form action={deleteSeries}>
+                            <input type="hidden" name="seriesId" value={sr.id} />
+                            <input type="hidden" name="delete_future" value="yes" />
+                            <button className="btn-danger btn-sm" type="submit">
+                              Stop &amp; delete {upcomingCount} future {upcomingCount === 1 ? "session" : "sessions"}
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    </Confirm>
+                  </div>
+                );
+
+                if (seriesView === "compact") {
+                  return (
+                    <li
+                      key={sr.id}
+                      id={`series-${sr.id}`}
+                      className="flex scroll-mt-36 flex-col gap-2 px-4 py-3 sm:scroll-mt-28 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4"
+                    >
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
+                        <span className="inline-flex items-center gap-1.5 font-semibold">
                           <Icon name="repeat" className="h-3.5 w-3.5 text-accent" />
                           {sr.title || kindLabel || "Recurring session"}
                         </span>
+                        <span className="tabular-nums text-xs font-medium">{shortTime(sr.start_time)}–{shortTime(sr.end_time)}</span>
+                        <span className="muted text-xs">{describeRecurrence(seriesToRule(sr))}</span>
+                        {sr.room && <span className="muted text-xs">· {sr.room}</span>}
                         {kindLabel && (
                           <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${sessionKindBadgeClass(sr.kind, savedTypes)}`}>
                             {kindLabel}
                           </span>
                         )}
-                        {srHw.isCustom && (
-                          <span
-                            title={srHw.tooltip}
-                            className="max-w-[14rem] truncate rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-xs font-semibold text-accent"
-                          >
-                            {srHw.label}
+                        {statusBadge}
+                        <span className="muted text-xs tabular-nums">({upcomingCount} upcoming)</span>
+                      </div>
+                      {actions}
+                    </li>
+                  );
+                }
+
+                return (
+                  <li key={sr.id} id={`series-${sr.id}`} className="card flex scroll-mt-36 flex-col gap-3 sm:scroll-mt-28">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-bold">
+                            <Icon name="repeat" className="h-3.5 w-3.5 text-accent" />
+                            {sr.title || kindLabel || "Recurring session"}
                           </span>
-                        )}
-                        {completed ? (
-                          <span className="rounded bg-surface-muted px-2 py-0.5 text-xs font-semibold text-muted">completed</span>
-                        ) : sr.active ? (
-                          <span className="rounded bg-good-bg px-2 py-0.5 text-xs font-semibold text-good">active</span>
-                        ) : (
-                          <span className="rounded bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn">paused</span>
+                          {kindLabel && (
+                            <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${sessionKindBadgeClass(sr.kind, savedTypes)}`}>
+                              {kindLabel}
+                            </span>
+                          )}
+                          {srHw.isCustom && (
+                            <span
+                              title={srHw.tooltip}
+                              className="max-w-[14rem] truncate rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-xs font-semibold text-accent"
+                            >
+                              {srHw.label}
+                            </span>
+                          )}
+                          {statusBadge}
+                        </div>
+                        <p className="text-sm">
+                          <span className="tabular-nums font-medium">{shortTime(sr.start_time)}–{shortTime(sr.end_time)}</span>
+                          {" · "}
+                          {describeRecurrence(seriesToRule(sr))}
+                          {sr.room ? ` · ${sr.room}` : ""}
+                        </p>
+                        <p className="muted text-xs tabular-nums">
+                          {upcomingCount} upcoming {upcomingCount === 1 ? "session" : "sessions"} currently scheduled
+                          {sr.turn_minutes ? ` · ${sr.turn_minutes}′ turns` : ""}
+                          {sr.gap_minutes ? ` · ${sr.gap_minutes}′ break` : ""}
+                        </p>
+                        {isSeriesCappedByRetention(sr, project.retention_mode, project.delete_after) && (
+                          <p className="muted text-xs">
+                            Stops at data deletion date (<b className="text-fg">{project.delete_after}</b>) ·{" "}
+                            <Link className="link" href={`${base}/admin/advanced#s-retention`}>Extend or switch to Rolling in Advanced</Link>
+                          </p>
                         )}
                       </div>
-                      <p className="text-sm">
-                        <span className="tabular-nums font-medium">{shortTime(sr.start_time)}–{shortTime(sr.end_time)}</span>
-                        {" · "}
-                        {describeRecurrence(seriesToRule(sr))}
-                        {sr.room ? ` · ${sr.room}` : ""}
-                      </p>
-                      <p className="muted text-xs tabular-nums">
-                        {upcomingCount} upcoming {upcomingCount === 1 ? "session" : "sessions"} currently scheduled
-                        {sr.turn_minutes ? ` · ${sr.turn_minutes}′ turns` : ""}
-                        {sr.gap_minutes ? ` · ${sr.gap_minutes}′ break` : ""}
-                      </p>
-                      {isSeriesCappedByRetention(sr, project.retention_mode, project.delete_after) && (
-                        <p className="muted text-xs">
-                          Stops at data deletion date (<b className="text-fg">{project.delete_after}</b>) ·{" "}
-                          <Link className="link" href={`${base}/admin/advanced#s-retention`}>Extend or switch to Rolling in Advanced</Link>
-                        </p>
-                      )}
+                      {actions}
                     </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <EditSeriesModal
-                        contactSuggestions={contactSuggestions}
-                        action={updateSeriesFuture}
-                        series={{
-                          id: sr.id,
-                          title: sr.title,
-                          kind: sr.kind,
-                          start_time: sr.start_time,
-                          end_time: sr.end_time,
-                          turn_minutes: sr.turn_minutes,
-                          gap_minutes: sr.gap_minutes,
-                          freq: sr.freq,
-                          interval_n: sr.interval_n,
-                          weekdays: sr.weekdays,
-                          monthly_mode: sr.monthly_mode,
-                          start_date: sr.start_date,
-                          ends_type: sr.ends_type,
-                          ends_on: sr.ends_on,
-                          ends_count: sr.ends_count,
-                          room: sr.room,
-                          max_people: sr.max_people,
-                          contact: sr.contact,
-                          note: sr.note,
-                          included_group_ids: sr.included_group_ids,
-                          scheduleLabel: `${shortTime(sr.start_time)}–${shortTime(sr.end_time)} · ${describeRecurrence(seriesToRule(sr))}`,
-                        }}
-                        upcomingCount={upcomingCount}
-                        upcomingBookedCount={upcomingBookedCount}
-                        defaultTurnMinutes={project.turn_minutes}
-                        retentionMode={project.retention_mode}
-                        deleteAfter={project.delete_after}
-                        timezone={tz}
-                        today={today}
-                        holidays={holidayRanges}
-                        sessionTypes={savedTypes}
-                        knownRooms={knownRooms}
-                        hardwareGroups={hardwareGroups}
-                      />
-                      <AddSessionModal
-                        contactSuggestions={contactSuggestions}
-                        action={addSession}
-                        defaultDate={today}
-                        defaultTurnMinutes={project.turn_minutes}
-                        defaultGapMinutes={project.default_gap_minutes}
-                        availableUnits={availableUnits ?? 0}
-                        hardwareGroups={hardwareGroups}
-                        rollingLimit={project.schedule_open_sessions_limit}
-                        sessionTypes={savedTypes}
-                        knownRooms={knownRooms}
-                        retentionMode={project.retention_mode}
-                        deleteAfter={project.delete_after}
-                        timezone={tz}
-                        holidays={holidayRanges}
-                        triggerLabel="Duplicate"
-                        triggerClassName="btn-secondary btn-sm"
-                        triggerIcon="copy"
-                        dialogTitle="Duplicate recurring schedule"
-                        initial={{
-                          title: sr.title ?? "",
-                          kind: kindLabel,
-                          day: today,
-                          start: shortTime(sr.start_time),
-                          end: shortTime(sr.end_time),
-                          room: sr.room ?? "",
-                          note: sr.note ?? "",
-                          turnMinutes: sr.turn_minutes ? String(sr.turn_minutes) : "",
-                          gapMinutes: String(sr.gap_minutes ?? 0),
-                          maxPeople: sr.max_people ? String(sr.max_people) : "",
-                          contact: sr.contact ?? "",
-                          includedGroupIds: sr.included_group_ids,
-                        }}
-                      />
-                      {!completed && (
-                        <form action={setSeriesActive}>
-                          <input type="hidden" name="seriesId" value={sr.id} />
-                          <input type="hidden" name="active" value={sr.active ? "no" : "yes"} />
-                          <button className="btn-secondary btn-sm" type="submit">
-                            {sr.active ? "Pause" : "Resume"}
-                          </button>
-                        </form>
-                      )}
-                      <Confirm label="Stop" title="Stop this recurring schedule?">
-                        <p>
-                          Choose whether to simply stop generating new dates (keeping existing sessions on the schedule) or also delete all{" "}
-                          <b>{upcomingCount} upcoming {upcomingCount === 1 ? "session" : "sessions"}</b> from this schedule.
-                        </p>
-                        <p className="muted text-xs">
-                          If you delete upcoming sessions, any students with active bookings in them are notified by email first. Past sessions are never deleted.
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          <form action={deleteSeries}>
-                            <input type="hidden" name="seriesId" value={sr.id} />
-                            <input type="hidden" name="delete_future" value="no" />
-                            <button className="btn-secondary btn-sm" type="submit">Stop repeating only</button>
-                          </form>
-                          {upcomingCount > 0 && (
-                            <form action={deleteSeries}>
-                              <input type="hidden" name="seriesId" value={sr.id} />
-                              <input type="hidden" name="delete_future" value="yes" />
-                              <button className="btn-danger btn-sm" type="submit">
-                                Stop &amp; delete {upcomingCount} future {upcomingCount === 1 ? "session" : "sessions"}
-                              </button>
-                            </form>
-                          )}
-                        </div>
-                      </Confirm>
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <Pagination
+            page={pagedSeries.page}
+            totalPages={pagedSeries.totalPages}
+            totalItems={pagedSeries.totalItems}
+            pageSize={pagedSeries.pageSize}
+            label="recurring schedules"
+            hrefFor={seriesHref}
+            perPageControl={
+              showSeriesPerPage ? (
+                <PageSizeSelect
+                  id="series-per-page"
+                  value={seriesPerPage}
+                  prefKey="seriesPerPage"
+                  paramName="rPerPage"
+                  pageParamName="rPage"
+                />
+              ) : undefined
+            }
+          />
         </section>
       )}
 

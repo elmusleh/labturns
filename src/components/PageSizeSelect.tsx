@@ -30,11 +30,15 @@ export function PageSizeSelect({
   prefKey,
   options = ADMIN_PAGE_SIZES,
   id = "per-page",
+  paramName = "perPage",
+  pageParamName = "page",
 }: {
   value: number;
   prefKey: AdminPageSizeKey;
   options?: readonly number[];
   id?: string;
+  paramName?: string;
+  pageParamName?: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -44,8 +48,8 @@ export function PageSizeSelect({
     if (!Number.isFinite(nextSize) || nextSize === value) return;
     writeAdminPrefsCookie({ [prefKey]: nextSize });
     const params = new URLSearchParams(searchParams.toString());
-    params.set("perPage", String(nextSize));
-    params.delete("page");
+    params.set(paramName, String(nextSize));
+    params.delete(pageParamName);
     const qs = params.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
