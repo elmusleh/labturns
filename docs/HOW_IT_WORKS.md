@@ -109,7 +109,8 @@ LabTurns is built around **data minimisation** so university data-protection rev
 | Category | Details |
 |---|---|
 | **Stored** | University email address (for sign-in codes, reminders, waitlist alerts, and schedule notices) and booking/waitlist records (hardware, time, seat count). |
-| **Never stored** | Student names, matriculation numbers, attendance records, grades, or fixed team rosters. |
+| **Never stored** | Student names, matriculation numbers, attendance records, or grades. |
+| **Optional lab teams** | If a coordinator enables lab teams, the member emails of each auto-numbered team (`Team 1`, `Team 2`, …) are stored, visible only to that team and lab admins, and deleted with the lab's other personal data. |
 | **Visibility** | Other students see **only seat counts** — never who booked a bench. Row Level Security (RLS) is enforced on every database table. |
 | **Self-service deletion** | Any user can permanently delete their account and booking data at any time (with a live countdown showing the scheduled auto-delete date). |
 | **Automatic post-semester purge** | A scheduled Postgres job (`pg_cron` → `purge_personal_data`) automatically wipes personal data after each lab's configurable `delete_after` date, and optionally deletes expired labs after `delete_project_after`. |

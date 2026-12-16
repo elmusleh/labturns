@@ -3,6 +3,13 @@
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
+import {
+  defaultExportColumns,
+  defaultTeamMode,
+  EXPORT_COLUMNS,
+  type ExportColumnKey,
+  type TeamMode,
+} from "@/lib/export-columns";
 
 export type ExportSessionOption = {
   id: string;
@@ -36,6 +43,7 @@ export function ExportBookingsModal({
   sessions,
   hardware = [],
   defaultSessionId,
+  hasTeamUnitHardware = false,
 }: {
   base: string;
   /** All non-cancelled sessions for this lab (chronological). */
@@ -44,6 +52,8 @@ export function ExportBookingsModal({
   hardware?: ExportHardwareOption[];
   /** Currently filtered session on Bookings, or next upcoming session. */
   defaultSessionId?: string;
+  /** True when any hardware is booked per team: Team then defaults to its own column in Excel/CSV. */
+  hasTeamUnitHardware?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const uid = useId();
@@ -60,6 +70,8 @@ export function ExportBookingsModal({
   const [pickedSessionId, setPickedSessionId] = useState<string>(fallbackSessionId);
   const [pickedHardwareId, setPickedHardwareId] = useState<string>("");
   const [includeNames, setIncludeNames] = useState(true);
+  const [columns, setColumns] = useState<ExportColumnKey[]>(defaultExportColumns(hasTeamUnitHardware));
+  const [teamMode, setTeamMode] = useState<TeamMode>(defaultTeamMode(hasTeamUnitHardware));
   const [copiedBcc, setCopiedBcc] = useState(false);
   const [recipients, setRecipients] = useState<RecipientState>({
     loading: false,
@@ -80,6 +92,8 @@ export function ExportBookingsModal({
     setPickedSessionId(fallbackSessionId);
     setPickedHardwareId("");
     setIncludeNames(true);
+    setColumns(defaultExportColumns(hasTeamUnitHardware));
+    setTeamMode(defaultTeamMode(hasTeamUnitHardware));
     setCopiedBcc(false);
     setIsOpen(true);
     dialog.current?.showModal();
@@ -129,8 +143,10 @@ export function ExportBookingsModal({
     const qs = new URLSearchParams({ format, scope: scope === "session" ? "all" : scope });
     if (scope === "session" && activeSessionId) qs.set("session", activeSessionId);
     if (!includeNames) qs.set("names", "0");
+    qs.set("cols", EXPORT_COLUMNS.filter((c) => columns.includes(c.key)).map((c) => c.key).join(","));
+    qs.set("team", teamMode);
     return `${base}/admin/export?${qs.toString()}`;
-  }, [base, output, scope, activeSessionId, includeNames]);
+  }, [base, output, scope, activeSessionId, includeNames, columns, teamMode]);
 
   const visualHref = useMemo(() => {
     const qs = new URLSearchParams();
@@ -391,20 +407,78 @@ export function ExportBookingsModal({
                 )}
               </div>
             ) : !isVisual ? (
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-surface-muted/40 px-3.5 py-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  checked={includeNames}
-                  onChange={(e) => setIncludeNames(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-                />
-                <span className="flex flex-col gap-0.5">
-                  <span className="font-semibold">Include readable names (from email)</span>
-                  <span className="muted text-xs">
-                    Formats addresses like <code>first.last@…</code> into Title Case on the fly for faster roll-call. Never stored in the database; ID-style emails stay blank.
+              <>
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-surface-muted/40 px-3.5 py-2.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={includeNames}
+                    onChange={(e) => setIncludeNames(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                  />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="font-semibold">Include readable names (from email)</span>
+                    <span className="muted text-xs">
+                      Formats addresses like <code>first.last@…</code> into Title Case on the fly for faster roll-call. Never stored in the database; ID-style emails stay blank.
+                    </span>
                   </span>
-                </span>
-              </label>
+                </label>
+
+                <details className="rounded-xl border border-line bg-surface-muted/40 px-3.5 py-2.5 text-sm">
+                  <summary className="cursor-pointer font-semibold">
+                    Columns{" "}
+                    <span className="muted text-xs font-normal">
+                      ({columns.length} selected · Team: {teamMode === "column" ? "own column" : teamMode === "inline" ? "next to name" : "hidden"})
+                    </span>
+                  </summary>
+                  <div className="mt-2.5 flex flex-col gap-3">
+                    <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2">
+                      {EXPORT_COLUMNS.map((c) => (
+                        <label key={c.key} className="flex cursor-pointer items-center gap-2 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={columns.includes(c.key)}
+                            onChange={(e) =>
+                              setColumns((prev) => (e.target.checked ? [...prev, c.key] : prev.filter((k) => k !== c.key)))
+                            }
+                            className="h-4 w-4 accent-[var(--accent)]"
+                          />
+                          {c.label}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="label !mb-0 text-xs" htmlFor={`${uid}-team`}>
+                        Team
+                      </label>
+                      <select
+                        id={`${uid}-team`}
+                        value={teamMode}
+                        onChange={(e) => setTeamMode(e.target.value as TeamMode)}
+                        className="field !min-h-9 !py-1 text-xs"
+                      >
+                        <option value="column">Own column (before the name)</option>
+                        <option value="inline">Next to the name, e.g. Alex Doe (Team 3)</option>
+                        <option value="off">Hidden</option>
+                      </select>
+                      <span className="muted text-[11px]">
+                        {hasTeamUnitHardware
+                          ? "Some hardware is booked per team, so Team is its own column by default."
+                          : "No hardware is booked per team yet, so Team is shown next to the name by default."}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm self-start"
+                      onClick={() => {
+                        setColumns(defaultExportColumns(hasTeamUnitHardware));
+                        setTeamMode(defaultTeamMode(hasTeamUnitHardware));
+                      }}
+                    >
+                      Reset to defaults
+                    </button>
+                  </div>
+                </details>
+              </>
             ) : null}
 
             <p className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">

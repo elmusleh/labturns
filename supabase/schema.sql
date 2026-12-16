@@ -930,6 +930,7 @@ declare
   v_teams_mode text;
   v_lock_on_book boolean;
   v_team_id uuid := null;
+  v_team_enforced boolean := false;
   v_id uuid;
 begin
   if v_uid is null then
@@ -941,10 +942,11 @@ begin
 
   perform pg_advisory_xact_lock(hashtextextended(v_uid::text, 0));
 
-  select t.id, t.session_id, t.project_id, t.starts_at, t.ends_at, k.available, k.lab_group_id, se.cancelled
+  select t.id, t.session_id, t.project_id, t.starts_at, t.ends_at, k.available, k.lab_group_id, g.booking_mode, se.cancelled
     into v_turn
   from public.turns t
   join public.kits k on k.id = t.kit_id
+  join public.lab_groups g on g.id = k.lab_group_id
   join public.sessions se on se.id = t.session_id
   where t.id = p_turn_id
   for update of t;
@@ -993,10 +995,13 @@ begin
       where team_id = v_team_id and email = v_email and user_id is null;
       -- Serialize concurrent bookings by any two members of the same team.
       perform pg_advisory_xact_lock(hashtextextended('team:' || v_team_id::text, 2));
-    elsif v_teams_mode = 'required' then
+    elsif v_teams_mode = 'required' and v_turn.booking_mode = 'team_unit' then
       raise exception 'team_required' using errcode = 'P0001';
     end if;
   end if;
+
+  -- Teams only change booking rules on per-team hardware; elsewhere they are labels.
+  v_team_enforced := v_team_id is not null and v_turn.booking_mode = 'team_unit';
 
   -- Overall upcoming booking cap (enforced across the whole team if caller belongs to a team).
   if v_limit is not null and (
@@ -1010,7 +1015,7 @@ begin
             and (bm.user_id = v_uid or (v_email <> '' and bm.email = v_email))
         )
         or (
-          v_team_id is not null and (
+          v_team_enforced and (
             b.team_id = v_team_id
             or exists (
               select 1 from public.project_team_members tm
@@ -1029,7 +1034,7 @@ begin
         )
       )
   ) >= v_limit then
-    if v_team_id is not null then
+    if v_team_enforced then
       raise exception 'team_booking_limit' using errcode = 'P0001';
     end if;
     raise exception 'booking_limit' using errcode = 'P0001';
@@ -1053,7 +1058,7 @@ begin
             and (bm.user_id = v_uid or (v_email <> '' and bm.email = v_email))
         )
         or (
-          v_team_id is not null and (
+          v_team_enforced and (
             b.team_id = v_team_id
             or exists (
               select 1 from public.project_team_members tm
@@ -1072,7 +1077,7 @@ begin
         )
       )
   ) >= v_hw_limit then
-    if v_team_id is not null then
+    if v_team_enforced then
       raise exception 'team_hardware_booking_limit' using errcode = 'P0001';
     end if;
     raise exception 'hardware_booking_limit' using errcode = 'P0001';
@@ -1090,7 +1095,7 @@ begin
           where bm.booking_id = b.id
             and (bm.user_id = v_uid or (v_email <> '' and bm.email = v_email))
         )
-        or (v_team_id is not null and b.team_id = v_team_id)
+        or (v_team_enforced and b.team_id = v_team_id)
       )
   ) then
     raise exception 'overlapping_booking' using errcode = 'P0001';
@@ -1108,7 +1113,7 @@ begin
   returning id into v_id;
 
   -- Auto-lock the team on first booking (when enabled) and attach teammates to booking_members.
-  if v_team_id is not null then
+  if v_team_enforced then
     if v_lock_on_book then
       update public.project_teams set locked = true where id = v_team_id and not locked;
     end if;

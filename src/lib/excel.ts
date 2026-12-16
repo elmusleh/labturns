@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { DEFAULT_EXPORT_COLUMNS, type ExportColumnKey, type TeamMode } from "@/lib/export-columns";
 import { sessionKindLabel, type ScheduleDay } from "@/lib/schedule";
 import { formatDay, formatRange, formatShortDay } from "@/lib/time";
 import { summarizeUtilizationFromSchedule } from "@/lib/utilization";
@@ -18,12 +19,15 @@ export type AdminBookingExportRow = {
   lab: string;
   seats: number;
   kind: string;
+  /** Lab team label (e.g. "Team 3"); empty when the booker is not in a team. */
+  team?: string;
   openToJoin: boolean;
   email: string;
   /** Optional on-the-fly derived display name (never persisted in DB). */
   studentName?: string;
   teammates?: string;
-  teammateNames?: string;
+  /** Teammates as "Name <email>" (names derived on the fly); used when readable names are on. */
+  teammateDetails?: string;
   note: string;
 };
 
@@ -208,13 +212,79 @@ function addUtilizationSheet(wb: ExcelJS.Workbook, title: string, days: Schedule
   });
 }
 
+export type AdminExportOpts = {
+  includeNames?: boolean;
+  anonymous?: boolean;
+  /** Which optional columns to include (defaults to DEFAULT_EXPORT_COLUMNS). */
+  columns?: ExportColumnKey[];
+  /** Team as its own column, appended in parentheses to the name/email ("Alex Doe (Team 3)"), or hidden. */
+  teamMode?: TeamMode;
+};
+
+/** Shared column layout for the admin bookings sheet and CSV (raw, unsanitised values). */
+export function adminBookingsTable(
+  rows: AdminBookingExportRow[],
+  tz: string | null | undefined,
+  opts?: AdminExportOpts,
+): { headers: string[]; widths: number[]; body: (string | number)[][] } {
+  const anonymous = opts?.anonymous === true;
+  const includeNames = !anonymous && opts?.includeNames !== false;
+  const picked = new Set<ExportColumnKey>(opts?.columns ?? DEFAULT_EXPORT_COLUMNS);
+  const teamMode: TeamMode = opts?.teamMode ?? "off";
+  const tag = (text: string, team?: string) => (teamMode === "inline" && team && text ? `${text} (${team})` : text);
+
+  type Col = { header: string; width: number; get: (r: AdminBookingExportRow) => string | number };
+  const cols: Col[] = [];
+  const add = (key: ExportColumnKey, col: Col) => {
+    if (picked.has(key)) cols.push(col);
+  };
+  add("day", { header: "Day", width: 16, get: (r) => formatShortDay(r.startsAt, tz) });
+  add("time", { header: "Time", width: 15, get: (r) => formatRange(r.startsAt, r.endsAt, tz) });
+  add("group", { header: "Group", width: 11, get: (r) => (r.groupLetter ? `Group ${r.groupLetter}` : "") });
+  add("hardware", { header: "Hardware", width: 22, get: (r) => r.hardware });
+  add("kit", { header: "Kit", width: 16, get: (r) => r.kit });
+  add("seats", { header: "Seats", width: 8, get: (r) => r.seats });
+  add("type", { header: "Type", width: 11, get: (r) => r.kind });
+  add("open", { header: "Open to others", width: 14, get: (r) => (r.openToJoin ? "Yes" : "No") });
+  if (teamMode === "column") cols.push({ header: "Team", width: 12, get: (r) => r.team ?? "" });
+  if (!anonymous) {
+    // The team tag rides on the name when it is shown, otherwise on the email (also for opaque ID-style addresses).
+    if (includeNames) cols.push({ header: "Name (from email)", width: 24, get: (r) => tag(r.studentName ?? "", r.team) });
+    add("email", {
+      header: "Student email",
+      width: 30,
+      get: (r) =>
+        // Staff reservations have no student: say so (with the note) so the row is never a blank cell.
+        !r.email && r.kind === "reserved"
+          ? `Reserved by staff${r.note ? ` (${r.note})` : ""}`
+          : includeNames && r.studentName
+            ? r.email
+            : tag(r.email, r.team),
+    });
+    if (picked.has("teammates")) {
+      // One column: "Jamie Lee <jamie.lee@…>" with names on, plain emails otherwise.
+      cols.push({
+        header: "Teammates",
+        width: 40,
+        get: (r) => (includeNames && r.teammateDetails ? r.teammateDetails : r.teammates ?? ""),
+      });
+    }
+    add("note", { header: "Note", width: 24, get: (r) => r.note });
+  }
+  return {
+    headers: cols.map((c) => c.header),
+    widths: cols.map((c) => c.width),
+    body: rows.map((r) => cols.map((c) => c.get(r))),
+  };
+}
+
 /** Admin Excel workbook: Sheet 1 = bookings with emails; Sheet 2 = anonymous utilization summary; remaining sheets = Plan-B grids per day. */
 export async function buildAdminExportWorkbook(
   title: string,
   rows: AdminBookingExportRow[],
   days: ScheduleDay[],
   tz?: string | null,
-  opts?: { includeNames?: boolean; anonymous?: boolean },
+  opts?: AdminExportOpts,
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "LabTurns";
@@ -228,66 +298,17 @@ export async function buildAdminExportWorkbook(
     pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
 
-  const headers = anonymous
-    ? ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others"]
-    : includeNames
-      ? ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Name (from email)", "Student email", "Teammate names", "Teammates", "Note"]
-      : ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Student email", "Teammates", "Note"];
-  const headerRow = ws.addRow(headers);
+  const table = adminBookingsTable(rows, tz, { ...opts, includeNames, anonymous });
+  const headerRow = ws.addRow(table.headers);
   styleHeaderRow(headerRow);
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } };
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: table.headers.length } };
 
-  rows.forEach((r, idx) => {
-    const values = anonymous
-      ? [
-          safeCell(formatShortDay(r.startsAt, tz)),
-          safeCell(formatRange(r.startsAt, r.endsAt, tz)),
-          safeCell(r.groupLetter ? `Group ${r.groupLetter}` : ""),
-          safeCell(r.hardware),
-          safeCell(r.kit),
-          r.seats,
-          safeCell(r.kind),
-          r.openToJoin ? "Yes" : "No",
-        ]
-      : includeNames
-        ? [
-            safeCell(formatShortDay(r.startsAt, tz)),
-            safeCell(formatRange(r.startsAt, r.endsAt, tz)),
-            safeCell(r.groupLetter ? `Group ${r.groupLetter}` : ""),
-            safeCell(r.hardware),
-            safeCell(r.kit),
-            r.seats,
-            safeCell(r.kind),
-            r.openToJoin ? "Yes" : "No",
-            safeCell(r.studentName ?? ""),
-            safeCell(r.email),
-            safeCell(r.teammateNames ?? ""),
-            safeCell(r.teammates ?? ""),
-            safeCell(r.note),
-          ]
-        : [
-            safeCell(formatShortDay(r.startsAt, tz)),
-            safeCell(formatRange(r.startsAt, r.endsAt, tz)),
-            safeCell(r.groupLetter ? `Group ${r.groupLetter}` : ""),
-            safeCell(r.hardware),
-            safeCell(r.kit),
-            r.seats,
-            safeCell(r.kind),
-            r.openToJoin ? "Yes" : "No",
-            safeCell(r.email),
-            safeCell(r.teammates ?? ""),
-            safeCell(r.note),
-          ];
-    const row = ws.addRow(values);
+  table.body.forEach((values, idx) => {
+    const row = ws.addRow(values.map((v) => (typeof v === "string" ? safeCell(v) : v)));
     styleDataRow(row, idx % 2 === 1);
   });
 
-  const widths = anonymous
-    ? [16, 15, 11, 22, 16, 8, 11, 14]
-    : includeNames
-      ? [16, 15, 11, 22, 16, 8, 11, 14, 24, 30, 28, 32, 24]
-      : [16, 15, 11, 22, 16, 8, 11, 14, 30, 32, 24];
-  widths.forEach((w, i) => {
+  table.widths.forEach((w, i) => {
     ws.getColumn(i + 1).width = w;
   });
 

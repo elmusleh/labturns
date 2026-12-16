@@ -44,7 +44,7 @@ type TurnWithBookings = {
   ends_at: string;
   letter: string | null;
   kit: { id: string; label: string; lab_group_id: string; available: boolean; lab_group: { name: string; seats_per_turn: number } | null } | null;
-  bookings: { id: string; kind: string; seats: number; open_to_join: boolean; status: string; user_id: string | null; admin_note: string | null; booking_members?: { id: string; email: string }[] }[];
+  bookings: { id: string; kind: string; seats: number; open_to_join: boolean; status: string; user_id: string | null; admin_note: string | null; booking_members?: { id: string; email: string }[]; team?: { name: string } | null }[];
 };
 
 const ALL_UPCOMING = "all-upcoming";
@@ -139,7 +139,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       ? supabase
           .from("turns")
           .select(
-            "id, session_id, starts_at, ends_at, letter, kit:kits(id, label, lab_group_id, available, lab_group:lab_groups(name, seats_per_turn)), bookings(id, kind, seats, open_to_join, status, user_id, admin_note, booking_members(id, email))",
+            "id, session_id, starts_at, ends_at, letter, kit:kits(id, label, lab_group_id, available, lab_group:lab_groups(name, seats_per_turn)), bookings(id, kind, seats, open_to_join, status, user_id, admin_note, team:project_teams(name), booking_members(id, email))",
           )
           .eq("project_id", settings.id)
           .in("session_id", targetSessionIds)
@@ -458,6 +458,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
               base={base}
               sessions={exportSessions}
               hardware={(groups ?? []).map((g) => ({ id: g.id, name: splitGroupName(g.name).name }))}
+              hasTeamUnitHardware={(groups ?? []).some((g) => g.booking_mode === "team_unit")}
               defaultSessionId={singleSession && !singleSession.cancelled ? singleSession.id : undefined}
             />
             <BookingSettingsModal
@@ -756,6 +757,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                             <td className="max-w-[18rem] px-4 py-2.5">
                               {studentEmail ? (
                                 <div className="flex flex-col gap-0.5">
+                                  {b.team?.name && <span className="text-[11px] font-bold uppercase tracking-wide muted">{b.team.name}</span>}
                                   {studentName && <span className="truncate font-semibold text-fg">{studentName}</span>}
                                   <a className="link truncate text-xs" href={`mailto:${studentEmail}`}>{studentEmail}</a>
                                   {teammateList.length > 0 && (
@@ -837,6 +839,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                                         : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}
                                       {b.kind === "reserved" ? ` · reserved by staff${b.admin_note ? ` (${b.admin_note})` : ""}` : ""}
                                     </span>
+                                    {b.team?.name && <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold">{b.team.name}</span>}
                                     {mailHref && (
                                       <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                                         {studentName && <b className="text-xs sm:text-sm">{studentName}</b>}

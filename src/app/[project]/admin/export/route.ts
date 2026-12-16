@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { projectLabel } from "@/lib/brand";
-import { deriveDisplayName, formatEmailListNames } from "@/lib/display-name";
-import { buildAdminExportWorkbook, safeCell, type AdminBookingExportRow } from "@/lib/excel";
+import { deriveDisplayName } from "@/lib/display-name";
+import { parseExportColumns, parseTeamMode } from "@/lib/export-columns";
+import { adminBookingsTable, buildAdminExportWorkbook, safeCell, type AdminBookingExportRow } from "@/lib/excel";
 import { projectForSegment } from "@/lib/project";
 import { getPublicSchedule } from "@/lib/public";
 import { groupDays, splitGroupName } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { addDays, berlinDay, berlinMidnight, formatRange, formatShortDay } from "@/lib/time";
+import { addDays, berlinDay, berlinMidnight } from "@/lib/time";
 
 const csv = (v: unknown) => `"${safeCell(v).replace(/"/g, '""')}"`;
 
@@ -34,10 +35,20 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   const sessionId = rawSession && /^[0-9a-f-]{36}$/i.test(rawSession) ? rawSession : null;
 
   const supabase = await createClient();
+  // Team defaults to its own column only when some hardware is booked per team; otherwise it rides on the name/email.
+  const { count: teamUnitGroups } = await supabase
+    .from("lab_groups")
+    .select("id", { count: "exact", head: true })
+    .eq("project_id", p.id)
+    .eq("booking_mode", "team_unit");
+  const hasTeamUnit = (teamUnitGroups ?? 0) > 0;
+  const columns = parseExportColumns(url.searchParams.get("cols"), hasTeamUnit);
+  const teamMode = parseTeamMode(url.searchParams.get("team"), hasTeamUnit);
+
   let query = supabase
     .from("bookings")
     .select(
-      "id, kind, seats, open_to_join, admin_note, user_id, booking_members(email), lab:labs(title), turn:turns!inner(session_id, starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
+      "id, kind, seats, open_to_join, admin_note, user_id, booking_members(email), team:project_teams(name), lab:labs(title), turn:turns!inner(session_id, starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
     )
     .eq("project_id", p.id)
     .eq("status", "active");
@@ -57,6 +68,7 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
     open_to_join: boolean;
     admin_note: string | null;
     user_id: string | null;
+    team: { name: string } | null;
     booking_members?: { email: string }[];
     lab: { title: string } | null;
     turn: {
@@ -88,11 +100,14 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
       lab: r.lab?.title ?? "",
       seats: r.seats,
       kind: r.kind,
+      team: r.team?.name ?? "",
       openToJoin: r.open_to_join,
       email,
       studentName: includeNames ? deriveDisplayName(email) : "",
       teammates: teammateList.join(", "),
-      teammateNames: includeNames ? formatEmailListNames(teammateList) : "",
+      teammateDetails: includeNames
+        ? teammateList.map((e) => (deriveDisplayName(e) ? `${deriveDisplayName(e)} <${e}>` : e)).join(", ")
+        : "",
       note: anonymous ? "" : r.admin_note ?? "",
     };
   });
@@ -107,7 +122,7 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
     const schedRows = await getPublicSchedule(berlinMidnight(addDays(today, -60), tz), berlinMidnight(addDays(today, 139), tz), p.id, { fresh: true });
     const allDays = groupDays(schedRows, now, tz);
     const days = sessionId ? allDays.filter((d) => d.sessionId === sessionId) : scope === "all" ? allDays : allDays.filter((d) => !d.past);
-    const buf = await buildAdminExportWorkbook(projectLabel(p), rows, days, tz, { includeNames, anonymous });
+    const buf = await buildAdminExportWorkbook(projectLabel(p), rows, days, tz, { includeNames, anonymous, columns, teamMode });
     return new NextResponse(new Uint8Array(buf), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -117,60 +132,10 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
     });
   }
 
+  const table = adminBookingsTable(rows, tz, { includeNames, anonymous, columns, teamMode });
   const lines = [
-    (anonymous
-      ? ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others"]
-      : includeNames
-        ? ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Name (from email)", "Student email", "Teammate names", "Teammates", "Note"]
-        : ["Day", "Time", "Group", "Hardware", "Kit", "Seats", "Type", "Open to others", "Student email", "Teammates", "Note"]
-    )
-      .map(csv)
-      .join(","),
-    ...rows.map((r) =>
-      (anonymous
-        ? [
-            formatShortDay(r.startsAt, tz),
-            formatRange(r.startsAt, r.endsAt, tz),
-            r.groupLetter ? `Group ${r.groupLetter}` : "",
-            r.hardware,
-            r.kit,
-            r.seats,
-            r.kind,
-            r.openToJoin ? "yes" : "no",
-          ]
-        : includeNames
-          ? [
-              formatShortDay(r.startsAt, tz),
-              formatRange(r.startsAt, r.endsAt, tz),
-              r.groupLetter ? `Group ${r.groupLetter}` : "",
-              r.hardware,
-              r.kit,
-              r.seats,
-              r.kind,
-              r.openToJoin ? "yes" : "no",
-              r.studentName ?? "",
-              r.email,
-              r.teammateNames ?? "",
-              r.teammates ?? "",
-              r.note,
-            ]
-          : [
-              formatShortDay(r.startsAt, tz),
-              formatRange(r.startsAt, r.endsAt, tz),
-              r.groupLetter ? `Group ${r.groupLetter}` : "",
-              r.hardware,
-              r.kit,
-              r.seats,
-              r.kind,
-              r.openToJoin ? "yes" : "no",
-              r.email,
-              r.teammates ?? "",
-              r.note,
-            ]
-      )
-        .map(csv)
-        .join(","),
-    ),
+    table.headers.map(csv).join(","),
+    ...table.body.map((cells) => cells.map(csv).join(",")),
   ];
 
   // UTF-8 BOM (\uFEFF) ensures Excel on Windows/Mac renders en-dashes and German characters cleanly.
