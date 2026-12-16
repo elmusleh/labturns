@@ -88,9 +88,9 @@ export function SupportReportForm({
       <label className="flex cursor-pointer items-start gap-2.5 text-xs font-semibold">
         <input type="checkbox" name="allow_inspect" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" />
         <span>
-          Allow the platform operator to inspect this lab&apos;s configuration to help troubleshoot this issue
+          Grant the platform operator temporary 7-day support access to inspect this lab
           <span className="muted mt-0.5 block font-normal">
-            Optional — leave unchecked if you only want a reply by email.
+            Off by default — leave unchecked if you only want a reply by email. Auto-expires after 7 days and can be revoked anytime in People &amp; access.
           </span>
         </span>
       </label>

@@ -83,11 +83,21 @@ export type PublicSettings = {
   teams_mode: TeamsMode;
   teams_max_size: number;
   teams_lock_on_book: boolean;
+  /** Optional opt-in expiry timestamp until which platform operators have temporary support access. */
+  support_access_until: string | null;
 };
 export type Project = PublicSettings;
 
+/** True when the lab's staff has granted active, non-expired temporary support access to platform operators. */
+export function hasActiveSupportAccess(
+  project: Pick<PublicSettings, "support_access_until"> | null | undefined,
+  nowMs = Date.now(),
+): boolean {
+  return Boolean(project?.support_access_until && Date.parse(project.support_access_until) > nowMs);
+}
+
 const PROJECT_COLUMNS =
-  "id, status, is_default, description, course_name, term_label, course_code, project_slug, previous_project_slugs, institution_name, lecturer_name, dpo_contact, supervisory_authority, coordinator_email, contact_note, retention_mode, rolling_retention_days, delete_after, delete_project_after, allowed_domains, access_mode, private_schedule, seats_per_turn, turn_minutes, default_gap_minutes, timezone, submission_date, submission_label, max_upcoming_bookings, max_bookings_per_hardware, booking_window_days, schedule_open_sessions_limit, session_types, schedule_intro, schedule_end_enabled, schedule_end_eyebrow, schedule_end_title, schedule_end_note, guide_intro, guide_key_points, guide_prep_note, guide_extra_note, guide_faqs, waitlist_enabled, borrowing_enabled, expected_students, capacity_alerts_enabled, notify_teammates, teams_mode, teams_max_size, teams_lock_on_book";
+  "id, status, is_default, description, course_name, term_label, course_code, project_slug, previous_project_slugs, institution_name, lecturer_name, dpo_contact, supervisory_authority, coordinator_email, contact_note, retention_mode, rolling_retention_days, delete_after, delete_project_after, allowed_domains, access_mode, private_schedule, seats_per_turn, turn_minutes, default_gap_minutes, timezone, submission_date, submission_label, max_upcoming_bookings, max_bookings_per_hardware, booking_window_days, schedule_open_sessions_limit, session_types, schedule_intro, schedule_end_enabled, schedule_end_eyebrow, schedule_end_title, schedule_end_note, guide_intro, guide_key_points, guide_prep_note, guide_extra_note, guide_faqs, waitlist_enabled, borrowing_enabled, expected_students, capacity_alerts_enabled, notify_teammates, teams_mode, teams_max_size, teams_lock_on_book, support_access_until";
 
 type ProjectRow = Omit<PublicSettings, "guide_faqs" | "status" | "retention_mode" | "access_mode" | "teams_mode"> & { guide_faqs: unknown; status: string; retention_mode: string; access_mode: string; teams_mode: string };
 const toProject = (row: ProjectRow): Project => ({

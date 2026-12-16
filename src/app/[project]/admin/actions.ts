@@ -17,7 +17,7 @@ import { getOperator } from "@/lib/legal";
 import { hashKey } from "@/lib/tokens";
 import { isValidProjectSlug, projectHref } from "@/lib/paths";
 import { requireProject } from "@/lib/project";
-import type { Project } from "@/lib/public";
+import { hasActiveSupportAccess, type Project } from "@/lib/public";
 import {
   notifyBookingMovedByStaff,
   notifyHardwareModeChanged,
@@ -1920,7 +1920,7 @@ export async function removeAdmin(f: FormData) {
   const { error } = await supabase.from("project_staff").delete().eq("project_id", project.id).eq("email", email);
   if (error) go(`${base}/admin/staff`, "error", "last_admin");
   invalidateUserRoles(email);
-  const removedSelf = email === normaliseEmail(me.email ?? "") && !me.isPlatformAdmin;
+  const removedSelf = email === normaliseEmail(me.email ?? "") && !(me.isPlatformAdmin && hasActiveSupportAccess(project));
   go(removedSelf ? base : `${base}/admin/staff`, "ok", "saved");
 }
 
@@ -2224,6 +2224,19 @@ export async function submitSupportReport(f: FormData) {
 
   const d = parsed.data!;
   const allowInspect = f.get("allow_inspect") === "on";
+  const supportUntil = allowInspect ? new Date(Date.now() + 7 * 86_400_000).toISOString() : null;
+  if (supportUntil) {
+    await createAdminClient()
+      .from("projects")
+      .update({ support_access_until: supportUntil })
+      .eq("id", project.id);
+    invalidateProjectCache({
+      id: project.id,
+      slugs: [project.project_slug, ...project.previous_project_slugs],
+      includeSchedule: false,
+    });
+    revalidatePath(projectHref(project.project_slug), "layout");
+  }
   const topicLabel = d.topic === "bug" ? "Bug report" : d.topic === "feature" ? "Feature request" : "Support question";
   const subject = `${topicLabel} from ${me.email}`;
   const metaLines = [
@@ -2231,7 +2244,11 @@ export async function submitSupportReport(f: FormData) {
     `Lab: ${project.course_name} (${project.project_slug})`,
     `Status: ${project.status} | Access: ${project.access_mode} | Teams: ${project.teams_mode} (max ${project.teams_max_size})`,
     `Retention: ${project.retention_mode} | Timezone: ${project.timezone}`,
-    `Operator inspection consent: ${allowInspect ? "YES — admin granted permission to inspect config" : "NO — reply by email only"}`,
+    `Operator inspection consent: ${
+      supportUntil
+        ? `YES — temporary support access enabled until ${supportUntil.slice(0, 10)} (7 days, revocable anytime)`
+        : "NO — reply by email only (platform operator has no admin access to this lab)"
+    }`,
     ...(d.client_info ? [`Client: ${d.client_info}`] : []),
     `Sent: ${new Date().toISOString()}`,
   ];
@@ -2245,4 +2262,45 @@ export async function submitSupportReport(f: FormData) {
 
   const ok = await sendEmail({ to: recipient!, replyTo: me.email, subject, text, html });
   go(back, ok ? "ok" : "error", ok ? "support_sent" : "support_send_failed");
+}
+
+/** Lab staff explicitly grants temporary 7-day support access to the platform operator (opt-in, auto-expiring). */
+export async function grantSupportAccess() {
+  const { base, project } = await adminContext();
+  const until = new Date(Date.now() + 7 * 86_400_000).toISOString();
+  const { error } = await createAdminClient()
+    .from("projects")
+    .update({ support_access_until: until })
+    .eq("id", project.id);
+  if (error) go(`${base}/admin/staff`, "error", "unknown");
+  invalidateProjectCache({
+    id: project.id,
+    slugs: [project.project_slug, ...project.previous_project_slugs],
+    includeSchedule: false,
+  });
+  revalidatePath(projectHref(project.project_slug), "layout");
+  go(`${base}/admin/staff`, "ok", "support_access_granted");
+}
+
+/** Revokes temporary platform operator support access immediately (callable by lab staff OR the platform operator). */
+export async function revokeSupportAccess() {
+  const { base, project, me } = await adminContext();
+  const admin = createAdminClient();
+  const [{ error }, { count: isDirectStaff }] = await Promise.all([
+    admin.from("projects").update({ support_access_until: null }).eq("id", project.id),
+    admin
+      .from("project_staff")
+      .select("email", { count: "exact", head: true })
+      .eq("project_id", project.id)
+      .eq("email", me.email.toLowerCase()),
+  ]);
+  if (error) go(`${base}/admin/staff`, "error", "unknown");
+  invalidateProjectCache({
+    id: project.id,
+    slugs: [project.project_slug, ...project.previous_project_slugs],
+    includeSchedule: false,
+  });
+  invalidateUserRoles(me.email);
+  revalidatePath(projectHref(project.project_slug), "layout");
+  go(isDirectStaff ? `${base}/admin/staff` : base, "ok", "support_access_revoked");
 }

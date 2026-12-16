@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
         bookedIn.has(p.id) ||
         staffOf.has(p.id),
     )
-    .filter((p) => p.status !== "draft" || staffOf.has(p.id) || (user.isPlatformAdmin && currentSlug === p.project_slug))
+    .filter((p) => p.status !== "draft" || staffOf.has(p.id))
     .sort(
       (a, b) =>
         Number(Boolean(currentSlug && b.project_slug === currentSlug)) -

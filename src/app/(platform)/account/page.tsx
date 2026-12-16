@@ -11,7 +11,7 @@ import { env } from "@/lib/env";
 import { projectHref } from "@/lib/paths";
 import { listProjects, type ProjectListItem } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { deleteMyPlatformAccount } from "../actions";
+import { deleteMyPlatformAccount, forgetJoinedLab } from "../actions";
 
 export const metadata: Metadata = { title: "My account" };
 
@@ -27,11 +27,13 @@ function LabRow({
   manages,
   bookings,
   siteUrl,
+  canRemove = false,
 }: {
   p: ProjectListItem;
   manages: boolean;
   bookings: number;
   siteUrl: string;
+  canRemove?: boolean;
 }) {
   return (
     <li className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
@@ -71,6 +73,18 @@ function LabRow({
           siteUrl={siteUrl}
           variant="icon"
         />
+        {canRemove && (
+          <form action={forgetJoinedLab}>
+            <input type="hidden" name="projectId" value={p.id} />
+            <button
+              type="submit"
+              className="btn-secondary btn-sm"
+              title="Remove this lab from your list"
+            >
+              Remove
+            </button>
+          </form>
+        )}
       </div>
     </li>
   );
@@ -204,15 +218,19 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
                   Joined ({joinedLabs.length})
                 </h3>
                 <ul className="flex flex-col divide-y divide-line">
-                  {pagedJoinedLabs.map((p) => (
-                    <LabRow
-                      key={p.id}
-                      p={p}
-                      manages={false}
-                      bookings={bookingCountByProject.get(p.id) ?? 0}
-                      siteUrl={siteUrl}
-                    />
-                  ))}
+                  {pagedJoinedLabs.map((p) => {
+                    const bCount = bookingCountByProject.get(p.id) ?? 0;
+                    return (
+                      <LabRow
+                        key={p.id}
+                        p={p}
+                        manages={false}
+                        bookings={bCount}
+                        siteUrl={siteUrl}
+                        canRemove={bCount === 0}
+                      />
+                    );
+                  })}
                 </ul>
                 <Pagination
                   page={jpage}

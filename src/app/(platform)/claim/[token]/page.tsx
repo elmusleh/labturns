@@ -90,14 +90,12 @@ export default async function ClaimSeatPage({ params, searchParams }: PageProps<
   const projectOpen = src.project?.status === "open";
   const claimPath = `/claim/${token}`;
 
-  let isStaff = Boolean(user?.isPlatformAdmin);
+  let isStaff = false;
   let invited = false;
   if (user) {
     const [{ data: staffRow }, { data: allowRow }] = await Promise.all([
-      !isStaff
-        ? admin.from("project_staff").select("email").eq("project_id", src.project_id).eq("email", user.email.toLowerCase()).maybeSingle()
-        : Promise.resolve({ data: null }),
-      inviteOnly && !isStaff
+      admin.from("project_staff").select("email").eq("project_id", src.project_id).eq("email", user.email.toLowerCase()).maybeSingle(),
+      inviteOnly
         ? admin.from("project_allowlist").select("email").eq("project_id", src.project_id).eq("email", user.email.toLowerCase()).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);

@@ -160,7 +160,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
       };
     });
   const isDirectStaff = (id: string) => staffOf.has(id);
-  const canManage = (id: string) => Boolean(user?.isPlatformAdmin) || isDirectStaff(id);
+  const canManage = (id: string) => isDirectStaff(id);
 
   // "Your labs" ONLY includes labs the user explicitly administers (project_staff), joined, or has bookings in.
   // Never surface other users' labs or student sandbox-* demos — even for platform admins.

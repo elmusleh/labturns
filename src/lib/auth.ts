@@ -5,16 +5,16 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { userRolesTag } from "@/lib/cache";
 import { projectHref } from "@/lib/paths";
-import { getPublicSettings } from "@/lib/public";
+import { getPublicSettings, hasActiveSupportAccess } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export type SessionUser = {
   id: string;
   email: string;
-  /** Inside a project: admin of this project. On platform pages: admin of any project. */
+  /** Inside a project: staff of this project (or platform admin with active opt-in support access). On platform pages: admin of any project. */
   isAdmin: boolean;
-  /** May create projects and administer every project. */
+  /** Platform operator account (zero standing access to other labs unless granted temporary support_access_until). */
   isPlatformAdmin: boolean;
 };
 
@@ -25,6 +25,7 @@ export type SessionUser = {
 async function loadRoles(
   email: string,
   projectId: string | null,
+  supportAccessActive: boolean,
 ): Promise<{ isAdmin: boolean; isPlatformAdmin: boolean }> {
   const lower = email.toLowerCase();
   return unstable_cache(
@@ -37,9 +38,12 @@ async function loadRoles(
           : admin.from("project_staff").select("email").eq("email", lower).limit(1).maybeSingle(),
       ]);
       const isPlatformAdmin = Boolean(plat);
-      return { isAdmin: isPlatformAdmin || Boolean(staff), isPlatformAdmin };
+      const isAdmin = projectId
+        ? Boolean(staff) || (isPlatformAdmin && supportAccessActive)
+        : isPlatformAdmin || Boolean(staff);
+      return { isAdmin, isPlatformAdmin };
     },
-    ["user-roles", lower, projectId ?? "platform"],
+    ["user-roles", lower, projectId ?? "platform", supportAccessActive ? "1" : "0"],
     { revalidate: 60, tags: [userRolesTag(lower)] },
   )();
 }
@@ -52,7 +56,7 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
   const id = typeof claims?.sub === "string" ? claims.sub : null;
   const email = typeof claims?.email === "string" ? claims.email : null;
   if (error || !id || !email) return null;
-  const roles = await loadRoles(email, project?.id ?? null);
+  const roles = await loadRoles(email, project?.id ?? null, hasActiveSupportAccess(project));
   return { id, email, ...roles };
 });
 

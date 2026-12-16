@@ -264,9 +264,24 @@ run("multiple projects (database)", () => {
     expect(selfRow?.delete_project_after).not.toBeNull();
 
     await service.from("platform_admins").insert({ email: owner.email });
+    // Platform admin has zero standing access to another coordinator's lab by default.
+    const deniedPlatformCopy = await owner.client.rpc("create_project", {
+      p_slug: `test-c-${tag}`, p_course_name: "Copy of A", p_course_code: "CPY", p_term_label: "Next", p_copy_from: A,
+    });
+    expect(deniedPlatformCopy.error).not.toBeNull();
+    const { data: rolesOff } = await owner.client.rpc("my_roles", { p_project_id: A });
+    expect(rolesOff?.[0]).toEqual({ is_admin: false, is_platform_admin: true });
+
+    // Once the lab explicitly grants temporary support access, platform admin access works until revoked.
+    await service.from("projects").update({ support_access_until: new Date(Date.now() + 7 * 86_400_000).toISOString() }).eq("id", A);
+    const { data: rolesOn } = await owner.client.rpc("my_roles", { p_project_id: A });
+    expect(rolesOn?.[0]).toEqual({ is_admin: true, is_platform_admin: true });
     const copy = await owner.client.rpc("create_project", {
       p_slug: `test-c-${tag}`, p_course_name: "Copy of A", p_course_code: "CPY", p_term_label: "Next", p_copy_from: A,
     });
+    await service.from("projects").update({ support_access_until: null }).eq("id", A);
+    const { data: rolesRevoked } = await owner.client.rpc("my_roles", { p_project_id: A });
+    expect(rolesRevoked?.[0]).toEqual({ is_admin: false, is_platform_admin: true });
     expect(copy.error).toBeNull();
     created.push(copy.data!);
     const { data: p } = await service.from("projects").select("status, seats_per_turn, allowed_domains, is_default").eq("id", copy.data!).single();

@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getUser, requirePlatformAdmin, requireUser } from "@/lib/auth";
 import { invalidateProjectCache, invalidateScheduleCache, invalidateUserRoles } from "@/lib/cache";
@@ -233,4 +234,16 @@ export async function removePlatformAdmin(f: FormData) {
   const { error } = await supabase.from("platform_admins").delete().eq("email", email);
   if (!error) invalidateUserRoles(email);
   redirect(error ? "/account?error=last_admin#platform-admins" : "/account?ok=saved#platform-admins");
+}
+
+/** Removes a visited/joined lab from the user's personal "Your labs" list (only when they have no active bookings there). */
+export async function forgetJoinedLab(f: FormData) {
+  const user = await requireUser();
+  const projectId = String(f.get("projectId") ?? "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(projectId)) redirect("/account?error=unknown");
+  const admin = createAdminClient();
+  await admin.from("project_members").delete().eq("project_id", projectId).eq("user_id", user.id);
+  revalidatePath("/");
+  revalidatePath("/account");
+  redirect("/account?ok=lab_removed");
 }

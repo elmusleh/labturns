@@ -14,8 +14,10 @@ import { deriveDisplayName } from "@/lib/display-name";
 import { formatDomainList } from "@/lib/domain";
 import { STAFF_TITLE_SUGGESTIONS } from "@/lib/staff";
 import { projectPath, requireProject } from "@/lib/project";
+import { hasActiveSupportAccess } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
-import { addAdmin, addAllowlistEmails, clearAllowlist, removeAdmin, removeAllowlistEmail, saveAccess, saveContact, setCoordinator, setMyContactVisibility, updateStaffProfile } from "../actions";
+import { formatDay } from "@/lib/time";
+import { addAdmin, addAllowlistEmails, clearAllowlist, grantSupportAccess, removeAdmin, removeAllowlistEmail, revokeSupportAccess, saveAccess, saveContact, setCoordinator, setMyContactVisibility, updateStaffProfile } from "../actions";
 
 export const metadata: Metadata = { title: "People & access" };
 
@@ -32,6 +34,9 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
   const myEmail = me.email.toLowerCase();
   const coordinator = project.coordinator_email?.toLowerCase() ?? null;
   const coordinatorIsStaff = Boolean(coordinator && list.some((a) => a.email === coordinator));
+  const supportActive = hasActiveSupportAccess(project);
+  const supportUntilLabel =
+    supportActive && project.support_access_until ? formatDay(project.support_access_until, project.timezone) : null;
   // Titles already used in this lab first, then common ones.
   const titleSuggestions = [...new Set([...list.map((a) => a.title).filter((t): t is string => Boolean(t)), ...STAFF_TITLE_SUGGESTIONS])];
 
@@ -220,6 +225,40 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
             clearAction={clearAllowlist}
           />
         )}
+      </section>
+
+      <section id="support-access" className="card flex scroll-mt-36 flex-col gap-3 sm:scroll-mt-28" aria-labelledby="s-support-access">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 id="s-support-access" className="text-xl font-semibold">Platform operator support access</h2>
+            <p className="muted mt-1 text-sm">
+              {supportActive && supportUntilLabel ? (
+                <>
+                  Temporary support access is <b className="text-fg">active until {supportUntilLabel}</b>. The platform operator can inspect this lab to help troubleshoot, and you can revoke access anytime.
+                </>
+              ) : (
+                <>
+                  <b className="text-fg">Off (default)</b> — only the staff listed above can view this lab&apos;s bookings, teams, and settings. Enable temporary 7-day access only if you ask the platform operator for help.
+                </>
+              )}
+            </p>
+          </div>
+          <div className="no-print shrink-0">
+            {supportActive ? (
+              <form action={revokeSupportAccess}>
+                <SubmitButton className="btn-secondary btn-sm" pendingLabel="Revoking…">
+                  Revoke access now
+                </SubmitButton>
+              </form>
+            ) : (
+              <form action={grantSupportAccess}>
+                <SubmitButton className="btn-secondary btn-sm" pendingLabel="Enabling…">
+                  Grant 7-day support access
+                </SubmitButton>
+              </form>
+            )}
+          </div>
+        </div>
       </section>
     </div>
   );

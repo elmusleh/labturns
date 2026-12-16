@@ -1880,10 +1880,18 @@ CREATE OR REPLACE FUNCTION "public"."is_project_admin"("p_project_id" "uuid") RE
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select public.is_platform_admin() or exists (
+  select exists (
     select 1 from public.project_staff s
     where s.project_id = p_project_id
       and s.email = lower(coalesce((select auth.jwt() ->> 'email'), ''))
+  ) or (
+    public.is_platform_admin()
+    and exists (
+      select 1 from public.projects p
+      where p.id = p_project_id
+        and p.support_access_until is not null
+        and p.support_access_until > now()
+    )
   );
 $$;
 
@@ -2428,11 +2436,24 @@ CREATE OR REPLACE FUNCTION "public"."my_roles"("p_project_id" "uuid" DEFAULT NUL
     ) as v
   )
   select
-    pa.v or exists (
-      select 1 from public.project_staff s, me
-      where s.email = me.email
-        and (p_project_id is null or s.project_id = p_project_id)
-    ) as is_admin,
+    case
+      when p_project_id is not null then
+        exists (
+          select 1 from public.project_staff s, me
+          where s.email = me.email and s.project_id = p_project_id
+        ) or (
+          pa.v and exists (
+            select 1 from public.projects p
+            where p.id = p_project_id
+              and p.support_access_until is not null
+              and p.support_access_until > now()
+          )
+        )
+      else
+        pa.v or exists (
+          select 1 from public.project_staff s, me where s.email = me.email
+        )
+    end as is_admin,
     pa.v as is_platform_admin
   from pa;
 $$;
@@ -3324,7 +3345,7 @@ CREATE TABLE IF NOT EXISTS "public"."platform_admins" (
 
 ALTER TABLE "public"."platform_admins" OWNER TO "postgres";
 
-COMMENT ON TABLE "public"."platform_admins" IS 'Platform owners: create projects and administer every project.';
+COMMENT ON TABLE "public"."platform_admins" IS 'Platform operators: manage platform-level settings and may assist a lab only when its staff grants temporary support_access_until.';
 
 CREATE TABLE IF NOT EXISTS "public"."project_allowlist" (
     "project_id" "uuid" NOT NULL,
@@ -3473,6 +3494,7 @@ Done early?: Finished ahead of time? Free the remaining time under My bookings â
     "teams_mode" "text" DEFAULT 'off'::"text" NOT NULL,
     "teams_max_size" integer DEFAULT 4 NOT NULL,
     "teams_lock_on_book" boolean DEFAULT true NOT NULL,
+    "support_access_until" timestamp with time zone,
     CONSTRAINT "projects_access_mode_check" CHECK (("access_mode" = ANY (ARRAY['open'::"text", 'domains'::"text", 'invite_only'::"text"]))),
     CONSTRAINT "projects_default_gap_minutes_check" CHECK ((("default_gap_minutes" IS NULL) OR (("default_gap_minutes" >= 0) AND ("default_gap_minutes" <= 120)))),
     CONSTRAINT "projects_delete_project_after_check" CHECK ((("delete_project_after" IS NULL) OR ("delete_project_after" >= "delete_after"))),
@@ -3534,6 +3556,8 @@ COMMENT ON COLUMN "public"."projects"."expected_students" IS 'Optional expected 
 COMMENT ON COLUMN "public"."projects"."capacity_alerts_enabled" IS 'When true (and expected_students is set), daily cron emails staff when remaining capacity falls short.';
 
 COMMENT ON COLUMN "public"."projects"."notify_teammates" IS 'When true, teammates added to a team_unit booking receive a short email notification with calendar and 1-click leave links.';
+
+COMMENT ON COLUMN "public"."projects"."support_access_until" IS 'Optional opt-in expiry timestamp until which platform_admins may inspect/troubleshoot this lab. NULL = zero standing access.';
 
 CREATE TABLE IF NOT EXISTS "public"."rate_limits" (
     "key" "text" NOT NULL,

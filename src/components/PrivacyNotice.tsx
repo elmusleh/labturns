@@ -78,7 +78,7 @@ export function PrivacyNotice({ base, retention }: Props) {
       <h2 className="text-xl font-semibold">Who can see it &amp; service providers</h2>
       <ul className="list-disc space-y-1 pl-5">
         <li>Other participants outside your team see only seat counts and team numbers, never who booked or other students&apos; email addresses. Members of the same lab team (or shared team booking) can see each other&apos;s email addresses inside My team and on their shared booking.</li>
-        <li>Designated administrators of a lab can see that lab&apos;s bookings, teams, loans, invite list, and email addresses (and export offline sheets or printable table cards) to coordinate slots and help with problems. The platform operator does not access other labs&apos; booking lists during normal operation, except when technically necessary for maintenance or when a lab admin explicitly requests support.</li>
+        <li>Designated administrators of a lab can see that lab&apos;s bookings, teams, loans, invite list, and email addresses (and export offline sheets or printable table cards) to coordinate slots and help with problems. By default, platform operators have zero admin access to labs where they are not explicitly listed as staff; temporary 7-day support access is granted only when a lab administrator opts in (via Support or People &amp; access), expires automatically, and can be revoked immediately by either side.</li>
         <li>
           Service providers processing data on our behalf under data processing agreements (GDPR Art. 28):
           <b> Supabase</b> (database and authentication, hosted in Frankfurt, Germany),
