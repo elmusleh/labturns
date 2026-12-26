@@ -183,6 +183,7 @@ export function LabSwitcher({
       >
         <Link
           href={current ? projectHref(current.slug) : "/"}
+          prefetch={false}
           onClick={() => setOpen(false)}
           title={current ? `${current.courseName} — Go to lab schedule` : `${PLATFORM_NAME} — Labs home`}
           className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-fg no-underline transition hover:bg-accent-soft/60 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:min-h-9 ${
@@ -258,6 +259,7 @@ export function LabSwitcher({
                   <li key={lab.slug}>
                     <Link
                       href={projectHref(lab.slug)}
+                      prefetch={false}
                       role="menuitem"
                       tabIndex={open ? 0 : -1}
                       onClick={() => {
@@ -293,6 +295,7 @@ export function LabSwitcher({
 
         <Link
           href="/"
+          prefetch={false}
           role="menuitem"
           tabIndex={open ? 0 : -1}
           onClick={() => setOpen(false)}
@@ -305,6 +308,7 @@ export function LabSwitcher({
         </Link>
         <Link
           href={signedIn ? "/new" : "/login?next=%2Fnew"}
+          prefetch={false}
           role="menuitem"
           tabIndex={open ? 0 : -1}
           onClick={() => setOpen(false)}

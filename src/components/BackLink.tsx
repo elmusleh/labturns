@@ -11,6 +11,7 @@ export function BackLink({ href, label }: Props) {
     <nav aria-label="Back" className="no-print">
       <Link
         href={href}
+        prefetch={false}
         className="group inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 py-1 -ml-2 text-sm font-medium text-muted no-underline transition-colors hover:bg-accent-soft/60 hover:text-accent"
       >
         <svg

@@ -65,13 +65,13 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
           const opensAt = tooEarly && bookingWindowDays ? new Date(Date.parse(t.at) - bookingWindowDays * 86_400_000) : null;
           const canBook = Boolean(bookHref) && !myGroup && !t.ended && !tooEarly && t.free > 0;
           const actionBtn = myGroup ? (
-            <Link className="btn-secondary btn-sm shrink-0" href={mine!.get(myGroup.turnId!)!}>Manage</Link>
+            <Link className="btn-secondary btn-sm shrink-0" href={mine!.get(myGroup.turnId!)!} prefetch={false}>Manage</Link>
           ) : tooEarly && opensAt ? (
             <span className="muted inline-flex min-h-9 items-center rounded-md border border-line bg-bg px-2.5 text-xs font-medium whitespace-nowrap">
               Opens {formatShortDay(opensAt, tz)}
             </span>
           ) : canBook ? (
-            <Link className="btn btn-sm shrink-0" href={bookHref!(t)}>{bookLabel}</Link>
+            <Link className="btn btn-sm shrink-0" href={bookHref!(t)} prefetch={false}>{bookLabel}</Link>
           ) : !t.ended && !tooEarly && t.free === 0 && slotNotifyAction ? (
             slotNotifyAction(t)
           ) : null;

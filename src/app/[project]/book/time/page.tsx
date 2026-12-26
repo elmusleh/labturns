@@ -8,7 +8,7 @@ import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { isAllowedForProject } from "@/lib/domain";
-import { getLabAccess, getPublicSchedule, getPublicSettings } from "@/lib/public";
+import { getLabAccess, getPublicSchedule } from "@/lib/public";
 import { groupDays, sessionKindLabel, withoutBooking } from "@/lib/schedule";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, berlinDay, berlinMidnight, formatDay, formatRange } from "@/lib/time";
@@ -16,7 +16,8 @@ import { joinWaitlist } from "../actions";
 import { getMyUpcoming, getRecentTeammates, manageHref } from "../data";
 import { BookForm } from "./BookForm";
 import { timeHref } from "./href";
-import { projectPath, requireProject } from "@/lib/project";
+import { projectHref } from "@/lib/paths";
+import { requireProject } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Book" };
 
@@ -29,9 +30,8 @@ function requestTime(): number {
 
 /** Book one time (or move a booking here): hardware → group → how many people. */
 export default async function TimePage({ searchParams }: PageProps<"/[project]/book/time">) {
-  const user = await requireUser();
-  const sp = await searchParams;
-  const base = await projectPath();
+  const [user, sp, project] = await Promise.all([requireUser(), searchParams, requireProject()]);
+  const base = projectHref(project.project_slug);
   const sessionId = typeof sp.s === "string" && UUID.test(sp.s) ? sp.s : null;
   const at = typeof sp.at === "string" && !Number.isNaN(Date.parse(sp.at)) ? new Date(sp.at) : null;
   const letter = typeof sp.u === "string" && /^[A-Z]{1,2}$/.test(sp.u) ? sp.u : undefined;
@@ -41,11 +41,10 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const preselectSeats = Number.isInteger(rawSeats) && rawSeats >= 1 && rawSeats <= 50 ? rawSeats : undefined;
   if (!sessionId || !at) notFound();
 
-  const project = await requireProject();
   const tz = project.timezone;
   const dayStr = berlinDay(at, tz);
   const [rows, mine, recentTeammates] = await Promise.all([
-    getPublicSchedule(berlinMidnight(dayStr, tz), berlinMidnight(addDays(dayStr, 1), tz)),
+    getPublicSchedule(berlinMidnight(dayStr, tz), berlinMidnight(addDays(dayStr, 1), tz), project.id),
     getMyUpcoming(),
     getRecentTeammates(project.id, user.id),
   ]);
@@ -69,14 +68,11 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const ret = timeHref(base, t, letter, moving?.id);
   const anyFree = t.groups.some((g) => g.free > 0);
 
-  const access = project.access_mode === "invite_only" ? await getLabAccess(project.id) : null;
-  const invitedOk = !access || access.staff || access.invited;
-  const domainAllowed = invitedOk && isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const supabase = await createClient();
   const myEmailLower = user.email.toLowerCase();
-  const [{ data: waiting }, settings, { data: choiceGroups }, { data: currentUnits }, { data: myTeamMembership }] = await Promise.all([
+  const [access, { data: waiting }, { data: choiceGroups }, { data: currentUnits }, { data: myTeamMembership }] = await Promise.all([
+    project.access_mode === "invite_only" ? getLabAccess(project.id) : Promise.resolve(null),
     supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).eq("project_id", project.id).or(`session_id.eq.${sessionId},session_id.is.null`),
-    getPublicSettings(),
     supabase
       .from("lab_groups")
       .select("id, kits(id, label, note, available)")
@@ -96,6 +92,9 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
           .maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
+  const settings = project;
+  const invitedOk = !access || access.staff || access.invited;
+  const domainAllowed = invitedOk && isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const myFixedTeam = (
     myTeamMembership as unknown as { team: { id: string; name: string; members: { email: string; user_id: string | null }[] } | null } | null
   )?.team ?? undefined;

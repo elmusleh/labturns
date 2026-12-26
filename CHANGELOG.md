@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-DD`).
 
+## [2026-12-26]
+
+### Changed
+- **Vercel compute, caching, and Speed Insights optimizations** (`src/components/{ScheduleDayView,SiteFrame,SiteNav,LabSwitcher,BackLink,RecentProjects,VercelAnalytics,AutoRefreshOnFocus}.tsx`, `src/components/home/NextTurns.tsx`, `src/app/{(platform)/page,(platform)/account/page,[project]/page,[project]/me/page,[project]/book/time/page}.tsx`, `src/lib/{auth,public}.ts`, `src/proxy.ts`, `src/app/robots.ts`, `vercel.json`):
+  - Disabled automatic Next.js `<Link>` background prefetching (`prefetch={false}`) across high-fanout schedule buttons, site-wide header/footer/switcher links, and lab/booking cards to eliminate dynamic SSR prefetch storms.
+  - Sampled Vercel Speed Insights at 20% (`SPEED_INSIGHTS_SAMPLE_RATE = 0.2`) so team usage stays well within the Hobby 10,000-event rolling quota.
+  - Skipped Supabase session client initialization and JWT checks in `src/proxy.ts` and `getUser()` when no `sb-*` auth cookie is present, excluded static metadata routes (`manifest.webmanifest`, `opengraph-image`) from proxy middleware, and extended in-memory project-slug and `unstable_cache` (`user-roles`, `public-schedule`) TTLs from 60 s to 5 min (relying on existing on-demand tag invalidation).
+  - Collapsed sequential query waterfalls in `/[project]/book/time`, raised `AutoRefreshOnFocus` tab-return refresh cooldown from 30 s to 3 min, disallowed crawler hits on dynamic per-lab routes (`/*/admin`, `/*/book`, `/*/me`, `/*/team`) in `robots.ts`, and added a build-skipping `ignoreCommand` to `vercel.json` for docs/test-only commits.
+
 ## [2026-12-16]
 
 ### Added

@@ -6,9 +6,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 let cached: { at: number; projects: ProjectCodes[]; defaultSlug: string | null } | null = null;
 
-/** Every project's current and former codes, re-read at most once a minute per server instance. */
+/** Every project's current and former codes, re-read at most once every 5 minutes per server instance. */
 async function projectCodes(): Promise<{ projects: ProjectCodes[]; defaultSlug: string | null }> {
-  if (cached && Date.now() - cached.at < 60_000) return cached;
+  if (cached && Date.now() - cached.at < 300_000) return cached;
   const { data, error } = await createAdminClient().from("projects").select("project_slug, previous_project_slugs, is_default");
   const codes = {
     at: Date.now(),
@@ -76,27 +76,30 @@ export async function proxy(request: NextRequest) {
   if (mode !== "off") request.headers.set("content-security-policy", csp);
 
   let response = NextResponse.next({ request });
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(cookiesToSet) {
-          for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
-          response = NextResponse.next({ request });
-          for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
+  const hasAuthCookie = request.cookies.getAll().some((c) => c.name.startsWith("sb-"));
+  if (hasAuthCookie) {
+    const supabase = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+      {
+        cookies: {
+          getAll() {
+            return request.cookies.getAll();
+          },
+          setAll(cookiesToSet) {
+            for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
+            response = NextResponse.next({ request });
+            for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
+          },
         },
       },
-    },
-  );
-  await supabase.auth.getClaims();
+    );
+    await supabase.auth.getClaims();
+  }
   if (mode !== "off") response.headers.set(mode === "enforce" ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only", csp);
   return response;
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|llms.txt|api/cron|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|llms.txt|manifest\\.webmanifest|api/cron|.*opengraph-image.*|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };
