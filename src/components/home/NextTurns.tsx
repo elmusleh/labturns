@@ -43,6 +43,7 @@ export function NextTurns({ turns }: { turns: NextTurn[] }) {
           <span className="muted truncate font-mono text-xs">{t.labLabel}</span>
           <Link
             href={`/${t.labSlug}/book/turn/${t.turnId}`}
+            prefetch={false}
             className="btn-secondary btn-sm shrink-0"
             aria-label={`Manage booking: ${t.hardware}, ${day} ${time}`}
           >

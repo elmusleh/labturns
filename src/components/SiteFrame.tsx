@@ -77,11 +77,11 @@ async function Footer({ slug }: { slug: string | null }) {
         </span>
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 md:justify-end">
           <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-            <Link className={link} href={base ? `${base}/privacy` : "/privacy"}>Privacy</Link>
-            <Link className={link} href={base ? `${base}/terms` : "/terms"}>Terms</Link>
-            <Link className={link} href="/impressum">Legal notice</Link>
-            {base && <Link className={link} href={`${base}/contact`}>Lab contact</Link>}
-            <Link className={link} href="/contact">Contact</Link>
+            <Link className={link} href={base ? `${base}/privacy` : "/privacy"} prefetch={false}>Privacy</Link>
+            <Link className={link} href={base ? `${base}/terms` : "/terms"} prefetch={false}>Terms</Link>
+            <Link className={link} href="/impressum" prefetch={false}>Legal notice</Link>
+            {base && <Link className={link} href={`${base}/contact`} prefetch={false}>Lab contact</Link>}
+            <Link className={link} href="/contact" prefetch={false}>Contact</Link>
             {repoUrl && (
               <a className={link} href={repoUrl} target="_blank" rel="noreferrer">GitHub</a>
             )}
@@ -109,7 +109,7 @@ export function SiteFrame({ slug, children }: { slug: string | null; children: R
           <div className="flex min-w-0 items-center gap-3">
             <Suspense
               fallback={
-                <Link href={slug ? projectHref(slug) : "/"} className="flex shrink-0 items-center gap-2 font-display text-sm font-extrabold no-underline">
+                <Link href={slug ? projectHref(slug) : "/"} prefetch={false} className="flex shrink-0 items-center gap-2 font-display text-sm font-extrabold no-underline">
                   <LogoMark className="h-6 w-6 shrink-0" />
                   <span>{PLATFORM_NAME}</span>
                 </Link>

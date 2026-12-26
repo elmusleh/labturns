@@ -60,7 +60,7 @@ function BookingCard({ b, nowMs, base, tz }: { b: MyBooking; nowMs: number; base
           </p>
         </div>
       </div>
-      <Link className="btn btn-sm" href={manageHref(base, b)} aria-label={`Manage booking: group ${b.letter ?? ""}, ${formatDay(b.starts_at, tz)}`}>
+      <Link className="btn btn-sm" href={manageHref(base, b)} prefetch={false} aria-label={`Manage booking: group ${b.letter ?? ""}, ${formatDay(b.starts_at, tz)}`}>
         Manage
       </Link>
     </li>

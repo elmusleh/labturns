@@ -25,6 +25,9 @@ export function redactAnalyticsUrl(rawUrl: string): string {
   }
 }
 
+/** Sample 20% of views so Speed Insights stays well within Vercel Hobby's 10K/30d team cap. */
+export const SPEED_INSIGHTS_SAMPLE_RATE = 0.2;
+
 export function VercelAnalytics() {
   return (
     <>
@@ -35,6 +38,7 @@ export function VercelAnalytics() {
         })}
       />
       <SpeedInsights
+        sampleRate={SPEED_INSIGHTS_SAMPLE_RATE}
         beforeSend={(event) => ({
           ...event,
           url: redactAnalyticsUrl(event.url),
