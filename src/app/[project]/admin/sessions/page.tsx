@@ -15,7 +15,12 @@ import { EditSessionModal } from "@/components/EditSessionModal";
 import { Pagination } from "@/components/Pagination";
 import { SessionsControls } from "@/components/SessionsControls";
 import { SessionSettingsModal } from "@/components/SessionSettingsModal";
+import { StaffCancelActionModal } from "@/components/StaffCancelActionModal";
+import { requireAdmin } from "@/lib/auth";
+import { projectShortName } from "@/lib/brand";
 import { env } from "@/lib/env";
+import { getOtherAdminLabs } from "@/lib/shared-labs";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   ADMIN_PREFS_COOKIE,
   DEFAULT_ADMIN_PAGE_SIZE,
@@ -41,6 +46,7 @@ import {
   deleteHoliday,
   deleteSeries,
   deleteSession,
+  removeSessionShare,
   removeSessionType,
   saveSessionDefaults,
   setSeriesActive,
@@ -56,13 +62,17 @@ export const metadata: Metadata = { title: "Sessions" };
 const shortTime = (t: string) => t.slice(0, 5);
 
 export default async function SessionsPage({ searchParams }: PageProps<"/[project]/admin/sessions">) {
-  const [sp, cookieStore, base, supabase, project] = await Promise.all([
+  const [sp, cookieStore, base, supabase, project, me] = await Promise.all([
     searchParams,
     cookies(),
     projectPath(),
     createClient(),
     requireProject(),
+    requireAdmin(),
   ]);
+  const shareableLabs = await getOtherAdminLabs(me.email, project.id);
+  const shareableLabOptions = shareableLabs.map((l) => ({ id: l.id, label: l.label }));
+  const adminClient = createAdminClient();
 
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const filter = parseSessionFilter(sp.filter, prefs.sessionsFilter ?? "upcoming");
@@ -102,6 +112,9 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
     { data: groupRows },
     { data: kitRows },
     { data: staffRows },
+    { data: outgoingSessionShares },
+    { data: outgoingSeriesShares },
+    { data: incomingSharesData },
   ] = await Promise.all([
     sessionsQuery,
     filter === "upcoming"
@@ -130,7 +143,49 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
     supabase.from("lab_groups").select("id, name, sort, seats_per_turn").eq("project_id", project.id).order("sort"),
     supabase.from("kits").select("id, lab_group_id, available").eq("project_id", project.id).eq("available", true),
     supabase.from("project_staff").select("email, title, room").eq("project_id", project.id).order("added_at"),
+    adminClient
+      .from("session_shares")
+      .select("session_id, partner_project_id, partner:projects!session_shares_partner_project_id_fkey(course_code, course_name)")
+      .eq("host_project_id", project.id),
+    adminClient
+      .from("session_series_shares")
+      .select("series_id, partner_project_id, partner:projects!session_series_shares_partner_project_id_fkey(course_code, course_name)")
+      .eq("host_project_id", project.id),
+    adminClient
+      .from("session_shares")
+      .select("session_id, host_project_id, host:projects!session_shares_host_project_id_fkey(project_slug, course_code, course_name, term_label), session:sessions!session_shares_session_id_host_project_id_fkey(id, title, kind, starts_at, ends_at, room, cancelled)")
+      .eq("partner_project_id", project.id),
   ]);
+  const sharedPartnerIdsBySession = new Map<string, string[]>();
+  const sharedPartnerNamesBySession = new Map<string, string[]>();
+  for (const row of (outgoingSessionShares ?? []) as unknown as {
+    session_id: string;
+    partner_project_id: string;
+    partner: { course_code: string; course_name: string } | null;
+  }[]) {
+    sharedPartnerIdsBySession.set(row.session_id, [...(sharedPartnerIdsBySession.get(row.session_id) ?? []), row.partner_project_id]);
+    const label = row.partner?.course_code?.trim() || row.partner?.course_name || "Partner lab";
+    sharedPartnerNamesBySession.set(row.session_id, [...(sharedPartnerNamesBySession.get(row.session_id) ?? []), label]);
+  }
+  const sharedPartnerIdsBySeries = new Map<string, string[]>();
+  const sharedPartnerNamesBySeries = new Map<string, string[]>();
+  for (const row of (outgoingSeriesShares ?? []) as unknown as {
+    series_id: string;
+    partner_project_id: string;
+    partner: { course_code: string; course_name: string } | null;
+  }[]) {
+    sharedPartnerIdsBySeries.set(row.series_id, [...(sharedPartnerIdsBySeries.get(row.series_id) ?? []), row.partner_project_id]);
+    const label = row.partner?.course_code?.trim() || row.partner?.course_name || "Partner lab";
+    sharedPartnerNamesBySeries.set(row.series_id, [...(sharedPartnerNamesBySeries.get(row.series_id) ?? []), label]);
+  }
+  const incomingShared = ((incomingSharesData ?? []) as unknown as {
+    session_id: string;
+    host_project_id: string;
+    host: { project_slug: string; course_code: string; course_name: string; term_label: string } | null;
+    session: { id: string; title: string | null; kind: string; starts_at: string; ends_at: string; room: string | null; cancelled: boolean } | null;
+  }[])
+    .filter((r) => r.session && !r.session.cancelled && new Date(r.session.ends_at) > now)
+    .sort((a, b) => a.session!.starts_at.localeCompare(b.session!.starts_at));
   const holidays = holidayRows ?? [];
   const holidayRanges = holidays.map((h) => ({ start: h.start_date, end: h.end_date, label: h.label }));
   // Session contact suggestions: "Lab assistant · email (B 1.23)". Admin-only page, so all staff are offered.
@@ -154,6 +209,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
 
   const upcomingBySeries = new Map<string, number>();
   const upcomingBookedBySeries = new Map<string, number>();
+  const upcomingActiveBookingsBySeries = new Map<string, number>();
   const upcomingSeriesSessList = upcomingSeriesSessions ?? [];
   for (const us of upcomingSeriesSessList) {
     if (us.series_id) {
@@ -169,11 +225,16 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
       .eq("project_id", project.id)
       .eq("status", "active")
       .in("turns.session_id", usIds);
-    const bookedSessIds = new Set(
-      (bookedInSeries ?? [])
-        .map((r) => (r.turns as unknown as { session_id?: string } | null)?.session_id)
-        .filter((x): x is string => Boolean(x)),
-    );
+    const bookedSessIds = new Set<string>();
+    for (const r of bookedInSeries ?? []) {
+      const sid = (r.turns as unknown as { session_id?: string } | null)?.session_id;
+      if (!sid) continue;
+      bookedSessIds.add(sid);
+      const seriesId = seriesBySessId.get(sid);
+      if (seriesId) {
+        upcomingActiveBookingsBySeries.set(seriesId, (upcomingActiveBookingsBySeries.get(seriesId) ?? 0) + 1);
+      }
+    }
     for (const sid of bookedSessIds) {
       const seriesId = seriesBySessId.get(sid);
       if (seriesId) {
@@ -358,12 +419,73 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
               deleteAfter={project.delete_after}
               timezone={tz}
               holidays={holidayRanges}
+              shareableLabs={shareableLabOptions}
             />
           </>
         }
       />
 
       <Flash ok={sp.ok} error={sp.error} />
+
+      {incomingShared.length > 0 && (
+        <section className="card flex flex-col gap-3 border-accent/35 bg-accent-soft/20" aria-labelledby="incoming-shared">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="incoming-shared" className="text-lg font-semibold">Shared from other labs</h2>
+              <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold tabular-nums text-accent">
+                {incomingShared.length}
+              </span>
+            </div>
+            <p className="muted text-xs">
+              Students in this lab see and book these sessions using the host lab&apos;s hardware pool.
+            </p>
+          </div>
+          <ul className="flex flex-col divide-y divide-line">
+            {incomingShared.map((item) => {
+              const s = item.session!;
+              const hostName = item.host ? projectShortName(item.host) || item.host.course_name : "Host lab";
+              const kindLabel = sessionKindLabel(s.kind);
+              return (
+                <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="font-semibold">{formatShortDay(s.starts_at, tz)}</span>
+                    <span className="tabular-nums text-xs">{formatRange(s.starts_at, s.ends_at, tz)}</span>
+                    {s.title && <span className="font-medium">· {s.title}</span>}
+                    {kindLabel && (
+                      <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${sessionKindBadgeClass(s.kind, savedTypes)}`}>
+                        {kindLabel}
+                      </span>
+                    )}
+                    <span className="rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-xs font-semibold text-accent">
+                      Hosted by {hostName}
+                    </span>
+                    {s.room && <span className="muted text-xs">· {s.room}</span>}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link className="btn-secondary btn-sm" href={`${base}/admin/bookings?session=${s.id}`}>
+                      Bookings
+                    </Link>
+                    {item.host?.project_slug && (
+                      <Link className="btn-secondary btn-sm" href={`/${item.host.project_slug}/admin/sessions`}>
+                        Manage in {hostName}
+                      </Link>
+                    )}
+                    <Confirm label="Remove" title="Remove shared session from this lab?" className="btn-secondary btn-sm">
+                      <p>
+                        This hides the shared session from this lab&apos;s schedule without deleting the session in <b>{hostName}</b>. Existing student bookings stay intact.
+                      </p>
+                      <form action={removeSessionShare}>
+                        <input type="hidden" name="sessionId" value={s.id} />
+                        <button type="submit" className="btn-danger">Remove from this lab</button>
+                      </form>
+                    </Confirm>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {seriesList.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="recurring">
@@ -419,6 +541,9 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                 const completed = isSeriesExhausted(sr, today, holidayRanges);
                 const upcomingCount = upcomingBySeries.get(sr.id) ?? 0;
                 const upcomingBookedCount = upcomingBookedBySeries.get(sr.id) ?? 0;
+                const upcomingActiveBookings = upcomingActiveBookingsBySeries.get(sr.id) ?? 0;
+                const srSharedIds = sharedPartnerIdsBySeries.get(sr.id) ?? [];
+                const srSharedNames = sharedPartnerNamesBySeries.get(sr.id) ?? [];
                 const kindLabel = sessionKindLabel(sr.kind);
                 const srHw = summarizeHardwareSelection(sr.included_group_ids, hardwareGroups);
                 const statusBadge = completed ? (
@@ -467,6 +592,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                       sessionTypes={savedTypes}
                       knownRooms={knownRooms}
                       hardwareGroups={hardwareGroups}
+                      shareableLabs={shareableLabOptions}
+                      initialSharedLabIds={srSharedIds}
                     />
                     <AddSessionModal
                       contactSuggestions={contactSuggestions}
@@ -483,6 +610,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                       deleteAfter={project.delete_after}
                       timezone={tz}
                       holidays={holidayRanges}
+                      shareableLabs={shareableLabOptions}
+                      initialSharedLabIds={srSharedIds}
                       triggerLabel="Duplicate"
                       triggerClassName="btn-secondary btn-sm"
                       triggerIcon="copy"
@@ -526,12 +655,30 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           <button className="btn-secondary btn-sm" type="submit">Stop repeating only</button>
                         </form>
                         {upcomingCount > 0 && (
-                          <form action={deleteSeries}>
+                          <form action={deleteSeries} className="flex w-full flex-col gap-2 border-t border-line pt-2.5">
                             <input type="hidden" name="seriesId" value={sr.id} />
                             <input type="hidden" name="delete_future" value="yes" />
-                            <button className="btn-danger btn-sm" type="submit">
-                              Stop &amp; delete {upcomingCount} future {upcomingCount === 1 ? "session" : "sessions"}
-                            </button>
+                            {upcomingActiveBookings > 0 && (
+                              <div>
+                                <label className="label text-xs" htmlFor={`stop-msg-${sr.id}`}>
+                                  Optional message to {upcomingActiveBookings} booked {upcomingActiveBookings === 1 ? "student" : "students"}
+                                </label>
+                                <textarea
+                                  id={`stop-msg-${sr.id}`}
+                                  name="staffMessage"
+                                  maxLength={400}
+                                  rows={2}
+                                  placeholder="e.g. Lab schedule changed — please pick a new session on the schedule."
+                                  className="field !min-h-[3.75rem] !py-1.5 text-xs"
+                                />
+                              </div>
+                            )}
+                            <div>
+                              <button className="btn-danger btn-sm" type="submit">
+                                Stop &amp; delete {upcomingCount} future {upcomingCount === 1 ? "session" : "sessions"}
+                                {upcomingActiveBookings > 0 ? " & email" : ""}
+                              </button>
+                            </div>
                           </form>
                         )}
                       </div>
@@ -587,6 +734,14 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                               className="max-w-[14rem] truncate rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-xs font-semibold text-accent"
                             >
                               {srHw.label}
+                            </span>
+                          )}
+                          {srSharedNames.length > 0 && (
+                            <span
+                              title={`Shared with ${srSharedNames.join(", ")}`}
+                              className="rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-xs font-semibold text-accent"
+                            >
+                              Shared with {srSharedNames.join(", ")}
                             </span>
                           )}
                           {statusBadge}
@@ -713,6 +868,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                 const holidayHit = matchingHoliday(sessionDay, holidayRanges);
                 const duplicateDay = addDays(sessionDay, 7) >= today ? addDays(sessionDay, 7) : today;
                 const sessHw = summarizeHardwareSelection(s.included_group_ids, hardwareGroups);
+                const sessSharedIds = sharedPartnerIdsBySession.get(s.id) ?? [];
+                const sessSharedNames = sharedPartnerNamesBySession.get(s.id) ?? [];
                 const booked = Object.values(bookedCountsBySession.get(s.id) ?? {}).reduce((n, c) => n + c, 0);
                 const meta = [
                   s.room ? { label: "Room", value: s.room } : null,
@@ -736,6 +893,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                     seriesAnchorId={s.series_id ? `series-${s.series_id}` : "recurring"}
                     defaultTurnMinutes={project.turn_minutes}
                     deleteAfter={project.retention_mode === "semester" ? project.delete_after : null}
+                    shareableLabs={shareableLabOptions}
+                    initialSharedLabIds={sessSharedIds}
                     initial={{
                       title: s.title ?? "",
                       kind: kindLabel,
@@ -753,26 +912,43 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                     dangerActions={
                       <>
                         {!past && (
-                          <Confirm
-                            label={s.cancelled ? "Restore session" : "Cancel session"}
-                            title={s.cancelled ? "Restore this session?" : "Cancel this session?"}
-                            className={s.cancelled ? "btn-secondary btn-sm" : "btn-danger btn-sm"}
-                          >
-                            {!s.cancelled && <p>All bookings in this session are cancelled and those students get an email.</p>}
-                            <form action={setSessionCancelled}>
-                              <input type="hidden" name="sessionId" value={s.id} />
-                              <input type="hidden" name="cancelled" value={s.cancelled ? "no" : "yes"} />
-                              <button className={s.cancelled ? "btn-secondary" : "btn-danger"} type="submit">{s.cancelled ? "Restore session" : "Cancel session"}</button>
-                            </form>
-                          </Confirm>
+                          s.cancelled ? (
+                            <Confirm
+                              label="Restore session"
+                              title="Restore this session?"
+                              className="btn-secondary btn-sm"
+                            >
+                              <form action={setSessionCancelled}>
+                                <input type="hidden" name="sessionId" value={s.id} />
+                                <input type="hidden" name="cancelled" value="no" />
+                                <button className="btn-secondary" type="submit">Restore session</button>
+                              </form>
+                            </Confirm>
+                          ) : (
+                            <StaffCancelActionModal
+                              action={setSessionCancelled}
+                              triggerLabel="Cancel session"
+                              title="Cancel this session?"
+                              description="Cancels all active bookings in this session and hides it from the schedule."
+                              confirmLabel="Cancel session"
+                              pendingLabel="Cancelling…"
+                              affectedBookings={booked}
+                              hiddenFields={{ sessionId: s.id, cancelled: "yes" }}
+                              placeholder="e.g. Lab closed due to maintenance — please book Thursday's session instead."
+                            />
+                          )
                         )}
-                        <Confirm label="Delete" title="Delete this session?">
-                          <p>This permanently deletes the session. Any students with active bookings in this session will be notified by email first.</p>
-                          <form action={deleteSession}>
-                            <input type="hidden" name="sessionId" value={s.id} />
-                            <button className="btn-danger" type="submit">Delete session</button>
-                          </form>
-                        </Confirm>
+                        <StaffCancelActionModal
+                          action={deleteSession}
+                          triggerLabel="Delete"
+                          title="Delete this session?"
+                          description="Permanently removes this session and its turns from the schedule."
+                          confirmLabel="Delete session"
+                          pendingLabel="Deleting…"
+                          affectedBookings={past ? 0 : booked}
+                          hiddenFields={{ sessionId: s.id }}
+                          placeholder="e.g. Session removed — please pick another open session on the schedule."
+                        />
                       </>
                     }
                   />
@@ -839,6 +1015,14 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                             {sessHw.label}
                           </span>
                         )}
+                        {sessSharedNames.length > 0 && (
+                          <span
+                            title={`Shared with ${sessSharedNames.join(", ")}`}
+                            className="rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-xs font-semibold text-accent"
+                          >
+                            Shared with {sessSharedNames.join(", ")}
+                          </span>
+                        )}
                         {s.series_id && (
                           <a
                             href={`#series-${s.series_id}`}
@@ -896,6 +1080,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           deleteAfter={project.delete_after}
                           timezone={tz}
                           holidays={holidayRanges}
+                          shareableLabs={shareableLabOptions}
+                          initialSharedLabIds={sessSharedIds}
                           triggerLabel="Duplicate"
                           triggerClassName="btn-secondary btn-sm"
                           triggerIcon="copy"

@@ -216,6 +216,28 @@ describe("pickDefaultGroup & fragmentedSeatsInfo", () => {
     const partial = withoutBooking(slot, "c1", 1);
     expect(partial.groups[0]!.free).toBe(0);
   });
+
+  it("clamps free units using cross-lab shared hardware pool_free_units and propagates sharedFrom", () => {
+    const slot = buildSlot(
+      [
+        row({ turn_id: "t1", kit_label: "Tumbller 1", seats_total: 1, seats_taken: 0, booking_mode: "solo", pool_free_units: 1 }),
+        row({ turn_id: "t2", kit_label: "Tumbller 2", seats_total: 1, seats_taken: 0, booking_mode: "solo", pool_free_units: 1 }),
+        row({ turn_id: "t3", kit_label: "Tumbller 3", seats_total: 1, seats_taken: 0, booking_mode: "solo", pool_free_units: 1 }),
+      ],
+      now,
+      null,
+    );
+    expect(slot.hardware[0]!.units).toBe(3);
+    expect(slot.hardware[0]!.unitsFree).toBe(1);
+    expect(slot.free).toBe(1);
+
+    const days = groupDays(
+      [row({ turn_id: "s1", host_project_id: "host-1", host_project_label: "MRO-M-1" })],
+      now,
+    );
+    expect(days[0]!.sharedFrom).toBe("MRO-M-1");
+    expect(days[0]!.hostProjectId).toBe("host-1");
+  });
 });
 
 describe("custom session types", () => {

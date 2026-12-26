@@ -31,6 +31,7 @@ import {
 import { normaliseSessionTypes, sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { parseIncludedGroupIdsField } from "@/lib/hardware-selection";
 import { validateRetentionDates, validateSessionAgainstRetention } from "@/lib/retention";
+import { getOtherAdminLabs, invalidateRelatedSchedules } from "@/lib/shared-labs";
 import { berlinInstant, getProjectHolidayRanges, materializeSeries, topUpProjectSeries, topUpSeriesForSession } from "@/lib/series";
 import { generateOccurrences, isoWeekday, type EndsType, type MonthlyMode, type RecurrenceFreq } from "@/lib/recurrence";
 import { parseTeamRoster } from "@/lib/teams";
@@ -59,6 +60,84 @@ async function inProject(table: "kits" | "sessions" | "bookings", id: string, pr
   const supabase = await createClient();
   const { count } = await supabase.from(table).select("id", { count: "exact", head: true }).eq("id", id).eq("project_id", projectId);
   return Boolean(count);
+}
+
+/** Parses comma-separated partner lab UUIDs and keeps only labs this admin also manages. */
+async function resolveShareablePartnerIds(raw: string | undefined, myEmail: string, hostProjectId: string): Promise<string[]> {
+  if (!raw || !raw.trim()) return [];
+  const requested = [...new Set(raw.split(",").map((s) => s.trim()).filter((s) => uuid.safeParse(s).success && s !== hostProjectId))];
+  if (requested.length === 0) return [];
+  const allowed = new Set((await getOtherAdminLabs(myEmail, hostProjectId)).map((l) => l.id));
+  return requested.filter((id) => allowed.has(id));
+}
+
+/** Syncs session_shares for a single session and returns all affected partner project IDs (old + new) for cache invalidation. */
+async function syncSessionShares(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  sessionId: string,
+  hostProjectId: string,
+  nextPartnerIds: string[],
+): Promise<string[]> {
+  const { data: prevRows } = await supabase
+    .from("session_shares")
+    .select("partner_project_id")
+    .eq("session_id", sessionId)
+    .eq("host_project_id", hostProjectId);
+  const prevIds = (prevRows ?? []).map((r) => r.partner_project_id);
+  const prevSet = new Set(prevIds);
+  const nextSet = new Set(nextPartnerIds);
+  const toRemove = prevIds.filter((id) => !nextSet.has(id));
+  const toAdd = nextPartnerIds.filter((id) => !prevSet.has(id));
+
+  if (toRemove.length > 0) {
+    await supabase
+      .from("session_shares")
+      .delete()
+      .eq("session_id", sessionId)
+      .eq("host_project_id", hostProjectId)
+      .in("partner_project_id", toRemove);
+  }
+  if (toAdd.length > 0) {
+    await supabase
+      .from("session_shares")
+      .upsert(
+        toAdd.map((partner_project_id) => ({ session_id: sessionId, host_project_id: hostProjectId, partner_project_id })),
+        { onConflict: "session_id,partner_project_id", ignoreDuplicates: true },
+      );
+  }
+  return [...new Set([...prevIds, ...nextPartnerIds])];
+}
+
+/** True when a booking belongs to this lab OR sits on a session shared with this lab. */
+async function bookingAccessibleToAdmin(bookingId: string, projectId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("bookings")
+    .select("project_id, booked_via_project_id, turns!inner(session_id)")
+    .eq("id", bookingId)
+    .maybeSingle();
+  if (!data) return false;
+  if (data.project_id === projectId || data.booked_via_project_id === projectId) return true;
+  const sessionId = (data.turns as unknown as { session_id?: string } | null)?.session_id;
+  if (!sessionId) return false;
+  const { count } = await supabase
+    .from("session_shares")
+    .select("session_id", { count: "exact", head: true })
+    .eq("session_id", sessionId)
+    .eq("partner_project_id", projectId);
+  return Boolean(count);
+}
+
+/** Formats email delivery status into a redirect flash outcome. */
+function deliveryRedirect(
+  path: string,
+  delivery: { attempted: number; sent: number; failed: number },
+  codes: { none: string; all: string; partial: string; failed: string },
+): never {
+  if (delivery.attempted === 0) return go(path, "ok", codes.none);
+  if (delivery.failed === 0) return go(path, "ok", codes.all);
+  if (delivery.sent > 0) return go(path, "error", codes.partial);
+  return go(path, "error", codes.failed);
 }
 
 /** A same-site return path from the form, or the fallback. */
@@ -631,6 +710,7 @@ export async function deleteLabGroup(f: FormData) {
   const { base, project } = await adminContext();
   const id = uuid.safeParse(f.get("lab_group_id"));
   if (!id.success) go(`${base}/admin/hardware`, "error", "unknown");
+  const staffMessage = String(f.get("staffMessage") ?? "").trim().slice(0, 400) || null;
   const supabase = await createClient();
   const { data: groupKits } = await supabase
     .from("kits")
@@ -639,6 +719,7 @@ export async function deleteLabGroup(f: FormData) {
     .eq("project_id", project.id);
   const kitIds = (groupKits ?? []).map((k) => k.id);
 
+  let delivery = { attempted: 0, sent: 0, failed: 0 };
   if (kitIds.length > 0) {
     const { data: active } = await supabase
       .from("bookings")
@@ -649,7 +730,7 @@ export async function deleteLabGroup(f: FormData) {
       .in("turns.kit_id", kitIds);
     const affectedIds = (active ?? []).map((b) => b.id);
     if (affectedIds.length > 0) {
-      await notifyStaffCancellation(affectedIds, "kit_unavailable");
+      delivery = await notifyStaffCancellationDetailed(affectedIds, "kit_unavailable", staffMessage);
     }
     const { error: kitErr } = await supabase
       .from("kits")
@@ -662,8 +743,14 @@ export async function deleteLabGroup(f: FormData) {
   // Clean up any legacy lab rows pointing to this hardware type so FK restrict doesn't block deletion.
   await supabase.from("labs").delete().eq("lab_group_id", id.data!).eq("project_id", project.id);
   const { error } = await supabase.from("lab_groups").delete().eq("id", id.data!).eq("project_id", project.id);
-  invalidateScheduleCache(project.id);
-  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "hardware_deleted");
+  await invalidateRelatedSchedules(project.id, { labGroupId: id.data! });
+  if (error) go(`${base}/admin/hardware`, "error", "unknown");
+  deliveryRedirect(`${base}/admin/hardware`, delivery, {
+    none: "hardware_deleted",
+    all: "kit_disabled_emailed",
+    partial: "kit_disabled_email_partial",
+    failed: "kit_disabled_email_failed",
+  });
 }
 
 export async function saveLab(f: FormData) {
@@ -747,16 +834,25 @@ export async function setKitAvailable(f: FormData) {
   const id = uuid.safeParse(f.get("kitId"));
   if (!id.success) go(`${base}/admin/hardware`, "error", "unknown");
   const available = f.get("available") === "yes";
+  const staffMessage = String(f.get("staffMessage") ?? "").trim().slice(0, 400) || null;
   if (!(await inProject("kits", id.data!, project.id))) go(`${base}/admin/hardware`, "error", "unknown");
   const supabase = await createClient();
-  const { data: kitRow } = available
-    ? await supabase.from("kits").select("lab_group_id").eq("id", id.data!).maybeSingle()
-    : { data: null };
+  const { data: kitRow } = await supabase.from("kits").select("lab_group_id").eq("id", id.data!).maybeSingle();
   const { data, error } = await supabase.rpc("set_kit_available", { p_kit_id: id.data!, p_available: available });
   if (error) go(`${base}/admin/hardware`, "error", ruleCode(error));
-  invalidateScheduleCache(project.id);
+  await invalidateRelatedSchedules(project.id, { labGroupId: kitRow?.lab_group_id ?? null });
   if (!available && data?.length) {
-    await notifyStaffCancellation(data.map((r) => r.booking_id), "kit_unavailable");
+    const delivery = await notifyStaffCancellationDetailed(
+      data.map((r) => r.booking_id),
+      "kit_unavailable",
+      staffMessage,
+    );
+    deliveryRedirect(`${base}/admin/hardware`, delivery, {
+      none: "saved",
+      all: "kit_disabled_emailed",
+      partial: "kit_disabled_email_partial",
+      failed: "kit_disabled_email_failed",
+    });
   } else if (available && kitRow?.lab_group_id) {
     await notifyWaitlistForRestoredHardware(project.id, kitRow.lab_group_id);
   }
@@ -767,21 +863,93 @@ export async function deleteKit(f: FormData) {
   const { base, project } = await adminContext();
   const id = uuid.safeParse(f.get("kitId"));
   if (!id.success) go(`${base}/admin/hardware`, "error", "unknown");
+  const staffMessage = String(f.get("staffMessage") ?? "").trim().slice(0, 400) || null;
   const supabase = await createClient();
-  const { data: active } = await supabase
-    .from("bookings")
-    .select("id, turns!inner(kit_id, ends_at)")
-    .eq("project_id", project.id)
-    .eq("status", "active")
-    .gt("turns.ends_at", new Date().toISOString())
-    .eq("turns.kit_id", id.data!);
+  const [{ data: kitRow }, { data: active }] = await Promise.all([
+    supabase.from("kits").select("lab_group_id").eq("id", id.data!).eq("project_id", project.id).maybeSingle(),
+    supabase
+      .from("bookings")
+      .select("id, turns!inner(kit_id, ends_at)")
+      .eq("project_id", project.id)
+      .eq("status", "active")
+      .gt("turns.ends_at", new Date().toISOString())
+      .eq("turns.kit_id", id.data!),
+  ]);
   const affectedIds = (active ?? []).map((b) => b.id);
-  if (affectedIds.length > 0) {
-    await notifyStaffCancellation(affectedIds, "kit_unavailable");
-  }
+  const delivery = affectedIds.length > 0
+    ? await notifyStaffCancellationDetailed(affectedIds, "kit_unavailable", staffMessage)
+    : { attempted: 0, sent: 0, failed: 0 };
   const { error } = await supabase.from("kits").delete().eq("id", id.data!).eq("project_id", project.id);
-  if (!error) invalidateScheduleCache(project.id);
-  go(`${base}/admin/hardware`, error ? "error" : "ok", error ? "unknown" : "saved");
+  if (!error) await invalidateRelatedSchedules(project.id, { labGroupId: kitRow?.lab_group_id ?? null });
+  if (error) go(`${base}/admin/hardware`, "error", "unknown");
+  deliveryRedirect(`${base}/admin/hardware`, delivery, {
+    none: "saved",
+    all: "kit_disabled_emailed",
+    partial: "kit_disabled_email_partial",
+    failed: "kit_disabled_email_failed",
+  });
+}
+
+/** Link two hardware types across two labs into a shared physical hardware pool (prevents overlapping double-booking). */
+export async function linkHardwarePool(f: FormData) {
+  const { base, project } = await adminContext();
+  const groupA = uuid.safeParse(f.get("groupId"));
+  const groupB = uuid.safeParse(f.get("partnerGroupId"));
+  const totalRaw = Number(f.get("total_units"));
+  const totalUnits = Number.isInteger(totalRaw) && totalRaw >= 1 && totalRaw <= 200 ? totalRaw : null;
+  const poolName = String(f.get("pool_name") ?? "").trim().slice(0, 80) || null;
+  if (!groupA.success || !groupB.success || !totalUnits) {
+    go(`${base}/admin/hardware`, "error", "invalid_hardware_pool");
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("link_hardware_groups", {
+    p_group_a: groupA.data!,
+    p_group_b: groupB.data!,
+    p_total_units: totalUnits!,
+    p_pool_name: poolName ?? undefined,
+  });
+  if (error) go(`${base}/admin/hardware`, "error", ruleCode(error));
+  await invalidateRelatedSchedules(project.id, { labGroupId: groupA.data! });
+  go(`${base}/admin/hardware`, "ok", "hardware_pool_linked");
+}
+
+/** Update the name and total physical units cap of a shared hardware pool. */
+export async function updateHardwarePool(f: FormData) {
+  const { base, project } = await adminContext();
+  const poolId = uuid.safeParse(f.get("poolId"));
+  const totalRaw = Number(f.get("total_units"));
+  const poolName = String(f.get("pool_name") ?? "").trim().slice(0, 80);
+  if (!poolId.success || !poolName || !Number.isInteger(totalRaw) || totalRaw < 1 || totalRaw > 200) {
+    go(`${base}/admin/hardware`, "error", "invalid_hardware_pool");
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("update_hardware_pool", {
+    p_pool_id: poolId.data!,
+    p_name: poolName,
+    p_total_units: totalRaw,
+  });
+  if (error) go(`${base}/admin/hardware`, "error", ruleCode(error));
+  await invalidateRelatedSchedules(project.id);
+  go(`${base}/admin/hardware`, "ok", "hardware_pool_updated");
+}
+
+/** Unlink a hardware type from its cross-lab shared physical hardware pool. */
+export async function unlinkHardwarePool(f: FormData) {
+  const { base, project } = await adminContext();
+  const groupId = uuid.safeParse(f.get("groupId"));
+  if (!groupId.success) go(`${base}/admin/hardware`, "error", "unknown");
+  const admin = createAdminClient();
+  const { data: grp } = await admin.from("lab_groups").select("shared_pool_id").eq("id", groupId.data!).maybeSingle();
+  const extraIds: string[] = [];
+  if (grp?.shared_pool_id) {
+    const { data: peers } = await admin.from("lab_groups").select("project_id").eq("shared_pool_id", grp.shared_pool_id);
+    for (const peer of peers ?? []) extraIds.push(peer.project_id);
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("unlink_hardware_group", { p_group_id: groupId.data! });
+  if (error) go(`${base}/admin/hardware`, "error", ruleCode(error));
+  await invalidateRelatedSchedules(project.id, { extraProjectIds: extraIds });
+  go(`${base}/admin/hardware`, "ok", "hardware_pool_unlinked");
 }
 
 /** Edit an individual unit's name, specifications/note, and staff-only serial/asset tag. */
@@ -972,7 +1140,7 @@ async function resolveIncludedGroupIds(
 }
 
 export async function addSession(f: FormData) {
-  const { base, project } = await adminContext();
+  const { base, project, me } = await adminContext();
   const parsed = z
     .object({
       title: z.string().max(80).default(""),
@@ -996,6 +1164,7 @@ export async function addSession(f: FormData) {
       ends_count: z.string().default(""),
       hardware_mode: z.enum(["all", "custom"]).default("all"),
       included_group_ids: z.string().default(""),
+      shared_project_ids: z.string().default(""),
     })
     .safeParse(Object.fromEntries(f));
   if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
@@ -1026,6 +1195,7 @@ export async function addSession(f: FormData) {
   const hwRes = await resolveIncludedGroupIds(supabase, project.id, d.hardware_mode, d.included_group_ids);
   if (!hwRes.ok) return go(`${base}/admin/sessions`, "error", hwRes.error);
   const includedGroupIds = hwRes.value;
+  const partnerProjectIds = await resolveShareablePartnerIds(d.shared_project_ids, me.email, project.id);
 
   if (d.repeat_enabled === "yes") {
     const parsedWeekdays = d.weekdays
@@ -1073,9 +1243,19 @@ export async function addSession(f: FormData) {
       .single();
 
     if (error || !created) go(`${base}/admin/sessions`, "error", "unknown");
+    if (partnerProjectIds.length > 0) {
+      await supabase.from("session_series_shares").upsert(
+        partnerProjectIds.map((partner_project_id) => ({
+          series_id: created!.id,
+          host_project_id: project.id,
+          partner_project_id,
+        })),
+        { onConflict: "series_id,partner_project_id", ignoreDuplicates: true },
+      );
+    }
     await rememberSessionType(project, kind);
     await materializeSeries(created!.id);
-    invalidateScheduleCache(project.id, { includeDirectory: true });
+    await invalidateRelatedSchedules(project.id, { extraProjectIds: partnerProjectIds, includeDirectory: true });
     go(`${base}/admin/sessions`, "ok", "series_created");
   }
 
@@ -1098,8 +1278,18 @@ export async function addSession(f: FormData) {
     .select("id")
     .single();
   if (!error) {
+    if (createdSess?.id && partnerProjectIds.length > 0) {
+      await supabase.from("session_shares").upsert(
+        partnerProjectIds.map((partner_project_id) => ({
+          session_id: createdSess.id,
+          host_project_id: project.id,
+          partner_project_id,
+        })),
+        { onConflict: "session_id,partner_project_id", ignoreDuplicates: true },
+      );
+    }
     await rememberSessionType(project, kind);
-    invalidateScheduleCache(project.id, { includeDirectory: true });
+    await invalidateRelatedSchedules(project.id, { extraProjectIds: partnerProjectIds, includeDirectory: true });
     if (createdSess?.id) await notifyWaitlistForNewSession(project.id, createdSess.id);
   }
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
@@ -1116,7 +1306,7 @@ function peopleLimit(v: string): number | null {
  * and — when the session has 0 active bookings — its date, start/end times, turn length, and break.
  */
 export async function updateSessionRoom(f: FormData) {
-  const { base, project } = await adminContext();
+  const { base, project, me } = await adminContext();
   const parsed = z
     .object({
       sessionId: uuid,
@@ -1128,6 +1318,8 @@ export async function updateSessionRoom(f: FormData) {
       note: z.string().max(500).default(""),
       hardware_mode: z.enum(["all", "custom"]).optional(),
       included_group_ids: z.string().optional(),
+      shared_project_ids_present: z.string().optional(),
+      shared_project_ids: z.string().optional(),
       day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       start: z.string().regex(/^\d{2}:\d{2}$/).optional(),
       end: z.string().regex(/^\d{2}:\d{2}$/).optional(),
@@ -1178,7 +1370,7 @@ export async function updateSessionRoom(f: FormData) {
   }
 
   let schedulePatch: { starts_at?: string; ends_at?: string; turn_minutes?: number | null; gap_minutes?: number } = {};
-  const timeLockedMidEdit = activeCount > 0 && Boolean(d.day);
+  let timeLockedMidEdit = activeCount > 0 && Boolean(d.day);
   if (activeCount === 0 && d.day && d.start && d.end) {
     const starts = berlinInstant(d.day, d.start, project.timezone);
     const ends = berlinInstant(d.day, d.end, project.timezone);
@@ -1199,22 +1391,45 @@ export async function updateSessionRoom(f: FormData) {
     schedulePatch = { starts_at: starts, ends_at: ends, turn_minutes: turnMinutes, gap_minutes: gapMinutes };
   }
 
-  const { error } = await supabase
+  const basePatch = {
+    title: d.title.trim() || null,
+    ...(d.kind !== undefined ? { kind: sessionKindLabel(d.kind).slice(0, 40) } : {}),
+    room: newRoom,
+    max_people: peopleLimit(d.max_people),
+    contact: d.contact.trim() || null,
+    note: d.note.trim() || null,
+    ...hardwarePatch,
+  };
+
+  let { error } = await supabase
     .from("sessions")
-    .update({
-      title: d.title.trim() || null,
-      ...(d.kind !== undefined ? { kind: sessionKindLabel(d.kind).slice(0, 40) } : {}),
-      room: newRoom,
-      max_people: peopleLimit(d.max_people),
-      contact: d.contact.trim() || null,
-      note: d.note.trim() || null,
-      ...hardwarePatch,
-      ...schedulePatch,
-    })
+    .update({ ...basePatch, ...schedulePatch })
     .eq("id", d.sessionId)
     .eq("project_id", project.id);
+
+  // If a student booking arrived concurrently before the atomic Postgres trigger ran, preserve
+  // the session's original time/turns and still save metadata/hardware safely.
+  if (error && Object.keys(schedulePatch).length > 0 && ruleCode(error) === "session_has_bookings") {
+    timeLockedMidEdit = true;
+    const retry = await supabase
+      .from("sessions")
+      .update(basePatch)
+      .eq("id", d.sessionId)
+      .eq("project_id", project.id);
+    error = retry.error;
+  }
+
+  let extraShareIds: string[] = [];
+  if (!error && d.shared_project_ids_present === "1") {
+    const nextPartners = await resolveShareablePartnerIds(d.shared_project_ids, me.email, project.id);
+    extraShareIds = await syncSessionShares(supabase, d.sessionId, project.id, nextPartners);
+  }
   if (!error) {
-    invalidateScheduleCache(project.id);
+    await invalidateRelatedSchedules(project.id, {
+      sessionId: d.sessionId,
+      extraProjectIds: extraShareIds,
+      includeDirectory: extraShareIds.length > 0,
+    });
     if (oldRoom !== newRoom) {
       await notifySessionRoomChanged(d.sessionId, oldRoom);
     }
@@ -1230,7 +1445,7 @@ export async function updateSessionRoom(f: FormData) {
  *   booked hardware stays preserved, and out-of-rule dates are detached into standalone sessions).
  */
 export async function updateSeriesFuture(f: FormData) {
-  const { base, project } = await adminContext();
+  const { base, project, me } = await adminContext();
   const parsed = z
     .object({
       seriesId: uuid,
@@ -1254,6 +1469,8 @@ export async function updateSeriesFuture(f: FormData) {
       apply_future: z.enum(["yes", "no"]).default("yes"),
       hardware_mode: z.enum(["all", "custom"]).default("all"),
       included_group_ids: z.string().default(""),
+      shared_project_ids_present: z.string().optional(),
+      shared_project_ids: z.string().optional(),
     })
     .safeParse(Object.fromEntries(f));
   if (!parsed.success) go(`${base}/admin/sessions`, "error", "unknown");
@@ -1374,6 +1591,39 @@ export async function updateSeriesFuture(f: FormData) {
 
   await rememberSessionType(project, kind);
 
+  const sharePartnersChanged = d.shared_project_ids_present === "1";
+  const nextSeriesPartners = sharePartnersChanged
+    ? await resolveShareablePartnerIds(d.shared_project_ids, me.email, project.id)
+    : null;
+  const affectedSharePartners = new Set<string>();
+  if (sharePartnersChanged && nextSeriesPartners) {
+    const { data: prevSeriesShares } = await supabase
+      .from("session_series_shares")
+      .select("partner_project_id")
+      .eq("series_id", d.seriesId)
+      .eq("host_project_id", project.id);
+    const prevIds = (prevSeriesShares ?? []).map((r) => r.partner_project_id);
+    for (const id of [...prevIds, ...nextSeriesPartners]) affectedSharePartners.add(id);
+    const prevSet = new Set(prevIds);
+    const nextSet = new Set(nextSeriesPartners);
+    const toRemove = prevIds.filter((id) => !nextSet.has(id));
+    const toAdd = nextSeriesPartners.filter((id) => !prevSet.has(id));
+    if (toRemove.length > 0) {
+      await supabase
+        .from("session_series_shares")
+        .delete()
+        .eq("series_id", d.seriesId)
+        .eq("host_project_id", project.id)
+        .in("partner_project_id", toRemove);
+    }
+    if (toAdd.length > 0) {
+      await supabase.from("session_series_shares").upsert(
+        toAdd.map((partner_project_id) => ({ series_id: d.seriesId, host_project_id: project.id, partner_project_id })),
+        { onConflict: "series_id,partner_project_id", ignoreDuplicates: true },
+      );
+    }
+  }
+
   let keptBookedSchedule = false;
   if (d.apply_future === "yes") {
     const nowIso = new Date().toISOString();
@@ -1490,12 +1740,25 @@ export async function updateSeriesFuture(f: FormData) {
         patch.gap_minutes = nextGapMinutes;
       }
 
-      const { error: sessErr } = await supabase
+      let { error: sessErr } = await supabase
         .from("sessions")
         .update(patch)
         .eq("id", s.id)
         .eq("project_id", project.id);
+      if (sessErr && !hasBookings && ruleCode(sessErr) === "session_has_bookings") {
+        // Concurrent booking arrived mid-edit: retry metadata-only update and preserve original slot times.
+        keptBookedSchedule = true;
+        const { starts_at: _s, ends_at: _e, turn_minutes: _tm, gap_minutes: _gm, ...metaOnly } = patch;
+        void _s; void _e; void _tm; void _gm;
+        const retry = await supabase.from("sessions").update(metaOnly).eq("id", s.id).eq("project_id", project.id);
+        sessErr = retry.error;
+      }
       if (sessErr) go(`${base}/admin/sessions`, "error", "unknown");
+
+      if (sharePartnersChanged && nextSeriesPartners) {
+        const touched = await syncSessionShares(supabase, s.id, project.id, nextSeriesPartners);
+        for (const id of touched) affectedSharePartners.add(id);
+      }
 
       const oldRoom = s.room?.trim() || null;
       if (oldRoom !== newRoom) {
@@ -1506,10 +1769,12 @@ export async function updateSeriesFuture(f: FormData) {
     if (patternChanged) {
       await materializeSeries(d.seriesId, { resyncFromToday: true });
     }
-    invalidateScheduleCache(project.id, { includeDirectory: true });
+    await invalidateRelatedSchedules(project.id, { extraProjectIds: [...affectedSharePartners], includeDirectory: true });
   } else if (patternChanged) {
     await materializeSeries(d.seriesId, { resyncFromToday: true });
-    invalidateScheduleCache(project.id, { includeDirectory: true });
+    await invalidateRelatedSchedules(project.id, { extraProjectIds: [...affectedSharePartners], includeDirectory: true });
+  } else if (affectedSharePartners.size > 0) {
+    await invalidateRelatedSchedules(project.id, { extraProjectIds: [...affectedSharePartners], includeDirectory: true });
   }
 
   go(`${base}/admin/sessions`, "ok", keptBookedSchedule ? "series_updated_booked_kept" : "series_updated");
@@ -1541,16 +1806,23 @@ export async function deleteSeries(f: FormData) {
   const id = uuid.safeParse(f.get("seriesId"));
   if (!id.success) go(`${base}/admin/sessions`, "error", "unknown");
   const deleteFuture = f.get("delete_future") === "yes";
+  const staffMessage = String(f.get("staffMessage") ?? "").trim().slice(0, 400) || null;
   const supabase = await createClient();
 
+  let delivery = { attempted: 0, sent: 0, failed: 0 };
+  const partnerIds: string[] = [];
   if (deleteFuture) {
     const nowIso = new Date().toISOString();
-    const { data: futureSessions } = await supabase
-      .from("sessions")
-      .select("id")
-      .eq("series_id", id.data!)
-      .eq("project_id", project.id)
-      .gt("ends_at", nowIso);
+    const [{ data: futureSessions }, { data: seriesShares }] = await Promise.all([
+      supabase
+        .from("sessions")
+        .select("id")
+        .eq("series_id", id.data!)
+        .eq("project_id", project.id)
+        .gt("ends_at", nowIso),
+      supabase.from("session_series_shares").select("partner_project_id").eq("series_id", id.data!),
+    ]);
+    for (const sh of seriesShares ?? []) partnerIds.push(sh.partner_project_id);
     const futureIds = (futureSessions ?? []).map((s) => s.id);
     if (futureIds.length > 0) {
       const { data: activeBookings } = await supabase
@@ -1561,15 +1833,39 @@ export async function deleteSeries(f: FormData) {
         .in("turns.session_id", futureIds);
       const affectedIds = (activeBookings ?? []).map((b) => b.id);
       if (affectedIds.length > 0) {
-        await notifyStaffCancellation(affectedIds, "session_deleted");
+        delivery = await notifyStaffCancellationDetailed(affectedIds, "session_deleted", staffMessage);
       }
       await supabase.from("sessions").delete().in("id", futureIds).eq("project_id", project.id);
     }
   }
 
   const { error } = await supabase.from("session_series").delete().eq("id", id.data!).eq("project_id", project.id);
-  if (deleteFuture) invalidateScheduleCache(project.id, { includeDirectory: true });
-  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "series_stopped");
+  if (deleteFuture) {
+    await invalidateRelatedSchedules(project.id, { extraProjectIds: partnerIds, includeDirectory: true });
+  }
+  if (error) go(`${base}/admin/sessions`, "error", "unknown");
+  deliveryRedirect(`${base}/admin/sessions`, delivery, {
+    none: "series_stopped",
+    all: "series_stopped_emailed",
+    partial: "series_stopped_email_partial",
+    failed: "series_stopped_email_failed",
+  });
+}
+
+/** Removes an incoming shared session from this partner lab's schedule (does not delete the host lab's session). */
+export async function removeSessionShare(f: FormData) {
+  const { base, project } = await adminContext();
+  const sessionId = uuid.safeParse(f.get("sessionId"));
+  if (!sessionId.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("session_shares")
+    .delete()
+    .eq("session_id", sessionId.data!)
+    .eq("partner_project_id", project.id);
+  if (error) go(`${base}/admin/sessions`, "error", "unknown");
+  await invalidateRelatedSchedules(project.id, { sessionId: sessionId.data!, includeDirectory: true });
+  go(`${base}/admin/sessions`, "ok", "session_share_removed");
 }
 
 /** Add a lab-wide holiday or multi-day closure range; optionally drops unbooked recurring sessions in that range. */
@@ -1660,12 +1956,25 @@ export async function setSessionCancelled(f: FormData) {
   const id = uuid.safeParse(f.get("sessionId"));
   if (!id.success) go(`${base}/admin/sessions`, "error", "unknown");
   const cancelled = f.get("cancelled") === "yes";
+  const staffMessage = String(f.get("staffMessage") ?? "").trim().slice(0, 400) || null;
   if (!(await inProject("sessions", id.data!, project.id))) go(`${base}/admin/sessions`, "error", "unknown");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("set_session_cancelled", { p_session_id: id.data!, p_cancelled: cancelled });
   if (error) go(`${base}/admin/sessions`, "error", ruleCode(error));
-  invalidateScheduleCache(project.id, { includeDirectory: true });
-  if (cancelled && data?.length) await notifyStaffCancellation(data.map((r) => r.booking_id), "session_cancelled");
+  await invalidateRelatedSchedules(project.id, { sessionId: id.data!, includeDirectory: true });
+  if (cancelled && data?.length) {
+    const delivery = await notifyStaffCancellationDetailed(
+      data.map((r) => r.booking_id),
+      "session_cancelled",
+      staffMessage,
+    );
+    deliveryRedirect(`${base}/admin/sessions`, delivery, {
+      none: "saved",
+      all: "session_cancelled_emailed",
+      partial: "session_cancelled_email_partial",
+      failed: "session_cancelled_email_failed",
+    });
+  }
   go(`${base}/admin/sessions`, "ok", "saved");
 }
 
@@ -1673,27 +1982,43 @@ export async function deleteSession(f: FormData) {
   const { base, project } = await adminContext();
   const id = uuid.safeParse(f.get("sessionId"));
   if (!id.success) go(`${base}/admin/sessions`, "error", "unknown");
+  const staffMessage = String(f.get("staffMessage") ?? "").trim().slice(0, 400) || null;
   const supabase = await createClient();
-  const { data: active } = await supabase
-    .from("bookings")
-    .select("id, turns!inner(session_id)")
-    .eq("project_id", project.id)
-    .eq("turns.session_id", id.data!)
-    .eq("status", "active");
+  const [{ data: active }, { data: shares }] = await Promise.all([
+    supabase
+      .from("bookings")
+      .select("id, turns!inner(session_id, ends_at)")
+      .eq("project_id", project.id)
+      .eq("turns.session_id", id.data!)
+      .gt("turns.ends_at", new Date().toISOString())
+      .eq("status", "active"),
+    supabase.from("session_shares").select("partner_project_id").eq("session_id", id.data!),
+  ]);
   const affectedIds = (active ?? []).map((b) => b.id);
-  if (affectedIds.length) {
-    await notifyStaffCancellation(affectedIds, "session_deleted");
-  }
+  const delivery = affectedIds.length > 0
+    ? await notifyStaffCancellationDetailed(affectedIds, "session_deleted", staffMessage)
+    : { attempted: 0, sent: 0, failed: 0 };
   const { error } = await supabase.from("sessions").delete().eq("id", id.data!).eq("project_id", project.id);
-  if (!error) invalidateScheduleCache(project.id, { includeDirectory: true });
-  go(`${base}/admin/sessions`, error ? "error" : "ok", error ? "unknown" : "saved");
+  if (!error) {
+    await invalidateRelatedSchedules(project.id, {
+      extraProjectIds: (shares ?? []).map((s) => s.partner_project_id),
+      includeDirectory: true,
+    });
+  }
+  if (error) go(`${base}/admin/sessions`, "error", "unknown");
+  deliveryRedirect(`${base}/admin/sessions`, delivery, {
+    none: "saved",
+    all: "session_deleted_emailed",
+    partial: "session_deleted_email_partial",
+    failed: "session_deleted_email_failed",
+  });
 }
 
 export async function regenerateTurns() {
   const { base, project } = await adminContext();
   const supabase = await createClient();
   const { error } = await supabase.rpc("regenerate_turns", { p_project_id: project.id });
-  if (!error) invalidateScheduleCache(project.id);
+  if (!error) await invalidateRelatedSchedules(project.id);
   go(`${base}/admin/sessions`, error ? "error" : "ok", error ? ruleCode(error) : "saved");
 }
 
@@ -1702,12 +2027,20 @@ export async function adminCancelBooking(f: FormData) {
   const { base, project } = await adminContext();
   const id = uuid.safeParse(f.get("bookingId"));
   const ret = returnPath(f, `${base}/admin/bookings`);
-  if (!id.success || !(await inProject("bookings", id.data!, project.id))) go(ret, "error", "booking_not_found");
+  if (!id.success || !(await bookingAccessibleToAdmin(id.data!, project.id))) go(ret, "error", "booking_not_found");
   const staffMessage = String(f.get("staffMessage") ?? "").trim().slice(0, 400) || null;
   const supabase = await createClient();
+  const { data: beforeRow } = await supabase
+    .from("bookings")
+    .select("turns!inner(ends_at, session_id)")
+    .eq("id", id.data!)
+    .maybeSingle();
+  const turnMeta = beforeRow?.turns as unknown as { ends_at?: string; session_id?: string } | null;
+  const isPast = Boolean(turnMeta?.ends_at && Date.parse(turnMeta.ends_at) <= Date.now());
   const { data, error } = await supabase.rpc("cancel_booking", { p_booking_id: id.data! });
   if (error) go(ret, "error", ruleCode(error));
-  invalidateScheduleCache(project.id);
+  await invalidateRelatedSchedules(project.id, { sessionId: turnMeta?.session_id ?? data?.[0]?.session_id ?? null });
+  if (isPast) go(ret, "ok", "cancelled_past");
   const delivery = await notifyStaffCancellationDetailed([id.data!], "admin_cancelled", staffMessage);
   if (data?.[0]) await notifyWaitlistForBooking(id.data!);
   if (delivery.attempted === 0) go(ret, "ok", "cancelled_no_email");
@@ -1722,7 +2055,7 @@ export async function adminMoveBooking(f: FormData) {
   const targetTurnId = uuid.safeParse(f.get("targetTurnId"));
   const ret = returnPath(f, `${base}/admin/bookings`);
   if (!bookingId.success || !targetTurnId.success) go(ret, "error", "unknown");
-  if (!(await inProject("bookings", bookingId.data!, project.id))) go(ret, "error", "booking_not_found");
+  if (!(await bookingAccessibleToAdmin(bookingId.data!, project.id))) go(ret, "error", "booking_not_found");
   const staffMessage = String(f.get("staffMessage") ?? "").trim().slice(0, 400) || null;
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("admin_move_booking", {
@@ -1730,7 +2063,7 @@ export async function adminMoveBooking(f: FormData) {
     p_target_turn_id: targetTurnId.data!,
   });
   if (error) go(ret, "error", ruleCode(error));
-  invalidateScheduleCache(project.id);
+  await invalidateRelatedSchedules(project.id);
   const row = data?.[0];
   const delivery = await notifyBookingMovedByStaff(bookingId.data!, row?.old_letter ?? null, staffMessage);
   if (delivery.attempted === 0) go(ret, "ok", "admin_moved_no_email");
@@ -1758,18 +2091,28 @@ export async function adminReserve(f: FormData) {
   if (notifyEmail && !isValidEmail(notifyEmail)) go(ret, "error", "invalid_email");
 
   const supabase = await createClient();
-  const [{ data: session }, { data: turnsData }] = await Promise.all([
-    supabase.from("sessions").select("room").eq("id", d.sessionId).eq("project_id", project.id).single(),
+  // Verify the session is either owned by this lab or shared with this lab.
+  const [{ data: ownSess }, { data: sharedSess }] = await Promise.all([
+    supabase.from("sessions").select("id, room, project_id").eq("id", d.sessionId).eq("project_id", project.id).maybeSingle(),
     supabase
-      .from("turns")
-      .select("id, starts_at, ends_at, letter, kit:kits!inner(label, available, lab_group_id, lab_group:lab_groups(name, note, seats_per_turn)), bookings(seats, status, open_to_join, kind)")
-      .eq("project_id", project.id)
+      .from("session_shares")
+      .select("host_project_id, session:sessions(id, room, project_id)")
       .eq("session_id", d.sessionId)
-      .eq("kits.lab_group_id", d.hardwareId)
-      .eq("kits.available", true)
-      .gt("ends_at", new Date().toISOString())
-      .order("starts_at"),
+      .eq("partner_project_id", project.id)
+      .maybeSingle(),
   ]);
+  const session = ownSess ?? ((sharedSess?.session as unknown as { id: string; room: string | null; project_id: string } | null) ?? null);
+  if (!session) go(ret, "error", "unknown");
+
+  const { data: turnsData } = await supabase
+    .from("turns")
+    .select("id, starts_at, ends_at, letter, kit:kits!inner(label, available, lab_group_id, lab_group:lab_groups(name, note, seats_per_turn)), bookings(seats, status, open_to_join, kind)")
+    .eq("project_id", session!.project_id)
+    .eq("session_id", d.sessionId)
+    .eq("kits.lab_group_id", d.hardwareId)
+    .eq("kits.available", true)
+    .gt("ends_at", new Date().toISOString())
+    .order("starts_at");
   type Candidate = {
     id: string;
     starts_at: string;
@@ -1806,7 +2149,11 @@ export async function adminReserve(f: FormData) {
   });
   if (error) go(ret, "error", ruleCode(error));
   const added = await topUpSeriesForSession(d.sessionId);
-  invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
+  await invalidateRelatedSchedules(project.id, {
+    sessionId: d.sessionId,
+    labGroupId: d.hardwareId,
+    includeDirectory: added > 0,
+  });
 
   let emailed = false;
   if (notifyEmail) {

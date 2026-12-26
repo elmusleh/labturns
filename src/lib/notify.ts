@@ -12,16 +12,19 @@ import { filterEligibleWaitlist, isOfferedInSlot, maxFreeSeatsForHardware } from
 
 type ProjectRef = { id: string; project_slug: string; course_name: string; course_code: string; term_label: string; waitlist_enabled: boolean; notify_teammates?: boolean; coordinator_email: string | null; timezone: string };
 const PROJECT_REF = "project:projects(id, project_slug, course_name, course_code, term_label, waitlist_enabled, notify_teammates, coordinator_email, timezone)";
+const VIA_PROJECT_REF = "via_project:projects!bookings_booked_via_project_id_fkey(id, project_slug, course_name, course_code, term_label, waitlist_enabled, notify_teammates, coordinator_email, timezone)";
 
 /** "[MRO-M-1] …" subject, project in the footer, and per-lab Reply-To (works without a URL, e.g. in cron). */
 function forProject(email: Email, p: ProjectRef | null | undefined): Email {
   return p ? tpl.withProject(email, projectShortName(p), projectLabel(p), p.coordinator_email) : email;
 }
 const projectHome = (p: ProjectRef | null | undefined) => `${env.siteUrl()}/${p?.project_slug ?? ""}`;
+const bookingProject = (b: BookingRow): ProjectRef | null | undefined => b.via_project ?? b.turn?.session?.project;
 
 type BookingRow = {
   id: string;
   user_id: string | null;
+  via_project?: ProjectRef | null;
   turn: {
     starts_at: string; ends_at: string; letter: string | null;
     kit: { label: string; lab_group: { name: string; note: string | null } | null } | null;
@@ -31,7 +34,7 @@ type BookingRow = {
 };
 
 const BOOKING_SELECT =
-  `id, user_id, turn:turns(starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name, note)), session:sessions(id, room, ${PROJECT_REF})), lab:labs(title, code)`;
+  `id, user_id, ${VIA_PROJECT_REF}, turn:turns(starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name, note)), session:sessions(id, room, ${PROJECT_REF})), lab:labs(title, code)`;
 
 /** Signed link that lets a student view or free their seat without logging in. */
 export function manageUrl(bookingId: string, turnEndsAt: string): string {
@@ -78,7 +81,7 @@ async function membersForBookings(bookingIds: string[]): Promise<Map<string, { i
 export async function notifyTeammatesAdded(bookingId: string, memberIds: string[]): Promise<number> {
   if (memberIds.length === 0) return 0;
   const [b] = await loadBookings([bookingId]);
-  const project = b?.turn?.session?.project;
+  const project = b ? bookingProject(b) : null;
   if (!b?.turn || !project || project.notify_teammates === false) return 0;
   const admin = createAdminClient();
   const [{ data: members }, ownerEmails] = await Promise.all([
@@ -114,7 +117,7 @@ export async function notifyTeammatesOfChange(
   const recipients = [...new Set(teammateEmails.map((e) => e.toLowerCase()).filter(Boolean))];
   if (recipients.length === 0) return 0;
   const [b] = await loadBookings([change === "moved" && newBookingId ? newBookingId : oldBookingId]);
-  const project = b?.turn?.session?.project;
+  const project = b ? bookingProject(b) : null;
   if (!b?.turn || !project || project.notify_teammates === false) return 0;
   const targetUrl = change === "moved" ? `${env.siteUrl()}/${project.project_slug}/me` : projectHome(project);
   return sendMany(
@@ -128,12 +131,12 @@ export async function notifySeatClaimed(sourceBookingId: string, remainingSeats:
   if (!b?.user_id || !b.turn) return;
   const email = (await emailsFor([b.user_id])).get(b.user_id);
   if (email) {
-    await sendEmail(forProject(tpl.seatClaimed(email, turnInfo(b), remainingSeats, manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project));
+    await sendEmail(forProject(tpl.seatClaimed(email, turnInfo(b), remainingSeats, manageUrl(b.id, b.turn.ends_at)), bookingProject(b)));
   }
 }
 
 function turnInfo(b: BookingRow): tpl.TurnInfo {
-  const tz = b.turn?.session?.project?.timezone;
+  const tz = bookingProject(b)?.timezone;
   return {
     lab: (b.turn?.letter ? `Group ${b.turn.letter} · ` : "") + (b.turn?.kit?.lab_group?.name.split(" · ")[0] ?? b.lab?.title ?? "Lab"),
     kit: b.turn?.kit?.label ?? "unit",
@@ -162,7 +165,7 @@ export async function sendBookingConfirmation(bookingId: string): Promise<void> 
   const [b] = await loadBookings([bookingId]);
   if (!b?.user_id || !b.turn) return;
   const email = (await emailsFor([b.user_id])).get(b.user_id);
-  if (email) await sendEmail(forProject(tpl.bookingConfirmation(email, turnInfo(b), manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project));
+  if (email) await sendEmail(forProject(tpl.bookingConfirmation(email, turnInfo(b), manageUrl(b.id, b.turn.ends_at)), bookingProject(b)));
 }
 
 /** After a seat frees up: emails everyone waiting for that hardware/session/slot (excluding the person who freed it). */
@@ -389,7 +392,7 @@ export async function notifyStaffCancellationDetailed(
   ]);
   const messages: Email[] = [];
   for (const b of rows) {
-    const p = b.turn?.session?.project;
+    const p = bookingProject(b);
     const recipients = new Set<string>();
     if (b.user_id) {
       const owner = emails.get(b.user_id);
@@ -429,7 +432,7 @@ export async function notifyHardwareModeChanged(
   ]);
   const messages: Email[] = [];
   for (const b of rows) {
-    const p = b.turn?.session?.project;
+    const p = bookingProject(b);
     const manageUrl = `${projectHome(p)}/me`;
     const recipients = new Set<string>();
     if (b.user_id) {
@@ -457,7 +460,7 @@ export async function notifyBookingMovedByStaff(
     b.user_id ? emailsFor([b.user_id]) : Promise.resolve(new Map<string, string>()),
     membersForBookings([bookingId]),
   ]);
-  const p = b.turn.session?.project;
+  const p = bookingProject(b);
   const owner = b.user_id ? emails.get(b.user_id)?.toLowerCase() ?? null : null;
   const messages: Email[] = [];
   if (owner) {
@@ -495,7 +498,7 @@ export async function notifySessionRoomChanged(sessionId: string, oldRoom: strin
   const messages: Email[] = [];
   for (const b of rows) {
     if (!b.turn) continue;
-    const p = b.turn.session?.project;
+    const p = bookingProject(b);
     const owner = b.user_id ? emails.get(b.user_id)?.toLowerCase() ?? null : null;
     if (owner) {
       messages.push(forProject(tpl.bookingRoomChanged(owner, turnInfo(b), oldRoom, manageUrl(b.id, b.turn.ends_at)), p));
@@ -544,14 +547,15 @@ export async function sendReminders(from: Date, to: Date, projectIds?: string[])
     if (!addr || !b.turn) continue;
     const info = turnInfo(b);
     const mUrl = manageUrl(b.id, b.turn.ends_at);
+    const bProj = bookingProject(b);
     const gUrl = googleCalendarUrl({
       start: b.turn.starts_at,
       end: b.turn.ends_at,
-      summary: `${projectShortName(b.turn.session?.project) || "Lab"}: ${info.lab} (${info.kit})`,
+      summary: `${projectShortName(bProj) || "Lab"}: ${info.lab} (${info.kit})`,
       location: info.room,
       description: `Manage booking: ${mUrl}`,
     });
-    if (await sendEmail(forProject(tpl.reminder(addr, info, mUrl, gUrl), b.turn.session?.project))) {
+    if (await sendEmail(forProject(tpl.reminder(addr, info, mUrl, gUrl), bProj))) {
       remindedIds.push(b.id);
     }
   }
@@ -567,7 +571,7 @@ export async function sendReminders(from: Date, to: Date, projectIds?: string[])
     const bookingById = new Map(memberBookings.map((b) => [b.id, b]));
     for (const m of memberRows) {
       const b = bookingById.get(m.booking_id);
-      const p = b?.turn?.session?.project;
+      const p = b ? bookingProject(b) : null;
       if (!b?.turn || !p) continue;
       const info = turnInfo(b);
       const viewUrl = `${env.siteUrl()}/${p.project_slug}/me`;

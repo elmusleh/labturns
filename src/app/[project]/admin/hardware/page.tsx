@@ -13,7 +13,13 @@ import { EditHardwareModal } from "@/components/EditHardwareModal";
 import { Icon } from "@/components/Icon";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
+import { SharedHardwarePoolModal, type ActiveHardwarePool, type PartnerHardwareChoice } from "@/components/SharedHardwarePoolModal";
+import { StaffCancelActionModal } from "@/components/StaffCancelActionModal";
 import { UnitLoanModal } from "@/components/UnitLoanModal";
+import { requireAdmin } from "@/lib/auth";
+import { projectShortName } from "@/lib/brand";
+import { getOtherAdminLabs } from "@/lib/shared-labs";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   ADMIN_PREFS_COOKIE,
   adminView,
@@ -34,9 +40,12 @@ import {
   declineKitLoan,
   deleteKit,
   deleteLabGroup,
+  linkHardwarePool,
   returnKitLoan,
   saveHardwareSettings,
   setKitAvailable,
+  unlinkHardwarePool,
+  updateHardwarePool,
   updateKit,
   updateLabGroup,
 } from "../actions";
@@ -44,19 +53,24 @@ import {
 export const metadata: Metadata = { title: "Hardware" };
 
 export default async function HardwarePage({ searchParams }: PageProps<"/[project]/admin/hardware">) {
-  const [sp, cookieStore, base, project, supabase] = await Promise.all([
+  const [sp, cookieStore, base, project, supabase, me] = await Promise.all([
     searchParams,
     cookies(),
     projectPath(),
     requireProject(),
     createClient(),
+    requireAdmin(),
   ]);
+  const otherLabs = await getOtherAdminLabs(me.email, project.id);
+  const otherLabIds = otherLabs.map((l) => l.id);
+  const otherLabLabelById = new Map(otherLabs.map((l) => [l.id, l.shortName]));
+  const adminClient = createAdminClient();
 
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const perPage = parsePageSize(sp.perPage, prefs.hardwarePerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
   const nowIso = new Date().toISOString();
-  const [{ data: groups }, { data: kits }, { data: loans }, { data: upcomingBookings }] = await Promise.all([
+  const [{ data: groups }, { data: kits }, { data: loans }, { data: upcomingBookings }, { data: partnerGroupsRaw }] = await Promise.all([
     supabase.from("lab_groups").select("*").eq("project_id", project.id).order("sort"),
     supabase.from("kits").select("*").eq("project_id", project.id).order("label"),
     supabase
@@ -71,15 +85,69 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
       .eq("project_id", project.id)
       .eq("status", "active")
       .gt("turns.ends_at", nowIso),
+    otherLabIds.length > 0
+      ? adminClient
+          .from("lab_groups")
+          .select("id, project_id, name, shared_pool_id, kits(available), pool:hardware_pools(id, name, total_units)")
+          .in("project_id", otherLabIds)
+          .order("sort")
+      : Promise.resolve({ data: [] }),
   ]);
 
   const allGroups = groups ?? [];
   const allKits = kits ?? [];
   const allLoans = loans ?? [];
+
+  // Load details for any shared hardware pools linked to this lab's hardware groups.
+  const ownPoolIds = [...new Set(allGroups.map((g) => g.shared_pool_id).filter((x): x is string => Boolean(x)))];
+  const activePoolById = new Map<string, ActiveHardwarePool>();
+  if (ownPoolIds.length > 0) {
+    const [{ data: poolRows }, { data: peerRows }] = await Promise.all([
+      adminClient.from("hardware_pools").select("id, name, total_units").in("id", ownPoolIds),
+      adminClient
+        .from("lab_groups")
+        .select("id, name, project_id, shared_pool_id, project:projects(course_code, course_name, term_label)")
+        .in("shared_pool_id", ownPoolIds),
+    ]);
+    for (const pool of poolRows ?? []) {
+      const peers = ((peerRows ?? []) as unknown as {
+        id: string;
+        name: string;
+        project_id: string;
+        shared_pool_id: string | null;
+        project: { course_code: string; course_name: string; term_label: string } | null;
+      }[])
+        .filter((r) => r.shared_pool_id === pool.id && r.project_id !== project.id)
+        .map((r) => {
+          const pName = r.project ? projectShortName(r.project) || r.project.course_name : "Partner lab";
+          return `${pName} (${splitGroupName(r.name).name})`;
+        });
+      activePoolById.set(pool.id, { id: pool.id, name: pool.name, totalUnits: pool.total_units, peers });
+    }
+  }
+
+  const allPartnerChoices: (PartnerHardwareChoice & { sharedPoolId: string | null })[] = (
+    (partnerGroupsRaw ?? []) as unknown as {
+      id: string;
+      project_id: string;
+      name: string;
+      shared_pool_id: string | null;
+      kits: { available: boolean }[] | null;
+      pool: { id: string; name: string; total_units: number } | null;
+    }[]
+  ).map((pg) => ({
+    groupId: pg.id,
+    groupName: splitGroupName(pg.name).name,
+    units: (pg.kits ?? []).filter((k) => k.available).length,
+    labLabel: otherLabLabelById.get(pg.project_id) ?? "Other lab",
+    poolName: pg.pool?.name ?? null,
+    sharedPoolId: pg.shared_pool_id,
+  }));
   const pendingLoans = allLoans.filter((l) => l.status === "requested");
   const activeLoanByKit = new Map(allLoans.filter((l) => l.status === "active").map((l) => [l.kit_id, l]));
   const kitById = new Map(allKits.map((k) => [k.id, k]));
   const upcomingByGroup = new Map<string, { bookings: number; multiSeat: number; teammates: number }>();
+  const upcomingByKit = new Map<string, number>();
   for (const b of (upcomingBookings ?? []) as unknown as {
     id: string;
     seats: number;
@@ -89,6 +157,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
     const turn = Array.isArray(b.turns) ? b.turns[0] : b.turns;
     const kit = turn ? kitById.get(turn.kit_id) : undefined;
     if (!kit) continue;
+    upcomingByKit.set(kit.id, (upcomingByKit.get(kit.id) ?? 0) + 1);
     const prev = upcomingByGroup.get(kit.lab_group_id) ?? { bookings: 0, multiSeat: 0, teammates: 0 };
     prev.bookings += 1;
     if (b.seats > 1) prev.multiSeat += 1;
@@ -312,6 +381,24 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                     : mode === "team_unit"
                       ? ` · up to ${inService} ${inService === 1 ? "team" : "teams"} per slot`
                       : ` · up to ${inService * g.seats_per_turn} per slot`;
+                const groupStats = upcomingByGroup.get(g.id) ?? { bookings: 0, multiSeat: 0, teammates: 0 };
+                const activePool = g.shared_pool_id ? activePoolById.get(g.shared_pool_id) ?? null : null;
+                const partnerChoicesForGroup = allPartnerChoices.filter(
+                  (c) => !activePool || c.sharedPoolId !== activePool.id,
+                );
+                const poolControl =
+                  otherLabs.length > 0 || activePool ? (
+                    <SharedHardwarePoolModal
+                      groupId={g.id}
+                      groupName={cleanName}
+                      ownUnits={inService}
+                      activePool={activePool}
+                      partnerChoices={partnerChoicesForGroup}
+                      linkAction={linkHardwarePool}
+                      updateAction={updateHardwarePool}
+                      unlinkAction={unlinkHardwarePool}
+                    />
+                  ) : null;
                 const edit = (
                   <EditHardwareModal
                     key={`${g.id}-${inService}-${g.seats_per_turn}-${mode}-${g.max_team_size}-${g.turns_needed}-${g.name}-${g.note ?? ""}-${g.allow_unit_choice}`}
@@ -320,7 +407,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                     seatsPerTurn={g.seats_per_turn}
                     teamsMode={project.teams_mode}
                     teamsMaxSize={project.teams_max_size}
-                    upcomingStats={upcomingByGroup.get(g.id) ?? { bookings: 0, multiSeat: 0, teammates: 0 }}
+                    upcomingStats={groupStats}
                     initial={{
                       name: cleanName,
                       labs: labsLabel ?? "",
@@ -332,15 +419,17 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                       turnsNeeded: g.turns_needed,
                     }}
                     dangerAction={
-                      <Confirm label="Delete hardware" title={`Delete ${cleanName}?`}>
-                        <p>
-                          This permanently deletes <b>{cleanName}</b> and all of its units. Any students with active upcoming bookings will be notified by email first.
-                        </p>
-                        <form action={deleteLabGroup}>
-                          <input type="hidden" name="lab_group_id" value={g.id} />
-                          <button className="btn-danger" type="submit">Delete {cleanName}</button>
-                        </form>
-                      </Confirm>
+                      <StaffCancelActionModal
+                        action={deleteLabGroup}
+                        triggerLabel="Delete hardware"
+                        title={`Delete ${cleanName}?`}
+                        description={`Permanently deletes ${cleanName} and all of its units.`}
+                        confirmLabel={`Delete ${cleanName}`}
+                        pendingLabel="Deleting…"
+                        affectedBookings={groupStats.bookings}
+                        hiddenFields={{ lab_group_id: g.id }}
+                        placeholder="e.g. This hardware is unavailable for the rest of the term — please book another option."
+                      />
                     }
                   />
                 );
@@ -359,7 +448,10 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                         {` · ${modeSummary}`}
                         {slotSummary}
                       </span>
-                      <div className="self-start sm:self-auto">{edit}</div>
+                      <div className="flex items-center gap-2 self-start sm:self-auto">
+                        {poolControl}
+                        {edit}
+                      </div>
                     </li>
                   );
                 }
@@ -381,6 +473,14 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                             unit choice
                           </span>
                         )}
+                        {activePool && (
+                          <span
+                            title={`Shared physical pool "${activePool.name}" (${activePool.totalUnits} units) with ${activePool.peers.join(", ")}`}
+                            className="rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-xs font-semibold text-accent"
+                          >
+                            Shared pool · {activePool.totalUnits} physical {activePool.totalUnits === 1 ? "unit" : "units"}
+                          </span>
+                        )}
                       </div>
                       <p className="muted text-sm tabular-nums">
                         <b className="text-fg">{inService}</b> {inService === 1 ? "unit" : "units"} in service
@@ -395,7 +495,15 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                       </p>
                     )}
 
-                    <HardwareUnitsPanel editButton={edit} unitCount={groupKits.length}>
+                    <HardwareUnitsPanel
+                      editButton={
+                        <>
+                          {edit}
+                          {poolControl}
+                        </>
+                      }
+                      unitCount={groupKits.length}
+                    >
                       <p className="muted text-xs">
                         Edit a unit&apos;s specs or asset tag, take a broken unit out of service{project.borrowing_enabled ? ", or lend / reserve it for a thesis or project" : ""}.
                       </p>
@@ -460,14 +568,18 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                                       />
                                     )}
                                     {k.available ? (
-                                      <Confirm label="Take out of service" title={`Take ${k.label} out of service?`} className="btn-secondary btn-sm">
-                                        <p>Future bookings on {k.label} are cancelled and those students get an email.</p>
-                                        <form action={setKitAvailable}>
-                                          <input type="hidden" name="kitId" value={k.id} />
-                                          <input type="hidden" name="available" value="no" />
-                                          <button className="btn-danger" type="submit">Take {k.label} out of service</button>
-                                        </form>
-                                      </Confirm>
+                                      <StaffCancelActionModal
+                                        action={setKitAvailable}
+                                        triggerLabel="Take out of service"
+                                        triggerClassName="btn-secondary btn-sm"
+                                        title={`Take ${k.label} out of service?`}
+                                        description={`Blocks ${k.label} from upcoming turns and cancels any future bookings on it.`}
+                                        confirmLabel={`Take ${k.label} out of service`}
+                                        pendingLabel="Updating…"
+                                        affectedBookings={upcomingByKit.get(k.id) ?? 0}
+                                        hiddenFields={{ kitId: k.id, available: "no" }}
+                                        placeholder="e.g. Unit needs recalibration — please book another open time on the schedule."
+                                      />
                                     ) : (
                                       <form action={setKitAvailable}>
                                         <input type="hidden" name="kitId" value={k.id} />
@@ -483,13 +595,17 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                                   kitId={k.id}
                                   initial={{ label: k.label, note: k.note ?? "", assetTag: k.asset_tag ?? "" }}
                                   dangerAction={
-                                    <Confirm label="Delete unit" title={`Delete ${k.label}?`}>
-                                      <p>This permanently deletes {k.label}. Any students with active upcoming bookings on it will be notified by email first.</p>
-                                      <form action={deleteKit}>
-                                        <input type="hidden" name="kitId" value={k.id} />
-                                        <button className="btn-danger" type="submit">Delete {k.label}</button>
-                                      </form>
-                                    </Confirm>
+                                    <StaffCancelActionModal
+                                      action={deleteKit}
+                                      triggerLabel="Delete unit"
+                                      title={`Delete ${k.label}?`}
+                                      description={`Permanently deletes ${k.label} and cancels any upcoming bookings on it.`}
+                                      confirmLabel={`Delete ${k.label}`}
+                                      pendingLabel="Deleting…"
+                                      affectedBookings={upcomingByKit.get(k.id) ?? 0}
+                                      hiddenFields={{ kitId: k.id }}
+                                      placeholder="e.g. Unit retired from service — please book another open slot."
+                                    />
                                   }
                                 />
                               </div>

@@ -28,22 +28,36 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/reci
   const hardwareId = rawHw && UUID.test(rawHw) ? rawHw : null;
 
   const supabase = await createClient();
-  let query = supabase
-    .from("bookings")
-    .select("user_id, booking_members(email), turn:turns!inner(session_id, ends_at, kit:kits!inner(lab_group_id))")
-    .eq("project_id", p.id)
-    .eq("status", "active");
+  const [{ data: ownSess }, { data: sharedSess }] = await Promise.all([
+    supabase.from("sessions").select("id").eq("project_id", p.id),
+    createAdminClient().from("session_shares").select("session_id").eq("partner_project_id", p.id),
+  ]);
+  const allowedSessionIds = new Set<string>([
+    ...(ownSess ?? []).map((s) => s.id),
+    ...(sharedSess ?? []).map((s) => s.session_id),
+  ]);
 
-  if (sessionId) {
-    query = query.eq("turn.session_id", sessionId);
-  } else if (scope === "upcoming") {
-    query = query.gte("turn.ends_at", new Date().toISOString());
-  }
-  if (hardwareId) {
-    query = query.eq("turn.kit.lab_group_id", hardwareId);
-  }
+  let data: unknown[] | null = [];
+  if (sessionId ? allowedSessionIds.has(sessionId) : allowedSessionIds.size > 0) {
+    let query = supabase
+      .from("bookings")
+      .select("user_id, booking_members(email), turn:turns!inner(session_id, ends_at, kit:kits!inner(lab_group_id))")
+      .eq("status", "active");
 
-  const { data } = await query;
+    if (sessionId) {
+      query = query.eq("turn.session_id", sessionId);
+    } else {
+      query = query.in("turn.session_id", [...allowedSessionIds]);
+      if (scope === "upcoming") {
+        query = query.gte("turn.ends_at", new Date().toISOString());
+      }
+    }
+    if (hardwareId) {
+      query = query.eq("turn.kit.lab_group_id", hardwareId);
+    }
+    const res = await query;
+    data = res.data;
+  }
 
   type Row = {
     user_id: string | null;

@@ -74,13 +74,14 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const domainAllowed = invitedOk && isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const supabase = await createClient();
   const myEmailLower = user.email.toLowerCase();
+  const hostProjectId = day.hostProjectId ?? project.id;
   const [{ data: waiting }, settings, { data: choiceGroups }, { data: currentUnits }, { data: myTeamMembership }] = await Promise.all([
-    supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).eq("project_id", project.id).or(`session_id.eq.${sessionId},session_id.is.null`),
+    supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).or(`project_id.eq.${project.id},session_id.eq.${sessionId}`),
     getPublicSettings(),
     supabase
       .from("lab_groups")
       .select("id, kits(id, label, note, available)")
-      .eq("project_id", project.id)
+      .eq("project_id", hostProjectId)
       .eq("allow_unit_choice", true),
     supabase
       .from("turns")
@@ -123,7 +124,7 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
       <BackLink href={moving ? `${base}?move=${moving.id}#day-${berlinDay(t.at, tz)}` : `${base}#day-${berlinDay(t.at, tz)}`} label="Back to schedule" />
       <header className="flex flex-col gap-1">
         <p className="eyebrow">
-          {[sessionKindLabel(day.kind), formatDay(t.at, tz)].filter(Boolean).join(" · ")}
+          {[sessionKindLabel(day.kind), day.sharedFrom ? `Shared · ${day.sharedFrom}` : null, formatDay(t.at, tz)].filter(Boolean).join(" · ")}
         </p>
         <h1 className="text-3xl font-extrabold">{moving ? "Move to" : "Book"} {formatRange(t.at, t.end, tz)}</h1>
         <p className="muted">

@@ -52,6 +52,63 @@ $$;
 
 ALTER FUNCTION "public"."_assign_letter"("p_turn_id" "uuid") OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."_check_shared_pool_capacity"("p_lab_group_id" "uuid", "p_turn_id" "uuid", "p_starts_at" timestamp with time zone, "p_ends_at" timestamp with time zone) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_pool_id uuid;
+  v_total int;
+  v_used int;
+begin
+  select g.shared_pool_id into v_pool_id
+  from public.lab_groups g
+  where g.id = p_lab_group_id;
+
+  if v_pool_id is null then
+    return;
+  end if;
+
+  -- Serialize all bookings touching this physical hardware pool across every linked lab.
+  perform pg_advisory_xact_lock(hashtextextended('pool:' || v_pool_id::text, 3));
+
+  -- Joining a turn that already holds an active booking does not consume an additional physical unit.
+  if exists (
+    select 1 from public.bookings b
+    where b.turn_id = p_turn_id and b.status = 'active'
+  ) then
+    return;
+  end if;
+
+  select hp.total_units::int into v_total
+  from public.hardware_pools hp
+  where hp.id = v_pool_id;
+  if not found then
+    return;
+  end if;
+
+  select count(distinct t.id)::int into v_used
+  from public.turns t
+  join public.kits k on k.id = t.kit_id
+  join public.lab_groups g on g.id = k.lab_group_id
+  join public.sessions se on se.id = t.session_id
+  where g.shared_pool_id = v_pool_id
+    and not se.cancelled
+    and t.starts_at < p_ends_at
+    and t.ends_at > p_starts_at
+    and exists (
+      select 1 from public.bookings b
+      where b.turn_id = t.id and b.status = 'active'
+    );
+
+  if v_used + 1 > v_total then
+    raise exception 'shared_hardware_unavailable' using errcode = 'P0001';
+  end if;
+end;
+$$;
+
+ALTER FUNCTION "public"."_check_shared_pool_capacity"("p_lab_group_id" "uuid", "p_turn_id" "uuid", "p_starts_at" timestamp with time zone, "p_ends_at" timestamp with time zone) OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."_email_allowed_in_project"("p_project_id" "uuid", "p_email" "text") RETURNS "text"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -140,6 +197,8 @@ declare
   v_count int := 0;
   v_kit record;
 begin
+  perform pg_advisory_xact_lock(hashtextextended(p_session_id::text, 1));
+
   select * into v_session from public.sessions where id = p_session_id;
   if not found then
     return 0;
@@ -170,10 +229,25 @@ begin
       if v_end + v_gap + v_turn > v_session.ends_at then
         v_end := v_session.ends_at;
       end if;
-      insert into public.turns (session_id, kit_id, project_id, starts_at, ends_at)
-      values (p_session_id, v_kit.id, v_session.project_id, v_start, v_end)
-      on conflict (kit_id, starts_at) do nothing;
-      v_count := v_count + 1;
+      -- Never create overlapping turns on the same physical unit within this session or colliding with an active booking.
+      if not exists (
+        select 1 from public.turns existing
+        where existing.kit_id = v_kit.id
+          and existing.starts_at < v_end
+          and existing.ends_at > v_start
+          and (
+            existing.session_id = p_session_id
+            or exists (
+              select 1 from public.bookings b
+              where b.turn_id = existing.id and b.status = 'active'
+            )
+          )
+      ) then
+        insert into public.turns (session_id, kit_id, project_id, starts_at, ends_at)
+        values (p_session_id, v_kit.id, v_session.project_id, v_start, v_end)
+        on conflict (kit_id, starts_at) do nothing;
+        v_count := v_count + 1;
+      end if;
       v_start := v_end + v_gap;
     end loop;
   end loop;
@@ -211,6 +285,38 @@ CREATE OR REPLACE FUNCTION "public"."_letter_index"("p_letter" "text") RETURNS i
 $$;
 
 ALTER FUNCTION "public"."_letter_index"("p_letter" "text") OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "public"."_pool_free_units"("p_lab_group_id" "uuid", "p_starts_at" timestamp with time zone, "p_ends_at" timestamp with time zone) RETURNS integer
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select case
+    when g0.shared_pool_id is null then null
+    else greatest(
+      hp.total_units::int - (
+        select count(distinct t.id)::int
+        from public.turns t
+        join public.kits k on k.id = t.kit_id
+        join public.lab_groups g on g.id = k.lab_group_id
+        join public.sessions se on se.id = t.session_id
+        where g.shared_pool_id = g0.shared_pool_id
+          and not se.cancelled
+          and t.starts_at < p_ends_at
+          and t.ends_at > p_starts_at
+          and exists (
+            select 1 from public.bookings b
+            where b.turn_id = t.id and b.status = 'active'
+          )
+      ),
+      0
+    )
+  end
+  from public.lab_groups g0
+  left join public.hardware_pools hp on hp.id = g0.shared_pool_id
+  where g0.id = p_lab_group_id;
+$$;
+
+ALTER FUNCTION "public"."_pool_free_units"("p_lab_group_id" "uuid", "p_starts_at" timestamp with time zone, "p_ends_at" timestamp with time zone) OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."_require_bookable"("p_project_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
@@ -333,6 +439,7 @@ CREATE OR REPLACE FUNCTION "public"."add_booking_member"("p_booking_id" "uuid", 
 declare
   v_uid uuid := auth.uid();
   v_b public.bookings%rowtype;
+  v_booking_project_id uuid;
   v_turn record;
   v_is_admin boolean;
   v_email text := lower(btrim(coalesce(p_email, '')));
@@ -351,7 +458,9 @@ begin
     raise exception 'booking_not_found' using errcode = 'P0001';
   end if;
 
-  v_is_admin := public.is_project_admin(v_b.project_id);
+  v_booking_project_id := coalesce(v_b.booked_via_project_id, v_b.project_id);
+  v_is_admin := public.is_project_admin(v_b.project_id)
+    or (v_b.booked_via_project_id is not null and public.is_project_admin(v_b.booked_via_project_id));
   if v_b.user_id is distinct from v_uid and not v_is_admin then
     raise exception 'booking_not_found' using errcode = 'P0001';
   end if;
@@ -387,7 +496,7 @@ begin
   end if;
 
   if not v_is_admin then
-    v_err := public._email_allowed_in_project(v_b.project_id, v_email);
+    v_err := public._email_allowed_in_project(v_booking_project_id, v_email);
     if v_err is not null then
       raise exception '%', v_err using errcode = 'P0001';
     end if;
@@ -409,7 +518,6 @@ begin
 
   select u.id into v_member_uid from auth.users u where lower(u.email) = v_email limit 1;
 
-  -- Prevent listing a teammate who already has an overlapping active booking at the same time.
   if exists (
     select 1
     from public.bookings b
@@ -538,15 +646,11 @@ begin
   if not found or v_src.status <> 'active' then
     raise exception 'booking_not_found' using errcode = 'P0001';
   end if;
-  if not public.is_project_admin(v_src.project_id) then
-    raise exception 'admin_only' using errcode = 'P0001';
-  end if;
 
   if v_src.turn_id = p_target_turn_id then
     raise exception 'same_group' using errcode = 'P0001';
   end if;
 
-  -- Lock both turns in deterministic ID order to avoid deadlocks.
   perform 1 from public.turns where id in (v_src.turn_id, p_target_turn_id) order by id for update;
 
   select t.id, t.session_id, t.starts_at, t.ends_at, t.letter, k.lab_group_id
@@ -555,6 +659,12 @@ begin
   join public.kits k on k.id = t.kit_id
   where t.id = v_src.turn_id;
 
+  if not public.is_project_admin(v_src.project_id)
+     and not (v_src.booked_via_project_id is not null and public.is_project_admin(v_src.booked_via_project_id))
+     and not public.is_shared_session_partner_admin(v_old_turn.session_id) then
+    raise exception 'admin_only' using errcode = 'P0001';
+  end if;
+
   select t.id, t.session_id, t.starts_at, t.ends_at, t.letter, k.available, k.lab_group_id, se.cancelled
     into v_new_turn
   from public.turns t
@@ -562,18 +672,10 @@ begin
   join public.sessions se on se.id = t.session_id
   where t.id = p_target_turn_id and t.project_id = v_src.project_id;
 
-  if not found then
-    raise exception 'turn_not_found' using errcode = 'P0001';
-  end if;
-  if v_new_turn.cancelled then
-    raise exception 'session_cancelled' using errcode = 'P0001';
-  end if;
-  if not v_new_turn.available then
-    raise exception 'kit_unavailable' using errcode = 'P0001';
-  end if;
-  if v_new_turn.ends_at <= now() then
-    raise exception 'turn_ended' using errcode = 'P0001';
-  end if;
+  if not found then raise exception 'turn_not_found' using errcode = 'P0001'; end if;
+  if v_new_turn.cancelled then raise exception 'session_cancelled' using errcode = 'P0001'; end if;
+  if not v_new_turn.available then raise exception 'kit_unavailable' using errcode = 'P0001'; end if;
+  if v_new_turn.ends_at <= now() then raise exception 'turn_ended' using errcode = 'P0001'; end if;
   if v_new_turn.session_id <> v_old_turn.session_id or v_new_turn.starts_at <> v_old_turn.starts_at then
     raise exception 'group_not_found' using errcode = 'P0001';
   end if;
@@ -581,7 +683,6 @@ begin
     raise exception 'group_other_hardware' using errcode = 'P0001';
   end if;
 
-  -- One letter decision per session at a time.
   perform pg_advisory_xact_lock(hashtextextended(v_new_turn.session_id::text, 1));
 
   v_cap := public._group_capacity(v_new_turn.lab_group_id);
@@ -590,14 +691,19 @@ begin
     raise exception 'not_enough_seats' using errcode = 'P0001';
   end if;
 
-  -- Assign a group letter if moving onto an empty bench.
+  -- If moving onto an empty bench while the old bench still has other active bookings, this consumes an additional pool unit.
+  if v_load.taken = 0 and exists (
+    select 1 from public.bookings b where b.turn_id = v_old_turn.id and b.id <> p_booking_id and b.status = 'active'
+  ) then
+    perform public._check_shared_pool_capacity(v_new_turn.lab_group_id, p_target_turn_id, v_new_turn.starts_at, v_new_turn.ends_at);
+  end if;
+
   perform public._assign_letter(p_target_turn_id);
 
   update public.bookings
   set turn_id = p_target_turn_id
   where id = p_booking_id;
 
-  -- Free the old bench's letter if no active bookings remain on it.
   if not exists (
     select 1 from public.bookings where turn_id = v_old_turn.id and status = 'active'
   ) then
@@ -628,7 +734,10 @@ begin
   join public.sessions se on se.id = t.session_id
   where t.id = p_turn_id for update of t;
   if not found then raise exception 'turn_not_found' using errcode = 'P0001'; end if;
-  perform public._require_project_admin(v_turn.project_id);
+  if not public.is_project_admin(v_turn.project_id) and not public.is_shared_session_partner_admin(v_turn.session_id) then
+    raise exception 'admin_only' using errcode = 'P0001';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(v_turn.session_id::text, 1));
   if v_turn.cancelled then raise exception 'session_cancelled' using errcode = 'P0001'; end if;
   if not v_turn.available then raise exception 'kit_unavailable' using errcode = 'P0001'; end if;
   if v_turn.ends_at <= now() then raise exception 'turn_ended' using errcode = 'P0001'; end if;
@@ -640,6 +749,7 @@ begin
   if p_seats < 1 or v_load.taken + p_seats > v_cap then
     raise exception 'not_enough_seats' using errcode = 'P0001';
   end if;
+  perform public._check_shared_pool_capacity(v_turn.lab_group_id, p_turn_id, v_turn.starts_at, v_turn.ends_at);
   perform public._room_check(v_turn.session_id, v_turn.starts_at, v_turn.ends_at, p_seats);
   perform public._assign_letter(p_turn_id);
   insert into public.bookings (turn_id, project_id, lab_id, user_id, kind, seats, open_to_join, admin_note)
@@ -695,7 +805,7 @@ $$;
 
 ALTER FUNCTION "public"."availability"("p_lab_id" "uuid", "p_from" timestamp with time zone, "p_to" timestamp with time zone) OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."book_group"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer DEFAULT 1, "p_open" boolean DEFAULT true) RETURNS "uuid"
+CREATE OR REPLACE FUNCTION "public"."book_group"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer DEFAULT 1, "p_open" boolean DEFAULT true, "p_via_project_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $_$
@@ -724,10 +834,9 @@ begin
     if v_turn.lab_group_id <> p_group_id then
       raise exception 'group_other_hardware' using errcode = 'P0001';
     end if;
-    return public.book_turn(v_turn.id, null, p_kind, p_seats, p_open);
+    return public.book_turn(v_turn.id, null, p_kind, p_seats, p_open, p_via_project_id);
   end if;
 
-  -- Reject if the letter is already used by another time in this session.
   if exists (
     select 1 from public.turns t where t.session_id = p_session_id and t.letter = p_letter
   ) then
@@ -758,13 +867,13 @@ begin
   end if;
 
   update public.turns set letter = p_letter where id = v_turn.id;
-  return public.book_turn(v_turn.id, null, p_kind, p_seats, p_open);
+  return public.book_turn(v_turn.id, null, p_kind, p_seats, p_open, p_via_project_id);
 end;
 $_$;
 
-ALTER FUNCTION "public"."book_group"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) OWNER TO "postgres";
+ALTER FUNCTION "public"."book_group"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_via_project_id" "uuid") OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."book_group_selected"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer DEFAULT 1, "p_open" boolean DEFAULT true, "p_kit_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
+CREATE OR REPLACE FUNCTION "public"."book_group_selected"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer DEFAULT 1, "p_open" boolean DEFAULT true, "p_kit_id" "uuid" DEFAULT NULL::"uuid", "p_via_project_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $_$
@@ -779,7 +888,7 @@ begin
     raise exception 'not_authenticated' using errcode = 'P0001';
   end if;
   if p_kit_id is null then
-    return public.book_group(p_session_id, p_starts_at, p_letter, p_group_id, p_kind, p_seats, p_open);
+    return public.book_group(p_session_id, p_starts_at, p_letter, p_group_id, p_kind, p_seats, p_open, p_via_project_id);
   end if;
   if p_letter is null or p_letter !~ '^[A-Z]{1,2}$' then
     raise exception 'group_not_found' using errcode = 'P0001';
@@ -797,10 +906,8 @@ begin
     raise exception 'specific_unit_unavailable' using errcode = 'P0001';
   end if;
 
-  -- Keep the group-letter decision and the selected unit assignment atomic.
   perform pg_advisory_xact_lock(hashtextextended(p_session_id::text, 1));
 
-  -- Existing groups already have a physical unit. A selected unit must match it.
   select t.id, t.kit_id, k.lab_group_id
     into v_turn
   from public.turns t
@@ -815,7 +922,7 @@ begin
     if v_turn.kit_id <> p_kit_id then
       raise exception 'specific_unit_unavailable' using errcode = 'P0001';
     end if;
-    return public.book_turn(v_turn.id, null, p_kind, p_seats, p_open);
+    return public.book_turn(v_turn.id, null, p_kind, p_seats, p_open, p_via_project_id);
   end if;
 
   if exists (
@@ -840,27 +947,22 @@ begin
 
   select t.id into v_turn
   from public.turns t
-  join public.kits k on k.id = t.kit_id
   where t.session_id = p_session_id
     and t.starts_at = p_starts_at
-    and k.id = p_kit_id
-    and k.available
+    and t.kit_id = p_kit_id
     and t.letter is null
-    and not exists (
-      select 1 from public.bookings b
-      where b.turn_id = t.id and b.status = 'active'
-    )
+    and not exists (select 1 from public.bookings b where b.turn_id = t.id and b.status = 'active')
   for update of t;
   if not found then
     raise exception 'specific_unit_unavailable' using errcode = 'P0001';
   end if;
 
   update public.turns set letter = p_letter where id = v_turn.id;
-  return public.book_turn(v_turn.id, null, p_kind, p_seats, p_open);
+  return public.book_turn(v_turn.id, null, p_kind, p_seats, p_open, p_via_project_id);
 end;
 $_$;
 
-ALTER FUNCTION "public"."book_group_selected"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_kit_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "public"."book_group_selected"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_kit_id" "uuid", "p_via_project_id" "uuid") OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."book_slot"("p_session_id" "uuid", "p_group_id" "uuid", "p_starts_at" timestamp with time zone, "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer DEFAULT 1, "p_open" boolean DEFAULT true) RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -913,7 +1015,7 @@ $$;
 
 ALTER FUNCTION "public"."book_slot"("p_session_id" "uuid", "p_group_id" "uuid", "p_starts_at" timestamp with time zone, "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."book_turn"("p_turn_id" "uuid", "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer DEFAULT 1, "p_open" boolean DEFAULT true) RETURNS "uuid"
+CREATE OR REPLACE FUNCTION "public"."book_turn"("p_turn_id" "uuid", "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer DEFAULT 1, "p_open" boolean DEFAULT true, "p_via_project_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -921,6 +1023,8 @@ declare
   v_uid uuid := auth.uid();
   v_email text := lower(coalesce((select auth.jwt() ->> 'email'), ''));
   v_turn record;
+  v_booking_project_id uuid;
+  v_via_project_id uuid := null;
   v_cap int;
   v_load record;
   v_seats int := p_seats;
@@ -942,17 +1046,42 @@ begin
 
   perform pg_advisory_xact_lock(hashtextextended(v_uid::text, 0));
 
-  select t.id, t.session_id, t.project_id, t.starts_at, t.ends_at, k.available, k.lab_group_id, g.booking_mode, se.cancelled
+  select t.id, t.session_id, t.project_id, t.starts_at, t.ends_at, k.available, k.lab_group_id,
+         g.booking_mode, g.shared_pool_id, se.cancelled, hp.status as host_status
     into v_turn
   from public.turns t
   join public.kits k on k.id = t.kit_id
   join public.lab_groups g on g.id = k.lab_group_id
   join public.sessions se on se.id = t.session_id
+  join public.projects hp on hp.id = t.project_id
   where t.id = p_turn_id
   for update of t;
 
   if not found then raise exception 'turn_not_found' using errcode = 'P0001'; end if;
-  perform public._require_bookable(v_turn.project_id);
+
+  -- Serialize with session schedule edits on this session.
+  perform pg_advisory_xact_lock(hashtextextended(v_turn.session_id::text, 1));
+
+  -- Determine whether caller is booking directly in the host lab or via a shared partner lab.
+  if p_via_project_id is not null and p_via_project_id <> v_turn.project_id then
+    if v_turn.host_status in ('draft', 'archived') then
+      raise exception 'project_closed' using errcode = 'P0001';
+    end if;
+    if not exists (
+      select 1 from public.session_shares sh
+      where sh.session_id = v_turn.session_id
+        and sh.partner_project_id = p_via_project_id
+    ) then
+      raise exception 'turn_not_found' using errcode = 'P0001';
+    end if;
+    v_booking_project_id := p_via_project_id;
+    v_via_project_id := p_via_project_id;
+  else
+    v_booking_project_id := v_turn.project_id;
+    v_via_project_id := null;
+  end if;
+
+  perform public._require_bookable(v_booking_project_id);
   if v_turn.cancelled then raise exception 'session_cancelled' using errcode = 'P0001'; end if;
   if not v_turn.available then raise exception 'kit_unavailable' using errcode = 'P0001'; end if;
   if v_turn.ends_at <= now() then raise exception 'turn_ended' using errcode = 'P0001'; end if;
@@ -960,7 +1089,7 @@ begin
   select p.max_upcoming_bookings, p.max_bookings_per_hardware, p.booking_window_days,
          p.teams_mode, p.teams_lock_on_book
     into v_limit, v_hw_limit, v_window, v_teams_mode, v_lock_on_book
-  from public.projects p where p.id = v_turn.project_id;
+  from public.projects p where p.id = v_booking_project_id;
   v_cap := public._group_capacity(v_turn.lab_group_id);
 
   if v_window is not null and v_turn.starts_at > now() + make_interval(days => v_window) then
@@ -980,20 +1109,18 @@ begin
     raise exception 'invalid_seats' using errcode = 'P0001';
   end if;
 
-  -- Resolve fixed lab team when Teams feature is enabled for this project.
+  -- Resolve fixed lab team in the student's active lab (host or partner).
   if coalesce(v_teams_mode, 'off') <> 'off' then
     select m.team_id into v_team_id
     from public.project_team_members m
-    where m.project_id = v_turn.project_id
+    where m.project_id = v_booking_project_id
       and (m.user_id = v_uid or (v_email <> '' and m.email = v_email))
     limit 1;
 
     if v_team_id is not null then
-      -- Link user_id on first booking if admin pre-imported email before user signed up.
       update public.project_team_members
       set user_id = v_uid
       where team_id = v_team_id and email = v_email and user_id is null;
-      -- Serialize concurrent bookings by any two members of the same team.
       perform pg_advisory_xact_lock(hashtextextended('team:' || v_team_id::text, 2));
     elsif v_teams_mode = 'required' and v_turn.booking_mode = 'team_unit' then
       raise exception 'team_required' using errcode = 'P0001';
@@ -1003,10 +1130,12 @@ begin
   -- Teams only change booking rules on per-team hardware; elsewhere they are labels.
   v_team_enforced := v_team_id is not null and v_turn.booking_mode = 'team_unit';
 
-  -- Overall upcoming booking cap (enforced across the whole team if caller belongs to a team).
+  -- Overall upcoming booking cap within the student's lab (including shared sessions booked via this lab).
   if v_limit is not null and (
     select count(*) from public.bookings b join public.turns t on t.id = b.turn_id
-    where b.status = 'active' and b.project_id = v_turn.project_id and t.ends_at > now()
+    where b.status = 'active'
+      and coalesce(b.booked_via_project_id, b.project_id) = v_booking_project_id
+      and t.ends_at > now()
       and (
         b.user_id = v_uid
         or exists (
@@ -1040,15 +1169,19 @@ begin
     raise exception 'booking_limit' using errcode = 'P0001';
   end if;
 
-  -- Per-hardware upcoming booking cap (enforced across the whole team if caller belongs to a team).
+  -- Per-hardware upcoming booking cap (matches same lab_group or same shared hardware pool).
   if v_hw_limit is not null and (
     select count(*)
     from public.bookings b
     join public.turns t on t.id = b.turn_id
     join public.kits k on k.id = t.kit_id
+    join public.lab_groups g on g.id = k.lab_group_id
     where b.status = 'active'
-      and b.project_id = v_turn.project_id
-      and k.lab_group_id = v_turn.lab_group_id
+      and coalesce(b.booked_via_project_id, b.project_id) = v_booking_project_id
+      and (
+        k.lab_group_id = v_turn.lab_group_id
+        or (v_turn.shared_pool_id is not null and g.shared_pool_id = v_turn.shared_pool_id)
+      )
       and t.ends_at > now()
       and (
         b.user_id = v_uid
@@ -1083,7 +1216,7 @@ begin
     raise exception 'hardware_booking_limit' using errcode = 'P0001';
   end if;
 
-  -- Prevent overlapping bookings for caller (and for their team if in a team).
+  -- Prevent overlapping bookings for caller (and for their team if in a team) across ALL labs.
   if exists (
     select 1 from public.bookings b join public.turns t on t.id = b.turn_id
     where b.status = 'active'
@@ -1105,11 +1238,14 @@ begin
   if v_load.closed then raise exception 'turn_closed' using errcode = 'P0001'; end if;
   if v_load.taken + v_seats > v_cap then raise exception 'not_enough_seats' using errcode = 'P0001'; end if;
 
+  -- Cross-lab shared physical hardware pool check (no-op if not linked to a pool).
+  perform public._check_shared_pool_capacity(v_turn.lab_group_id, p_turn_id, v_turn.starts_at, v_turn.ends_at);
+
   perform public._room_check(v_turn.session_id, v_turn.starts_at, v_turn.ends_at, v_seats);
   perform public._assign_letter(p_turn_id);
 
-  insert into public.bookings (turn_id, project_id, lab_id, user_id, kind, seats, open_to_join, team_id)
-  values (p_turn_id, v_turn.project_id, p_lab_id, v_uid, p_kind, v_seats, true, v_team_id)
+  insert into public.bookings (turn_id, project_id, booked_via_project_id, lab_id, user_id, kind, seats, open_to_join, team_id)
+  values (p_turn_id, v_turn.project_id, v_via_project_id, p_lab_id, v_uid, p_kind, v_seats, true, v_team_id)
   returning id into v_id;
 
   -- Auto-lock the team on first booking (when enabled) and attach teammates to booking_members.
@@ -1139,7 +1275,7 @@ begin
 end;
 $$;
 
-ALTER FUNCTION "public"."book_turn"("p_turn_id" "uuid", "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) OWNER TO "postgres";
+ALTER FUNCTION "public"."book_turn"("p_turn_id" "uuid", "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_via_project_id" "uuid") OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."booking_owner_email"("p_booking_id" "uuid") RETURNS "text"
     LANGUAGE "sql" STABLE SECURITY DEFINER
@@ -1224,6 +1360,38 @@ $$;
 
 ALTER FUNCTION "public"."can_read_project_schedule"("p_project_id" "uuid") OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."can_read_shared_project"("p_host_project_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.session_shares sh
+    join public.projects hp on hp.id = sh.host_project_id
+    where sh.host_project_id = p_host_project_id
+      and hp.status not in ('draft', 'archived')
+      and public.can_read_project_schedule(sh.partner_project_id)
+  );
+$$;
+
+ALTER FUNCTION "public"."can_read_shared_project"("p_host_project_id" "uuid") OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "public"."can_read_shared_session"("p_session_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.session_shares sh
+    join public.projects hp on hp.id = sh.host_project_id
+    where sh.session_id = p_session_id
+      and hp.status not in ('draft', 'archived')
+      and public.can_read_project_schedule(sh.partner_project_id)
+  );
+$$;
+
+ALTER FUNCTION "public"."can_read_shared_session"("p_session_id" "uuid") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."cancel_booking"("p_booking_id" "uuid") RETURNS TABLE("lab_id" "uuid", "session_id" "uuid", "turn_starts_at" timestamp with time zone)
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1231,10 +1399,17 @@ CREATE OR REPLACE FUNCTION "public"."cancel_booking"("p_booking_id" "uuid") RETU
 declare
   v_uid uuid := auth.uid();
   v_b public.bookings%rowtype;
+  v_session_id uuid;
 begin
   select * into v_b from public.bookings where id = p_booking_id for update;
-  if not found or v_b.status <> 'active'
-     or (v_b.user_id is distinct from v_uid and not public.is_project_admin(v_b.project_id)) then
+  if not found or v_b.status <> 'active' then
+    raise exception 'booking_not_found' using errcode = 'P0001';
+  end if;
+  select t.session_id into v_session_id from public.turns t where t.id = v_b.turn_id;
+  if v_b.user_id is distinct from v_uid
+     and not public.is_project_admin(v_b.project_id)
+     and not (v_b.booked_via_project_id is not null and public.is_project_admin(v_b.booked_via_project_id))
+     and not public.is_shared_session_partner_admin(v_session_id) then
     raise exception 'booking_not_found' using errcode = 'P0001';
   end if;
 
@@ -1440,6 +1615,7 @@ declare
   v_uid uuid := auth.uid();
   v_email text := lower(coalesce((select auth.jwt() ->> 'email'), ''));
   v_src public.bookings%rowtype;
+  v_booking_project_id uuid;
   v_turn record;
   v_limit int;
   v_hw_limit int;
@@ -1464,7 +1640,9 @@ begin
   if v_src.seats < 2 then
     raise exception 'no_claimable_seat' using errcode = 'P0001';
   end if;
-  perform public._require_bookable(v_src.project_id);
+
+  v_booking_project_id := coalesce(v_src.booked_via_project_id, v_src.project_id);
+  perform public._require_bookable(v_booking_project_id);
 
   select t.id, t.session_id, t.starts_at, t.ends_at, k.available, k.lab_group_id, se.cancelled
     into v_turn
@@ -1481,19 +1659,17 @@ begin
 
   select p.max_upcoming_bookings, p.max_bookings_per_hardware, p.teams_mode, p.teams_lock_on_book
     into v_limit, v_hw_limit, v_teams_mode, v_lock_on_book
-  from public.projects p where p.id = v_src.project_id;
+  from public.projects p where p.id = v_booking_project_id;
 
   if coalesce(v_teams_mode, 'off') <> 'off' then
     select m.team_id into v_team_id
     from public.project_team_members m
-    where m.project_id = v_src.project_id
+    where m.project_id = v_booking_project_id
       and (m.user_id = v_uid or (v_email <> '' and m.email = v_email))
     limit 1;
 
     if v_team_id is not null then
-      update public.project_team_members
-      set user_id = v_uid
-      where team_id = v_team_id and email = v_email and user_id is null;
+      update public.project_team_members set user_id = v_uid where team_id = v_team_id and email = v_email and user_id is null;
       perform pg_advisory_xact_lock(hashtextextended('team:' || v_team_id::text, 2));
     elsif v_teams_mode = 'required' then
       raise exception 'team_required' using errcode = 'P0001';
@@ -1502,7 +1678,9 @@ begin
 
   if v_limit is not null and (
     select count(*) from public.bookings b join public.turns t on t.id = b.turn_id
-    where b.status = 'active' and b.project_id = v_src.project_id and t.ends_at > now()
+    where b.status = 'active'
+      and coalesce(b.booked_via_project_id, b.project_id) = v_booking_project_id
+      and t.ends_at > now()
       and (
         b.user_id = v_uid
         or exists (
@@ -1510,24 +1688,7 @@ begin
           where bm.booking_id = b.id
             and (bm.user_id = v_uid or (v_email <> '' and bm.email = v_email))
         )
-        or (
-          v_team_id is not null and b.id <> v_src.id and (
-            b.team_id = v_team_id
-            or exists (
-              select 1 from public.project_team_members tm
-              left join auth.users tu on lower(tu.email) = tm.email
-              where tm.team_id = v_team_id
-                and (
-                  b.user_id = coalesce(tm.user_id, tu.id)
-                  or exists (
-                    select 1 from public.booking_members bm2
-                    where bm2.booking_id = b.id
-                      and (bm2.email = tm.email or bm2.user_id = coalesce(tm.user_id, tu.id))
-                  )
-                )
-            )
-          )
-        )
+        or (v_team_id is not null and b.id <> v_src.id and b.team_id = v_team_id)
       )
   ) >= v_limit then
     if v_team_id is not null then
@@ -1542,7 +1703,7 @@ begin
     join public.turns t on t.id = b.turn_id
     join public.kits k on k.id = t.kit_id
     where b.status = 'active'
-      and b.project_id = v_src.project_id
+      and coalesce(b.booked_via_project_id, b.project_id) = v_booking_project_id
       and k.lab_group_id = v_turn.lab_group_id
       and t.ends_at > now()
       and (
@@ -1552,24 +1713,7 @@ begin
           where bm.booking_id = b.id
             and (bm.user_id = v_uid or (v_email <> '' and bm.email = v_email))
         )
-        or (
-          v_team_id is not null and b.id <> v_src.id and (
-            b.team_id = v_team_id
-            or exists (
-              select 1 from public.project_team_members tm
-              left join auth.users tu on lower(tu.email) = tm.email
-              where tm.team_id = v_team_id
-                and (
-                  b.user_id = coalesce(tm.user_id, tu.id)
-                  or exists (
-                    select 1 from public.booking_members bm2
-                    where bm2.booking_id = b.id
-                      and (bm2.email = tm.email or bm2.user_id = coalesce(tm.user_id, tu.id))
-                  )
-                )
-            )
-          )
-        )
+        or (v_team_id is not null and b.id <> v_src.id and b.team_id = v_team_id)
       )
   ) >= v_hw_limit then
     if v_team_id is not null then
@@ -1596,24 +1740,12 @@ begin
 
   update public.bookings
   set seats = v_src.seats - 1,
-      kind = case when v_src.kind = 'reserved' then 'reserved' when v_src.seats - 1 > 1 then 'team' else 'solo' end
-  where id = v_src.id;
+      kind = case when v_src.seats - 1 = 1 then 'solo' else v_src.kind end
+  where id = p_booking_id;
 
-  insert into public.bookings (turn_id, project_id, lab_id, user_id, kind, seats, open_to_join, team_id)
-  values (v_src.turn_id, v_src.project_id, v_src.lab_id, v_uid, 'solo', 1, true, v_team_id)
+  insert into public.bookings (turn_id, project_id, booked_via_project_id, lab_id, user_id, kind, seats, open_to_join, team_id)
+  values (v_src.turn_id, v_src.project_id, v_src.booked_via_project_id, v_src.lab_id, v_uid, 'solo', 1, true, v_team_id)
   returning id into v_new_id;
-
-  if v_team_id is not null and v_lock_on_book then
-    update public.project_teams set locked = true where id = v_team_id and not locked;
-  end if;
-
-  delete from public.waitlist w
-  where w.user_id = v_uid
-    and w.lab_group_id = v_turn.lab_group_id
-    and (
-      w.session_id is null
-      or (w.session_id = v_turn.session_id and (w.slot_starts_at is null or w.slot_starts_at = v_turn.starts_at))
-    );
 
   return v_new_id;
 end;
@@ -1869,6 +2001,25 @@ $$;
 
 ALTER FUNCTION "public"."is_booking_owner"("p_booking_id" "uuid") OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."is_booking_shared_admin"("p_booking_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.bookings b
+    join public.turns t on t.id = b.turn_id
+    where b.id = p_booking_id
+      and (
+        public.is_project_admin(b.project_id)
+        or (b.booked_via_project_id is not null and public.is_project_admin(b.booked_via_project_id))
+        or public.is_shared_session_partner_admin(t.session_id)
+      )
+  );
+$$;
+
+ALTER FUNCTION "public"."is_booking_shared_admin"("p_booking_id" "uuid") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."is_platform_admin"() RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -1933,6 +2084,20 @@ $$;
 
 ALTER FUNCTION "public"."is_project_team_member"("p_team_id" "uuid") OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."is_shared_session_partner_admin"("p_session_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.session_shares sh
+    where sh.session_id = p_session_id
+      and public.is_project_admin(sh.partner_project_id)
+  );
+$$;
+
+ALTER FUNCTION "public"."is_shared_session_partner_admin"("p_session_id" "uuid") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."join_booking_team"("p_booking_id" "uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1941,6 +2106,7 @@ declare
   v_uid uuid := auth.uid();
   v_email text := lower(coalesce((select auth.jwt() ->> 'email'), ''));
   v_b public.bookings%rowtype;
+  v_booking_project_id uuid;
   v_turn record;
   v_limit int;
   v_hw_limit int;
@@ -1964,7 +2130,8 @@ begin
     raise exception 'cannot_claim_own' using errcode = 'P0001';
   end if;
 
-  perform public._require_bookable(v_b.project_id);
+  v_booking_project_id := coalesce(v_b.booked_via_project_id, v_b.project_id);
+  perform public._require_bookable(v_booking_project_id);
 
   select t.id, t.session_id, t.starts_at, t.ends_at, k.available, k.lab_group_id, g.booking_mode, g.max_team_size, se.cancelled
     into v_turn
@@ -1999,19 +2166,16 @@ begin
 
   select p.max_upcoming_bookings, p.max_bookings_per_hardware, p.teams_mode, p.teams_lock_on_book
     into v_limit, v_hw_limit, v_teams_mode, v_lock_on_book
-  from public.projects p where p.id = v_b.project_id;
+  from public.projects p where p.id = v_booking_project_id;
 
   if coalesce(v_teams_mode, 'off') <> 'off' then
     select m.team_id into v_team_id
     from public.project_team_members m
-    where m.project_id = v_b.project_id
+    where m.project_id = v_booking_project_id
       and (m.user_id = v_uid or (v_email <> '' and m.email = v_email))
     limit 1;
-
     if v_team_id is not null then
-      update public.project_team_members
-      set user_id = v_uid
-      where team_id = v_team_id and email = v_email and user_id is null;
+      update public.project_team_members set user_id = v_uid where team_id = v_team_id and email = v_email and user_id is null;
       perform pg_advisory_xact_lock(hashtextextended('team:' || v_team_id::text, 2));
     elsif v_teams_mode = 'required' then
       raise exception 'team_required' using errcode = 'P0001';
@@ -2019,33 +2183,19 @@ begin
   end if;
 
   if v_limit is not null and (
-    select count(*) from public.bookings b
-    join public.turns t on t.id = b.turn_id
-    where b.status = 'active' and b.project_id = v_b.project_id and t.ends_at > now()
+    select count(*) from public.bookings b join public.turns t on t.id = b.turn_id
+    where b.status = 'active'
+      and coalesce(b.booked_via_project_id, b.project_id) = v_booking_project_id
+      and b.id <> p_booking_id
+      and t.ends_at > now()
       and (
         b.user_id = v_uid
         or exists (
           select 1 from public.booking_members bm
-          where bm.booking_id = b.id and (bm.user_id = v_uid or bm.email = v_email)
+          where bm.booking_id = b.id
+            and (bm.user_id = v_uid or bm.email = v_email)
         )
-        or (
-          v_team_id is not null and b.id <> v_b.id and (
-            b.team_id = v_team_id
-            or exists (
-              select 1 from public.project_team_members tm
-              left join auth.users tu on lower(tu.email) = tm.email
-              where tm.team_id = v_team_id
-                and (
-                  b.user_id = coalesce(tm.user_id, tu.id)
-                  or exists (
-                    select 1 from public.booking_members bm2
-                    where bm2.booking_id = b.id
-                      and (bm2.email = tm.email or bm2.user_id = coalesce(tm.user_id, tu.id))
-                  )
-                )
-            )
-          )
-        )
+        or (v_team_id is not null and b.team_id = v_team_id)
       )
   ) >= v_limit then
     if v_team_id is not null then
@@ -2060,33 +2210,18 @@ begin
     join public.turns t on t.id = b.turn_id
     join public.kits k on k.id = t.kit_id
     where b.status = 'active'
-      and b.project_id = v_b.project_id
+      and coalesce(b.booked_via_project_id, b.project_id) = v_booking_project_id
+      and b.id <> p_booking_id
       and k.lab_group_id = v_turn.lab_group_id
       and t.ends_at > now()
       and (
         b.user_id = v_uid
         or exists (
           select 1 from public.booking_members bm
-          where bm.booking_id = b.id and (bm.user_id = v_uid or bm.email = v_email)
+          where bm.booking_id = b.id
+            and (bm.user_id = v_uid or bm.email = v_email)
         )
-        or (
-          v_team_id is not null and b.id <> v_b.id and (
-            b.team_id = v_team_id
-            or exists (
-              select 1 from public.project_team_members tm
-              left join auth.users tu on lower(tu.email) = tm.email
-              where tm.team_id = v_team_id
-                and (
-                  b.user_id = coalesce(tm.user_id, tu.id)
-                  or exists (
-                    select 1 from public.booking_members bm2
-                    where bm2.booking_id = b.id
-                      and (bm2.email = tm.email or bm2.user_id = coalesce(tm.user_id, tu.id))
-                  )
-                )
-            )
-          )
-        )
+        or (v_team_id is not null and b.team_id = v_team_id)
       )
   ) >= v_hw_limit then
     if v_team_id is not null then
@@ -2098,12 +2233,14 @@ begin
   if exists (
     select 1 from public.bookings b join public.turns t on t.id = b.turn_id
     where b.status = 'active'
+      and b.id <> p_booking_id
       and t.starts_at < v_turn.ends_at and t.ends_at > v_turn.starts_at
       and (
         b.user_id = v_uid
         or exists (
           select 1 from public.booking_members bm
-          where bm.booking_id = b.id and (bm.user_id = v_uid or bm.email = v_email)
+          where bm.booking_id = b.id
+            and (bm.user_id = v_uid or bm.email = v_email)
         )
       )
   ) then
@@ -2113,18 +2250,6 @@ begin
   insert into public.booking_members (booking_id, project_id, email, user_id)
   values (p_booking_id, v_b.project_id, v_email, v_uid)
   returning id into v_id;
-
-  if v_team_id is not null and v_lock_on_book then
-    update public.project_teams set locked = true where id = v_team_id and not locked;
-  end if;
-
-  delete from public.waitlist w
-  where w.user_id = v_uid
-    and w.lab_group_id = v_turn.lab_group_id
-    and (
-      w.session_id is null
-      or (w.session_id = v_turn.session_id and (w.slot_starts_at is null or w.slot_starts_at = v_turn.starts_at))
-    );
 
   return v_id;
 end;
@@ -2296,13 +2421,74 @@ $$;
 
 ALTER FUNCTION "public"."kits_after_insert"() OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") RETURNS "uuid"
+CREATE OR REPLACE FUNCTION "public"."link_hardware_groups"("p_group_a" "uuid", "p_group_b" "uuid", "p_total_units" integer DEFAULT NULL::integer, "p_pool_name" "text" DEFAULT NULL::"text") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_email text := lower(coalesce((select auth.jwt() ->> 'email'), ''));
+  v_a record;
+  v_b record;
+  v_pool_id uuid;
+  v_name text;
+  v_total int;
+  v_avail_a int;
+  v_avail_b int;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = 'P0001';
+  end if;
+
+  select g.id, g.project_id, g.name, g.shared_pool_id into v_a from public.lab_groups g where g.id = p_group_a for update;
+  select g.id, g.project_id, g.name, g.shared_pool_id into v_b from public.lab_groups g where g.id = p_group_b for update;
+  if v_a.id is null or v_b.id is null or v_a.project_id = v_b.project_id then
+    raise exception 'invalid_hardware_pool' using errcode = 'P0001';
+  end if;
+
+  perform public._require_project_admin(v_a.project_id);
+  perform public._require_project_admin(v_b.project_id);
+
+  select count(*)::int into v_avail_a from public.kits k where k.lab_group_id = v_a.id and k.available;
+  select count(*)::int into v_avail_b from public.kits k where k.lab_group_id = v_b.id and k.available;
+
+  v_total := coalesce(p_total_units, greatest(1, least(greatest(v_avail_a, 1), greatest(v_avail_b, 1))));
+  if v_total < 1 or v_total > 200 then
+    raise exception 'invalid_hardware_pool' using errcode = 'P0001';
+  end if;
+  v_name := left(btrim(coalesce(nullif(btrim(coalesce(p_pool_name, '')), ''), split_part(v_a.name, ' · ', 1))), 80);
+
+  v_pool_id := coalesce(v_a.shared_pool_id, v_b.shared_pool_id);
+  if v_pool_id is null then
+    insert into public.hardware_pools (name, total_units, created_by)
+    values (v_name, v_total, v_email)
+    returning id into v_pool_id;
+  else
+    update public.hardware_pools
+    set total_units = coalesce(p_total_units, total_units),
+        name = coalesce(nullif(btrim(coalesce(p_pool_name, '')), ''), name)
+    where id = v_pool_id;
+    -- If both groups belonged to two different pools, merge pool B into pool A.
+    if v_a.shared_pool_id is not null and v_b.shared_pool_id is not null and v_a.shared_pool_id <> v_b.shared_pool_id then
+      update public.lab_groups set shared_pool_id = v_pool_id where shared_pool_id = v_b.shared_pool_id;
+      delete from public.hardware_pools where id = v_b.shared_pool_id;
+    end if;
+  end if;
+
+  update public.lab_groups set shared_pool_id = v_pool_id where id in (v_a.id, v_b.id);
+  return v_pool_id;
+end;
+$$;
+
+ALTER FUNCTION "public"."link_hardware_groups"("p_group_a" "uuid", "p_group_b" "uuid", "p_total_units" integer, "p_pool_name" "text") OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_via_project_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 declare
   v_uid uuid := auth.uid();
   v_b public.bookings%rowtype;
+  v_context_project_id uuid;
   v_end timestamptz;
   v_new_id uuid;
   v_target record;
@@ -2314,9 +2500,22 @@ begin
   if not found or v_b.status <> 'active' or v_b.user_id is distinct from v_uid then
     raise exception 'booking_not_found' using errcode = 'P0001';
   end if;
-  if not exists (select 1 from public.sessions s where s.id = p_session_id and s.project_id = v_b.project_id) then
+
+  v_context_project_id := coalesce(p_via_project_id, v_b.booked_via_project_id, v_b.project_id);
+  if not exists (
+    select 1 from public.sessions s
+    where s.id = p_session_id
+      and (
+        s.project_id = v_context_project_id
+        or exists (
+          select 1 from public.session_shares sh
+          where sh.session_id = s.id and sh.partner_project_id = v_context_project_id
+        )
+      )
+  ) then
     raise exception 'group_not_found' using errcode = 'P0001';
   end if;
+
   select t.ends_at into v_end from public.turns t where t.id = v_b.turn_id;
   if v_end <= now() then raise exception 'turn_ended' using errcode = 'P0001'; end if;
 
@@ -2334,17 +2533,16 @@ begin
   set status = 'cancelled', cancelled_at = now(), cancel_reason = 'user'
   where id = p_booking_id;
 
-  v_new_id := public.book_group(p_session_id, p_starts_at, p_letter, p_group_id, v_move_kind, v_move_seats, true);
+  v_new_id := public.book_group(p_session_id, p_starts_at, p_letter, p_group_id, v_move_kind, v_move_seats, true, v_context_project_id);
 
-  -- Carry over teammates if the destination hardware is team_unit and the teammate has no overlapping active booking.
   if found and v_target.booking_mode = 'team_unit' then
-    select t.starts_at, t.ends_at into v_new_turn
+    select nb.project_id, t.starts_at, t.ends_at into v_new_turn
     from public.bookings nb
     join public.turns t on t.id = nb.turn_id
     where nb.id = v_new_id;
 
     insert into public.booking_members (booking_id, project_id, email, user_id)
-    select v_new_id, bm.project_id, bm.email, bm.user_id
+    select v_new_id, v_new_turn.project_id, bm.email, bm.user_id
     from public.booking_members bm
     where bm.booking_id = p_booking_id
       and not exists (
@@ -2373,7 +2571,7 @@ begin
 end;
 $$;
 
-ALTER FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_via_project_id" "uuid") OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."my_home_dashboard"("p_user_id" "uuid", "p_email" "text") RETURNS "jsonb"
     LANGUAGE "sql" STABLE SECURITY DEFINER
@@ -2393,7 +2591,7 @@ CREATE OR REPLACE FUNCTION "public"."my_home_dashboard"("p_user_id" "uuid", "p_e
     'bookings', coalesce((
       select jsonb_agg(
         jsonb_build_object(
-          'project_id', b.project_id,
+          'project_id', coalesce(b.booked_via_project_id, b.project_id),
           'seats', b.seats,
           'turn_id', b.turn_id,
           'starts_at', t.starts_at,
@@ -2412,7 +2610,7 @@ CREATE OR REPLACE FUNCTION "public"."my_home_dashboard"("p_user_id" "uuid", "p_e
       join public.turns t on t.id = b.turn_id
       join public.kits k on k.id = t.kit_id
       join public.lab_groups lg on lg.id = k.lab_group_id
-      join public.projects p on p.id = b.project_id
+      join public.projects p on p.id = coalesce(b.booked_via_project_id, b.project_id)
       where b.status = 'active'
         and (
           b.user_id = p_user_id
@@ -2604,7 +2802,7 @@ $$;
 
 ALTER FUNCTION "public"."public_project_teams"("p_project_id" "uuid") OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_from" timestamp with time zone DEFAULT "date_trunc"('day'::"text", "now"()), "p_to" timestamp with time zone DEFAULT ("date_trunc"('day'::"text", "now"()) + '14 days'::interval)) RETURNS TABLE("session_id" "uuid", "session_kind" "text", "session_room" "text", "session_note" "text", "lab_group" "text", "lab_group_sort" integer, "kit_label" "text", "kit_available" boolean, "starts_at" timestamp with time zone, "ends_at" timestamp with time zone, "seats_total" integer, "seats_taken" integer, "closed" boolean, "turn_id" "uuid", "lab_group_id" "uuid", "session_max_people" integer, "session_starts_at" timestamp with time zone, "session_ends_at" timestamp with time zone, "letter" "text", "session_contact" "text", "session_title" "text", "booking_mode" "text", "max_team_size" integer)
+CREATE OR REPLACE FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_from" timestamp with time zone DEFAULT "date_trunc"('day'::"text", "now"()), "p_to" timestamp with time zone DEFAULT ("date_trunc"('day'::"text", "now"()) + '14 days'::interval)) RETURNS TABLE("session_id" "uuid", "session_kind" "text", "session_room" "text", "session_note" "text", "lab_group" "text", "lab_group_sort" integer, "kit_label" "text", "kit_available" boolean, "starts_at" timestamp with time zone, "ends_at" timestamp with time zone, "seats_total" integer, "seats_taken" integer, "closed" boolean, "turn_id" "uuid", "lab_group_id" "uuid", "session_max_people" integer, "session_starts_at" timestamp with time zone, "session_ends_at" timestamp with time zone, "letter" "text", "session_contact" "text", "session_title" "text", "booking_mode" "text", "max_team_size" integer, "host_project_id" "uuid", "host_project_label" "text", "pool_free_units" integer)
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -2614,20 +2812,37 @@ CREATE OR REPLACE FUNCTION "public"."public_schedule"("p_project_id" "uuid", "p_
          coalesce(agg.taken, 0)::int,
          coalesce(agg.closed, false),
          t.id, g.id, se.max_people::int, se.starts_at, se.ends_at, t.letter, se.contact, se.title,
-         g.booking_mode, g.max_team_size::int
+         g.booking_mode, g.max_team_size::int,
+         t.project_id as host_project_id,
+         case
+           when t.project_id <> p_project_id then coalesce(nullif(btrim(hp.course_code), ''), hp.course_name)
+           else null
+         end as host_project_label,
+         public._pool_free_units(g.id, t.starts_at, t.ends_at) as pool_free_units
   from public.turns t
   join public.kits k on k.id = t.kit_id
   join public.lab_groups g on g.id = k.lab_group_id
   join public.sessions se on se.id = t.session_id
+  join public.projects hp on hp.id = t.project_id
   left join lateral (
     select sum(b.seats) as taken,
            bool_or(not b.open_to_join and b.kind in ('team', 'reserved')) as closed
     from public.bookings b
     where b.turn_id = t.id and b.status = 'active'
   ) agg on true
-  where t.project_id = p_project_id
-    and public.can_read_project_schedule(p_project_id)
+  where public.can_read_project_schedule(p_project_id)
     and not se.cancelled
+    and (
+      t.project_id = p_project_id
+      or (
+        hp.status not in ('draft', 'archived')
+        and exists (
+          select 1 from public.session_shares sh
+          where sh.session_id = se.id
+            and sh.partner_project_id = p_project_id
+        )
+      )
+    )
     and t.starts_at >= p_from
     and t.starts_at < p_to
     and p_to - p_from <= interval '200 days'
@@ -2672,8 +2887,10 @@ begin
       and (p_project_id is null or p.id = p_project_id)
       and (p_force or current_date > p.delete_after)
   loop
-    delete from public.booking_members bm where bm.project_id = v_project.id;
-    delete from public.bookings b where b.project_id = v_project.id;
+    delete from public.booking_members bm
+    where bm.project_id = v_project.id
+       or bm.booking_id in (select b.id from public.bookings b where b.booked_via_project_id = v_project.id);
+    delete from public.bookings b where b.project_id = v_project.id or b.booked_via_project_id = v_project.id;
     delete from public.project_team_members tm where tm.project_id = v_project.id;
     delete from public.project_teams pt where pt.project_id = v_project.id;
     delete from public.waitlist w where w.project_id = v_project.id;
@@ -2695,7 +2912,7 @@ begin
     v_cutoff := now() - make_interval(days => v_project.rolling_retention_days);
 
     delete from public.bookings b
-    where b.project_id = v_project.id
+    where (b.project_id = v_project.id or b.booked_via_project_id = v_project.id)
       and exists (
         select 1 from public.turns t
         where t.id = b.turn_id
@@ -2727,7 +2944,7 @@ begin
     delete from public.project_members m
     where m.project_id = v_project.id
       and m.added_at < v_cutoff
-      and not exists (select 1 from public.bookings b where b.project_id = v_project.id and b.user_id = m.user_id)
+      and not exists (select 1 from public.bookings b where (b.project_id = v_project.id or b.booked_via_project_id = v_project.id) and b.user_id = m.user_id)
       and not exists (select 1 from public.booking_members bm where bm.project_id = v_project.id and bm.user_id = m.user_id)
       and not exists (select 1 from public.project_team_members tm where tm.project_id = v_project.id and tm.user_id = m.user_id)
       and not exists (select 1 from public.waitlist w where w.project_id = v_project.id and w.user_id = m.user_id)
@@ -3026,6 +3243,33 @@ $$;
 
 ALTER FUNCTION "public"."sessions_after_change"() OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."sessions_guard_booked_schedule"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if new.starts_at is distinct from old.starts_at
+     or new.ends_at is distinct from old.ends_at
+     or new.turn_minutes is distinct from old.turn_minutes
+     or new.gap_minutes is distinct from old.gap_minutes then
+    -- Serialize with concurrent book_turn / book_group / admin_reserve on this session.
+    perform pg_advisory_xact_lock(hashtextextended(new.id::text, 1));
+    if exists (
+      select 1
+      from public.bookings b
+      join public.turns t on t.id = b.turn_id
+      where t.session_id = new.id
+        and b.status = 'active'
+    ) then
+      raise exception 'session_has_bookings' using errcode = 'P0001';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+ALTER FUNCTION "public"."sessions_guard_booked_schedule"() OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."set_kit_available"("p_kit_id" "uuid", "p_available" boolean) RETURNS TABLE("booking_id" "uuid", "user_id" "uuid", "turn_starts_at" timestamp with time zone)
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -3118,6 +3362,40 @@ $$;
 
 ALTER FUNCTION "public"."touch_updated_at"() OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."unlink_hardware_group"("p_group_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_g record;
+  v_remaining int;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = 'P0001';
+  end if;
+  select g.id, g.project_id, g.shared_pool_id into v_g
+  from public.lab_groups g where g.id = p_group_id for update;
+  if not found then
+    return;
+  end if;
+  perform public._require_project_admin(v_g.project_id);
+  if v_g.shared_pool_id is null then
+    return;
+  end if;
+
+  update public.lab_groups set shared_pool_id = null where id = v_g.id;
+
+  select count(*)::int into v_remaining
+  from public.lab_groups g where g.shared_pool_id = v_g.shared_pool_id;
+  if v_remaining < 2 then
+    update public.lab_groups set shared_pool_id = null where shared_pool_id = v_g.shared_pool_id;
+    delete from public.hardware_pools where id = v_g.shared_pool_id;
+  end if;
+end;
+$$;
+
+ALTER FUNCTION "public"."unlink_hardware_group"("p_group_id" "uuid") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."update_booking"("p_booking_id" "uuid", "p_seats" integer, "p_open" boolean) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -3159,6 +3437,34 @@ end;
 $$;
 
 ALTER FUNCTION "public"."update_booking"("p_booking_id" "uuid", "p_seats" integer, "p_open" boolean) OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "public"."update_hardware_pool"("p_pool_id" "uuid", "p_name" "text", "p_total_units" integer) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_clean_name text := left(btrim(coalesce(p_name, '')), 80);
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = 'P0001';
+  end if;
+  if v_clean_name = '' or p_total_units is null or p_total_units < 1 or p_total_units > 200 then
+    raise exception 'invalid_hardware_pool' using errcode = 'P0001';
+  end if;
+  if not exists (
+    select 1 from public.lab_groups g
+    where g.shared_pool_id = p_pool_id and public.is_project_admin(g.project_id)
+  ) then
+    raise exception 'admin_only' using errcode = 'P0001';
+  end if;
+
+  update public.hardware_pools
+  set name = v_clean_name, total_units = p_total_units
+  where id = p_pool_id;
+end;
+$$;
+
+ALTER FUNCTION "public"."update_hardware_pool"("p_pool_id" "uuid", "p_name" "text", "p_total_units" integer) OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."validate_included_group_ids"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -3221,6 +3527,7 @@ CREATE TABLE IF NOT EXISTS "public"."bookings" (
     "reminded_at" timestamp with time zone,
     "project_id" "uuid" NOT NULL,
     "team_id" "uuid",
+    "booked_via_project_id" "uuid",
     CONSTRAINT "bookings_admin_note_check" CHECK (("char_length"("admin_note") <= 200)),
     CONSTRAINT "bookings_cancel_reason_check" CHECK (("cancel_reason" = ANY (ARRAY['user'::"text", 'admin'::"text", 'kit_unavailable'::"text", 'session_cancelled'::"text"]))),
     CONSTRAINT "bookings_check" CHECK ((("kind" = 'reserved'::"text") = ("user_id" IS NULL))),
@@ -3233,6 +3540,8 @@ CREATE TABLE IF NOT EXISTS "public"."bookings" (
 ALTER TABLE "public"."bookings" OWNER TO "postgres";
 
 COMMENT ON COLUMN "public"."bookings"."lab_id" IS 'Optional: older bookings named a lab; new bookings are per hardware (turn → kit → lab group).';
+
+COMMENT ON COLUMN "public"."bookings"."booked_via_project_id" IS 'NULL for same-lab bookings; set to the partner project_id when a student books a shared session from a partner lab.';
 
 CREATE TABLE IF NOT EXISTS "public"."email_usage" (
     "day" "date" NOT NULL,
@@ -3248,6 +3557,20 @@ CREATE TABLE IF NOT EXISTS "public"."email_usage" (
 );
 
 ALTER TABLE "public"."email_usage" OWNER TO "postgres";
+
+CREATE TABLE IF NOT EXISTS "public"."hardware_pools" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "name" "text" NOT NULL,
+    "total_units" smallint NOT NULL,
+    "created_by" "text" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "hardware_pools_name_check" CHECK ((("char_length"("btrim"("name")) >= 1) AND ("char_length"("btrim"("name")) <= 80))),
+    CONSTRAINT "hardware_pools_total_units_check" CHECK ((("total_units" >= 1) AND ("total_units" <= 200)))
+);
+
+ALTER TABLE "public"."hardware_pools" OWNER TO "postgres";
+
+COMMENT ON TABLE "public"."hardware_pools" IS 'Shared physical hardware capacity pool across multiple labs to prevent cross-lab double-booking during overlapping sessions.';
 
 CREATE TABLE IF NOT EXISTS "public"."kit_loans" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
@@ -3302,6 +3625,7 @@ CREATE TABLE IF NOT EXISTS "public"."lab_groups" (
     "turns_needed" smallint DEFAULT 1 NOT NULL,
     "booking_mode" "text" DEFAULT 'seats'::"text" NOT NULL,
     "max_team_size" smallint DEFAULT 5 NOT NULL,
+    "shared_pool_id" "uuid",
     CONSTRAINT "lab_groups_booking_mode_check" CHECK (("booking_mode" = ANY (ARRAY['solo'::"text", 'team_unit'::"text", 'seats'::"text"]))),
     CONSTRAINT "lab_groups_max_team_size_check" CHECK ((("max_team_size" >= 2) AND ("max_team_size" <= 50))),
     CONSTRAINT "lab_groups_name_check" CHECK ((("char_length"("name") >= 1) AND ("char_length"("name") <= 60))),
@@ -3625,6 +3949,30 @@ ALTER TABLE "public"."session_series" OWNER TO "postgres";
 
 COMMENT ON COLUMN "public"."session_series"."included_group_ids" IS 'NULL = include all hardware groups in the lab; copied to materialized sessions.';
 
+CREATE TABLE IF NOT EXISTS "public"."session_series_shares" (
+    "series_id" "uuid" NOT NULL,
+    "host_project_id" "uuid" NOT NULL,
+    "partner_project_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "session_series_shares_check" CHECK (("host_project_id" <> "partner_project_id"))
+);
+
+ALTER TABLE "public"."session_series_shares" OWNER TO "postgres";
+
+COMMENT ON TABLE "public"."session_series_shares" IS 'Partner labs automatically added to session_shares whenever a recurring series materializes new sessions.';
+
+CREATE TABLE IF NOT EXISTS "public"."session_shares" (
+    "session_id" "uuid" NOT NULL,
+    "host_project_id" "uuid" NOT NULL,
+    "partner_project_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "session_shares_check" CHECK (("host_project_id" <> "partner_project_id"))
+);
+
+ALTER TABLE "public"."session_shares" OWNER TO "postgres";
+
+COMMENT ON TABLE "public"."session_shares" IS 'Shares a host lab session (e.g. an optional session) onto a partner lab schedule using the host lab hardware and turns.';
+
 CREATE TABLE IF NOT EXISTS "public"."sessions" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "starts_at" timestamp with time zone NOT NULL,
@@ -3722,6 +4070,9 @@ ALTER TABLE ONLY "public"."bookings"
 ALTER TABLE ONLY "public"."email_usage"
     ADD CONSTRAINT "email_usage_pkey" PRIMARY KEY ("day");
 
+ALTER TABLE ONLY "public"."hardware_pools"
+    ADD CONSTRAINT "hardware_pools_pkey" PRIMARY KEY ("id");
+
 ALTER TABLE ONLY "public"."kit_loans"
     ADD CONSTRAINT "kit_loans_pkey" PRIMARY KEY ("id");
 
@@ -3788,6 +4139,12 @@ ALTER TABLE ONLY "public"."session_series"
 ALTER TABLE ONLY "public"."session_series"
     ADD CONSTRAINT "session_series_pkey" PRIMARY KEY ("id");
 
+ALTER TABLE ONLY "public"."session_series_shares"
+    ADD CONSTRAINT "session_series_shares_pkey" PRIMARY KEY ("series_id", "partner_project_id");
+
+ALTER TABLE ONLY "public"."session_shares"
+    ADD CONSTRAINT "session_shares_pkey" PRIMARY KEY ("session_id", "partner_project_id");
+
 ALTER TABLE ONLY "public"."sessions"
     ADD CONSTRAINT "sessions_id_project_key" UNIQUE ("id", "project_id");
 
@@ -3830,6 +4187,8 @@ CREATE INDEX "bookings_turn_active_idx" ON "public"."bookings" USING "btree" ("t
 
 CREATE INDEX "bookings_user_idx" ON "public"."bookings" USING "btree" ("user_id");
 
+CREATE INDEX "bookings_via_project_idx" ON "public"."bookings" USING "btree" ("booked_via_project_id", "status") WHERE ("booked_via_project_id" IS NOT NULL);
+
 CREATE UNIQUE INDEX "kit_loans_one_active_per_kit" ON "public"."kit_loans" USING "btree" ("kit_id") WHERE ("status" = 'active'::"text");
 
 CREATE INDEX "kit_loans_project_status_idx" ON "public"."kit_loans" USING "btree" ("project_id", "status");
@@ -3839,6 +4198,8 @@ CREATE INDEX "kit_loans_user_idx" ON "public"."kit_loans" USING "btree" ("user_i
 CREATE INDEX "kits_project_idx" ON "public"."kits" USING "btree" ("project_id");
 
 CREATE INDEX "lab_groups_project_idx" ON "public"."lab_groups" USING "btree" ("project_id");
+
+CREATE INDEX "lab_groups_shared_pool_idx" ON "public"."lab_groups" USING "btree" ("shared_pool_id") WHERE ("shared_pool_id" IS NOT NULL);
 
 CREATE INDEX "labs_group_idx" ON "public"."labs" USING "btree" ("lab_group_id");
 
@@ -3865,6 +4226,12 @@ CREATE UNIQUE INDEX "projects_slug_key" ON "public"."projects" USING "btree" ("p
 CREATE INDEX "projects_status_idx" ON "public"."projects" USING "btree" ("status");
 
 CREATE INDEX "session_series_project_idx" ON "public"."session_series" USING "btree" ("project_id");
+
+CREATE INDEX "session_series_shares_partner_idx" ON "public"."session_series_shares" USING "btree" ("partner_project_id", "series_id");
+
+CREATE INDEX "session_shares_host_idx" ON "public"."session_shares" USING "btree" ("host_project_id", "session_id");
+
+CREATE INDEX "session_shares_partner_idx" ON "public"."session_shares" USING "btree" ("partner_project_id", "session_id");
 
 CREATE INDEX "sessions_project_cancelled_ends_idx" ON "public"."sessions" USING "btree" ("project_id", "cancelled", "ends_at");
 
@@ -3926,6 +4293,8 @@ CREATE OR REPLACE TRIGGER "session_series_validate_included_groups" BEFORE INSER
 
 CREATE OR REPLACE TRIGGER "sessions_generate_turns" AFTER INSERT OR UPDATE ON "public"."sessions" FOR EACH ROW EXECUTE FUNCTION "public"."sessions_after_change"();
 
+CREATE OR REPLACE TRIGGER "sessions_guard_booked_schedule" BEFORE UPDATE ON "public"."sessions" FOR EACH ROW EXECUTE FUNCTION "public"."sessions_guard_booked_schedule"();
+
 CREATE OR REPLACE TRIGGER "sessions_validate_included_groups" BEFORE INSERT OR UPDATE OF "included_group_ids" ON "public"."sessions" FOR EACH ROW EXECUTE FUNCTION "public"."validate_included_group_ids"();
 
 CREATE OR REPLACE TRIGGER "turns_fill_project" BEFORE INSERT ON "public"."turns" FOR EACH ROW EXECUTE FUNCTION "public"."fill_project_id"();
@@ -3942,6 +4311,9 @@ ALTER TABLE ONLY "public"."booking_members"
 
 ALTER TABLE ONLY "public"."booking_members"
     ADD CONSTRAINT "booking_members_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
+ALTER TABLE ONLY "public"."bookings"
+    ADD CONSTRAINT "bookings_booked_via_project_id_fkey" FOREIGN KEY ("booked_via_project_id") REFERENCES "public"."projects"("id") ON DELETE SET NULL;
 
 ALTER TABLE ONLY "public"."bookings"
     ADD CONSTRAINT "bookings_lab_project_fkey" FOREIGN KEY ("lab_id", "project_id") REFERENCES "public"."labs"("id", "project_id");
@@ -3975,6 +4347,9 @@ ALTER TABLE ONLY "public"."kits"
 
 ALTER TABLE ONLY "public"."lab_groups"
     ADD CONSTRAINT "lab_groups_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE CASCADE;
+
+ALTER TABLE ONLY "public"."lab_groups"
+    ADD CONSTRAINT "lab_groups_shared_pool_id_fkey" FOREIGN KEY ("shared_pool_id") REFERENCES "public"."hardware_pools"("id") ON DELETE SET NULL;
 
 ALTER TABLE ONLY "public"."labs"
     ADD CONSTRAINT "labs_group_project_fkey" FOREIGN KEY ("lab_group_id", "project_id") REFERENCES "public"."lab_groups"("id", "project_id");
@@ -4018,6 +4393,24 @@ ALTER TABLE ONLY "public"."project_teams"
 ALTER TABLE ONLY "public"."session_series"
     ADD CONSTRAINT "session_series_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE CASCADE;
 
+ALTER TABLE ONLY "public"."session_series_shares"
+    ADD CONSTRAINT "session_series_shares_host_project_id_fkey" FOREIGN KEY ("host_project_id") REFERENCES "public"."projects"("id") ON DELETE CASCADE;
+
+ALTER TABLE ONLY "public"."session_series_shares"
+    ADD CONSTRAINT "session_series_shares_partner_project_id_fkey" FOREIGN KEY ("partner_project_id") REFERENCES "public"."projects"("id") ON DELETE CASCADE;
+
+ALTER TABLE ONLY "public"."session_series_shares"
+    ADD CONSTRAINT "session_series_shares_series_id_host_project_id_fkey" FOREIGN KEY ("series_id", "host_project_id") REFERENCES "public"."session_series"("id", "project_id") ON DELETE CASCADE;
+
+ALTER TABLE ONLY "public"."session_shares"
+    ADD CONSTRAINT "session_shares_host_project_id_fkey" FOREIGN KEY ("host_project_id") REFERENCES "public"."projects"("id") ON DELETE CASCADE;
+
+ALTER TABLE ONLY "public"."session_shares"
+    ADD CONSTRAINT "session_shares_partner_project_id_fkey" FOREIGN KEY ("partner_project_id") REFERENCES "public"."projects"("id") ON DELETE CASCADE;
+
+ALTER TABLE ONLY "public"."session_shares"
+    ADD CONSTRAINT "session_shares_session_id_host_project_id_fkey" FOREIGN KEY ("session_id", "host_project_id") REFERENCES "public"."sessions"("id", "project_id") ON DELETE CASCADE;
+
 ALTER TABLE ONLY "public"."sessions"
     ADD CONSTRAINT "sessions_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE CASCADE;
 
@@ -4059,13 +4452,21 @@ ALTER TABLE ONLY "public"."walkin_done"
 
 ALTER TABLE "public"."booking_members" ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "booking_members_read" ON "public"."booking_members" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) OR ("email" = "lower"(COALESCE(( SELECT ("auth"."jwt"() ->> 'email'::"text")), ''::"text"))) OR "public"."is_project_admin"("project_id") OR "public"."is_booking_owner"("booking_id") OR "public"."is_booking_member"("booking_id")));
+CREATE POLICY "booking_members_read" ON "public"."booking_members" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) OR ("email" = "lower"(COALESCE(( SELECT ("auth"."jwt"() ->> 'email'::"text")), ''::"text"))) OR "public"."is_project_admin"("project_id") OR "public"."is_booking_owner"("booking_id") OR "public"."is_booking_member"("booking_id") OR "public"."is_booking_shared_admin"("booking_id")));
 
 ALTER TABLE "public"."bookings" ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "bookings_own" ON "public"."bookings" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_project_admin"("project_id") OR "public"."is_booking_member"("id")));
+CREATE POLICY "bookings_own" ON "public"."bookings" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_project_admin"("project_id") OR (("booked_via_project_id" IS NOT NULL) AND "public"."is_project_admin"("booked_via_project_id")) OR "public"."is_booking_member"("id") OR (EXISTS ( SELECT 1
+   FROM "public"."turns" "t"
+  WHERE (("t"."id" = "bookings"."turn_id") AND "public"."is_shared_session_partner_admin"("t"."session_id"))))));
 
 ALTER TABLE "public"."email_usage" ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE "public"."hardware_pools" ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "hardware_pools_read" ON "public"."hardware_pools" FOR SELECT TO "authenticated" USING ((EXISTS ( SELECT 1
+   FROM "public"."lab_groups" "g"
+  WHERE (("g"."shared_pool_id" = "g"."id") AND ("public"."is_project_admin"("g"."project_id") OR "public"."can_read_project_schedule"("g"."project_id"))))));
 
 ALTER TABLE "public"."kit_loans" ENABLE ROW LEVEL SECURITY;
 
@@ -4085,13 +4486,13 @@ ALTER TABLE "public"."kits" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "kits_admin" ON "public"."kits" TO "authenticated" USING ("public"."is_project_admin"("project_id")) WITH CHECK ("public"."is_project_admin"("project_id"));
 
-CREATE POLICY "kits_read" ON "public"."kits" FOR SELECT TO "authenticated" USING ("public"."can_read_project_schedule"("project_id"));
+CREATE POLICY "kits_read" ON "public"."kits" FOR SELECT TO "authenticated" USING (("public"."can_read_project_schedule"("project_id") OR "public"."can_read_shared_project"("project_id")));
 
 ALTER TABLE "public"."lab_groups" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "lab_groups_admin" ON "public"."lab_groups" TO "authenticated" USING ("public"."is_project_admin"("project_id")) WITH CHECK ("public"."is_project_admin"("project_id"));
 
-CREATE POLICY "lab_groups_read" ON "public"."lab_groups" FOR SELECT TO "authenticated" USING ("public"."can_read_project_schedule"("project_id"));
+CREATE POLICY "lab_groups_read" ON "public"."lab_groups" FOR SELECT TO "authenticated" USING (("public"."can_read_project_schedule"("project_id") OR "public"."can_read_shared_project"("project_id")));
 
 ALTER TABLE "public"."labs" ENABLE ROW LEVEL SECURITY;
 
@@ -4161,23 +4562,41 @@ ALTER TABLE "public"."session_series" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "session_series_admin" ON "public"."session_series" TO "authenticated" USING ("public"."is_project_admin"("project_id")) WITH CHECK ("public"."is_project_admin"("project_id"));
 
+ALTER TABLE "public"."session_series_shares" ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "session_series_shares_delete" ON "public"."session_series_shares" FOR DELETE TO "authenticated" USING (("public"."is_project_admin"("host_project_id") OR "public"."is_project_admin"("partner_project_id")));
+
+CREATE POLICY "session_series_shares_read" ON "public"."session_series_shares" FOR SELECT TO "authenticated" USING (("public"."is_project_admin"("host_project_id") OR "public"."is_project_admin"("partner_project_id")));
+
+CREATE POLICY "session_series_shares_write" ON "public"."session_series_shares" FOR INSERT TO "authenticated" WITH CHECK (("public"."is_project_admin"("host_project_id") AND "public"."is_project_admin"("partner_project_id")));
+
+ALTER TABLE "public"."session_shares" ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "session_shares_delete" ON "public"."session_shares" FOR DELETE TO "authenticated" USING (("public"."is_project_admin"("host_project_id") OR "public"."is_project_admin"("partner_project_id")));
+
+CREATE POLICY "session_shares_read" ON "public"."session_shares" FOR SELECT TO "authenticated" USING (("public"."can_read_project_schedule"("partner_project_id") OR "public"."is_project_admin"("host_project_id") OR "public"."is_project_admin"("partner_project_id")));
+
+CREATE POLICY "session_shares_write" ON "public"."session_shares" FOR INSERT TO "authenticated" WITH CHECK (("public"."is_project_admin"("host_project_id") AND "public"."is_project_admin"("partner_project_id")));
+
 ALTER TABLE "public"."sessions" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "sessions_admin" ON "public"."sessions" TO "authenticated" USING ("public"."is_project_admin"("project_id")) WITH CHECK ("public"."is_project_admin"("project_id"));
 
-CREATE POLICY "sessions_read" ON "public"."sessions" FOR SELECT TO "authenticated" USING ("public"."can_read_project_schedule"("project_id"));
+CREATE POLICY "sessions_read" ON "public"."sessions" FOR SELECT TO "authenticated" USING (("public"."can_read_project_schedule"("project_id") OR "public"."can_read_shared_session"("id")));
 
 ALTER TABLE "public"."turns" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "turns_admin" ON "public"."turns" TO "authenticated" USING ("public"."is_project_admin"("project_id")) WITH CHECK ("public"."is_project_admin"("project_id"));
 
-CREATE POLICY "turns_read" ON "public"."turns" FOR SELECT TO "authenticated" USING ("public"."can_read_project_schedule"("project_id"));
+CREATE POLICY "turns_read" ON "public"."turns" FOR SELECT TO "authenticated" USING (("public"."can_read_project_schedule"("project_id") OR "public"."can_read_shared_session"("session_id")));
 
 ALTER TABLE "public"."waitlist" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "waitlist_own_delete" ON "public"."waitlist" FOR DELETE TO "authenticated" USING (("user_id" = ( SELECT "auth"."uid"() AS "uid")));
 
-CREATE POLICY "waitlist_own_insert" ON "public"."waitlist" FOR INSERT TO "authenticated" WITH CHECK ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."can_participate_in_project"("project_id")));
+CREATE POLICY "waitlist_own_insert" ON "public"."waitlist" FOR INSERT TO "authenticated" WITH CHECK ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("public"."can_participate_in_project"("project_id") OR (("session_id" IS NOT NULL) AND (EXISTS ( SELECT 1
+   FROM "public"."session_shares" "sh"
+  WHERE (("sh"."session_id" = "waitlist"."session_id") AND "public"."can_participate_in_project"("sh"."partner_project_id"))))))));
 
 CREATE POLICY "waitlist_own_read" ON "public"."waitlist" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_project_admin"("project_id")));
 
@@ -4199,6 +4618,9 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 REVOKE ALL ON FUNCTION "public"."_assign_letter"("p_turn_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."_assign_letter"("p_turn_id" "uuid") TO "service_role";
 
+REVOKE ALL ON FUNCTION "public"."_check_shared_pool_capacity"("p_lab_group_id" "uuid", "p_turn_id" "uuid", "p_starts_at" timestamp with time zone, "p_ends_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."_check_shared_pool_capacity"("p_lab_group_id" "uuid", "p_turn_id" "uuid", "p_starts_at" timestamp with time zone, "p_ends_at" timestamp with time zone) TO "service_role";
+
 REVOKE ALL ON FUNCTION "public"."_email_allowed_in_project"("p_project_id" "uuid", "p_email" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."_email_allowed_in_project"("p_project_id" "uuid", "p_email" "text") TO "service_role";
 
@@ -4216,6 +4638,9 @@ GRANT ALL ON FUNCTION "public"."_index_letter"("p_index" integer) TO "service_ro
 
 REVOKE ALL ON FUNCTION "public"."_letter_index"("p_letter" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."_letter_index"("p_letter" "text") TO "service_role";
+
+REVOKE ALL ON FUNCTION "public"."_pool_free_units"("p_lab_group_id" "uuid", "p_starts_at" timestamp with time zone, "p_ends_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."_pool_free_units"("p_lab_group_id" "uuid", "p_starts_at" timestamp with time zone, "p_ends_at" timestamp with time zone) TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."_require_bookable"("p_project_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."_require_bookable"("p_project_id" "uuid") TO "service_role";
@@ -4255,21 +4680,21 @@ REVOKE ALL ON FUNCTION "public"."availability"("p_lab_id" "uuid", "p_from" times
 GRANT ALL ON FUNCTION "public"."availability"("p_lab_id" "uuid", "p_from" timestamp with time zone, "p_to" timestamp with time zone) TO "service_role";
 GRANT ALL ON FUNCTION "public"."availability"("p_lab_id" "uuid", "p_from" timestamp with time zone, "p_to" timestamp with time zone) TO "authenticated";
 
-REVOKE ALL ON FUNCTION "public"."book_group"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."book_group"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) TO "service_role";
-GRANT ALL ON FUNCTION "public"."book_group"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."book_group"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_via_project_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."book_group"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_via_project_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."book_group"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_via_project_id" "uuid") TO "authenticated";
 
-REVOKE ALL ON FUNCTION "public"."book_group_selected"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_kit_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."book_group_selected"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_kit_id" "uuid") TO "service_role";
-GRANT ALL ON FUNCTION "public"."book_group_selected"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_kit_id" "uuid") TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."book_group_selected"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_kit_id" "uuid", "p_via_project_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."book_group_selected"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_kit_id" "uuid", "p_via_project_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."book_group_selected"("p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_kit_id" "uuid", "p_via_project_id" "uuid") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."book_slot"("p_session_id" "uuid", "p_group_id" "uuid", "p_starts_at" timestamp with time zone, "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."book_slot"("p_session_id" "uuid", "p_group_id" "uuid", "p_starts_at" timestamp with time zone, "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."book_slot"("p_session_id" "uuid", "p_group_id" "uuid", "p_starts_at" timestamp with time zone, "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) TO "authenticated";
 
-REVOKE ALL ON FUNCTION "public"."book_turn"("p_turn_id" "uuid", "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."book_turn"("p_turn_id" "uuid", "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) TO "service_role";
-GRANT ALL ON FUNCTION "public"."book_turn"("p_turn_id" "uuid", "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean) TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."book_turn"("p_turn_id" "uuid", "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_via_project_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."book_turn"("p_turn_id" "uuid", "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_via_project_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."book_turn"("p_turn_id" "uuid", "p_lab_id" "uuid", "p_kind" "text", "p_seats" integer, "p_open" boolean, "p_via_project_id" "uuid") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."booking_owner_email"("p_booking_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."booking_owner_email"("p_booking_id" "uuid") TO "service_role";
@@ -4286,6 +4711,16 @@ REVOKE ALL ON FUNCTION "public"."can_read_project_schedule"("p_project_id" "uuid
 GRANT ALL ON FUNCTION "public"."can_read_project_schedule"("p_project_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."can_read_project_schedule"("p_project_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."can_read_project_schedule"("p_project_id" "uuid") TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."can_read_shared_project"("p_host_project_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_read_shared_project"("p_host_project_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."can_read_shared_project"("p_host_project_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."can_read_shared_project"("p_host_project_id" "uuid") TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."can_read_shared_session"("p_session_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_read_shared_session"("p_session_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."can_read_shared_session"("p_session_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."can_read_shared_session"("p_session_id" "uuid") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."cancel_booking"("p_booking_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."cancel_booking"("p_booking_id" "uuid") TO "service_role";
@@ -4335,6 +4770,10 @@ REVOKE ALL ON FUNCTION "public"."is_booking_owner"("p_booking_id" "uuid") FROM P
 GRANT ALL ON FUNCTION "public"."is_booking_owner"("p_booking_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."is_booking_owner"("p_booking_id" "uuid") TO "authenticated";
 
+REVOKE ALL ON FUNCTION "public"."is_booking_shared_admin"("p_booking_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."is_booking_shared_admin"("p_booking_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."is_booking_shared_admin"("p_booking_id" "uuid") TO "authenticated";
+
 REVOKE ALL ON FUNCTION "public"."is_platform_admin"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."is_platform_admin"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."is_platform_admin"() TO "authenticated";
@@ -4351,6 +4790,10 @@ GRANT ALL ON FUNCTION "public"."is_project_invited"("p_project_id" "uuid") TO "a
 REVOKE ALL ON FUNCTION "public"."is_project_team_member"("p_team_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."is_project_team_member"("p_team_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."is_project_team_member"("p_team_id" "uuid") TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."is_shared_session_partner_admin"("p_session_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."is_shared_session_partner_admin"("p_session_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."is_shared_session_partner_admin"("p_session_id" "uuid") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."join_booking_team"("p_booking_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."join_booking_team"("p_booking_id" "uuid") TO "service_role";
@@ -4373,9 +4816,13 @@ GRANT ALL ON FUNCTION "public"."keep_one_staff"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."kits_after_insert"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."kits_after_insert"() TO "service_role";
 
-REVOKE ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") TO "service_role";
-GRANT ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid") TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."link_hardware_groups"("p_group_a" "uuid", "p_group_b" "uuid", "p_total_units" integer, "p_pool_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."link_hardware_groups"("p_group_a" "uuid", "p_group_b" "uuid", "p_total_units" integer, "p_pool_name" "text") TO "service_role";
+GRANT ALL ON FUNCTION "public"."link_hardware_groups"("p_group_a" "uuid", "p_group_b" "uuid", "p_total_units" integer, "p_pool_name" "text") TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_via_project_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_via_project_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."move_booking"("p_booking_id" "uuid", "p_session_id" "uuid", "p_starts_at" timestamp with time zone, "p_letter" "text", "p_group_id" "uuid", "p_via_project_id" "uuid") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."my_home_dashboard"("p_user_id" "uuid", "p_email" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."my_home_dashboard"("p_user_id" "uuid", "p_email" "text") TO "service_role";
@@ -4436,6 +4883,9 @@ GRANT ALL ON FUNCTION "public"."rename_project_team"("p_team_id" "uuid", "p_name
 REVOKE ALL ON FUNCTION "public"."sessions_after_change"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."sessions_after_change"() TO "service_role";
 
+REVOKE ALL ON FUNCTION "public"."sessions_guard_booked_schedule"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."sessions_guard_booked_schedule"() TO "service_role";
+
 REVOKE ALL ON FUNCTION "public"."set_kit_available"("p_kit_id" "uuid", "p_available" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."set_kit_available"("p_kit_id" "uuid", "p_available" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."set_kit_available"("p_kit_id" "uuid", "p_available" boolean) TO "authenticated";
@@ -4451,9 +4901,17 @@ GRANT ALL ON FUNCTION "public"."set_session_cancelled"("p_session_id" "uuid", "p
 REVOKE ALL ON FUNCTION "public"."touch_updated_at"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."touch_updated_at"() TO "service_role";
 
+REVOKE ALL ON FUNCTION "public"."unlink_hardware_group"("p_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."unlink_hardware_group"("p_group_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."unlink_hardware_group"("p_group_id" "uuid") TO "authenticated";
+
 REVOKE ALL ON FUNCTION "public"."update_booking"("p_booking_id" "uuid", "p_seats" integer, "p_open" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."update_booking"("p_booking_id" "uuid", "p_seats" integer, "p_open" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."update_booking"("p_booking_id" "uuid", "p_seats" integer, "p_open" boolean) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."update_hardware_pool"("p_pool_id" "uuid", "p_name" "text", "p_total_units" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_hardware_pool"("p_pool_id" "uuid", "p_name" "text", "p_total_units" integer) TO "service_role";
+GRANT ALL ON FUNCTION "public"."update_hardware_pool"("p_pool_id" "uuid", "p_name" "text", "p_total_units" integer) TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."validate_included_group_ids"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."validate_included_group_ids"() TO "service_role";
@@ -4467,6 +4925,9 @@ GRANT ALL ON TABLE "public"."bookings" TO "service_role";
 GRANT ALL ON TABLE "public"."email_usage" TO "anon";
 GRANT ALL ON TABLE "public"."email_usage" TO "authenticated";
 GRANT ALL ON TABLE "public"."email_usage" TO "service_role";
+
+GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE "public"."hardware_pools" TO "authenticated";
+GRANT ALL ON TABLE "public"."hardware_pools" TO "service_role";
 
 GRANT ALL ON TABLE "public"."kit_loans" TO "anon";
 GRANT ALL ON TABLE "public"."kit_loans" TO "authenticated";
@@ -4516,6 +4977,12 @@ GRANT ALL ON TABLE "public"."rate_limits" TO "service_role";
 GRANT ALL ON TABLE "public"."session_series" TO "anon";
 GRANT ALL ON TABLE "public"."session_series" TO "authenticated";
 GRANT ALL ON TABLE "public"."session_series" TO "service_role";
+
+GRANT ALL ON TABLE "public"."session_series_shares" TO "authenticated";
+GRANT ALL ON TABLE "public"."session_series_shares" TO "service_role";
+
+GRANT ALL ON TABLE "public"."session_shares" TO "authenticated";
+GRANT ALL ON TABLE "public"."session_shares" TO "service_role";
 
 GRANT ALL ON TABLE "public"."sessions" TO "authenticated";
 GRANT ALL ON TABLE "public"."sessions" TO "service_role";

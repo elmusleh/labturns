@@ -1,4 +1,5 @@
 import "server-only";
+import { invalidateScheduleCache } from "@/lib/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getPublicSchedule } from "@/lib/public";
 import {
@@ -242,6 +243,28 @@ export async function materializeSeries(
   }
 
   const addedCount = inserted?.length ?? 0;
+  if (inserted && inserted.length > 0) {
+    // Propagate any series-level cross-lab shares onto newly materialized sessions.
+    const { data: seriesShares } = await admin
+      .from("session_series_shares")
+      .select("partner_project_id")
+      .eq("series_id", series.id);
+    if (seriesShares && seriesShares.length > 0) {
+      const shareRows = inserted.flatMap((s) =>
+        seriesShares.map((sh) => ({
+          session_id: s.id,
+          host_project_id: series.project_id,
+          partner_project_id: sh.partner_project_id,
+        })),
+      );
+      await admin
+        .from("session_shares")
+        .upsert(shareRows, { onConflict: "session_id,partner_project_id", ignoreDuplicates: true });
+      for (const sh of seriesShares) {
+        invalidateScheduleCache(sh.partner_project_id, { includeDirectory: true });
+      }
+    }
+  }
   const lastDate = dates[dates.length - 1];
   const nextWatermark =
     !series.last_generated_date || lastDate > series.last_generated_date

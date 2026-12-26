@@ -92,13 +92,12 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
       .eq("project_id", project.id),
     supabase
       .from("bookings").select("id, turns!inner(ends_at)")
-      .eq("user_id", user.id).eq("project_id", project.id).eq("status", "cancelled").in("cancel_reason", ["admin", "kit_unavailable", "session_cancelled"])
+      .eq("user_id", user.id).or(`project_id.eq.${project.id},booked_via_project_id.eq.${project.id}`).eq("status", "cancelled").in("cancel_reason", ["admin", "kit_unavailable", "session_cancelled"])
       .gt("turns.ends_at", nowIso),
     supabase
       .from("booking_members")
-      .select("booking_id, bookings!inner(id, project_id, status, cancel_reason, turns!inner(ends_at))")
+      .select("booking_id, bookings!inner(id, project_id, booked_via_project_id, status, cancel_reason, turns!inner(ends_at))")
       .eq("email", myEmailLower)
-      .eq("bookings.project_id", project.id)
       .eq("bookings.status", "cancelled")
       .in("bookings.cancel_reason", ["admin", "kit_unavailable", "session_cancelled"])
       .gt("bookings.turns.ends_at", nowIso),
@@ -121,7 +120,9 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
   ]);
   const staffCancelledIds = [...new Set([
     ...(staffCancelled ?? []).map((r) => r.id),
-    ...(teammateCancelled ?? []).map((r) => r.booking_id),
+    ...((teammateCancelled ?? []) as unknown as { booking_id: string; bookings: { project_id: string; booked_via_project_id: string | null } | null }[])
+      .filter((r) => r.bookings?.project_id === project.id || r.bookings?.booked_via_project_id === project.id)
+      .map((r) => r.booking_id),
   ])];
 
   const requestableUnits: RequestableUnit[] = (availKits ?? []).map((k) => {

@@ -45,22 +45,35 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   const columns = parseExportColumns(url.searchParams.get("cols"), hasTeamUnit);
   const teamMode = parseTeamMode(url.searchParams.get("team"), hasTeamUnit);
 
-  let query = supabase
-    .from("bookings")
-    .select(
-      "id, kind, seats, open_to_join, admin_note, user_id, booking_members(email), team:project_teams(name), lab:labs(title), turn:turns!inner(session_id, starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
-    )
-    .eq("project_id", p.id)
-    .eq("status", "active");
+  const [{ data: ownSess }, { data: sharedSess }] = await Promise.all([
+    supabase.from("sessions").select("id").eq("project_id", p.id),
+    createAdminClient().from("session_shares").select("session_id").eq("partner_project_id", p.id),
+  ]);
+  const allowedSessionIds = new Set<string>([
+    ...(ownSess ?? []).map((s) => s.id),
+    ...(sharedSess ?? []).map((s) => s.session_id),
+  ]);
 
-  if (sessionId) {
-    // Scoped by project above, so another lab's session id simply returns nothing.
-    query = query.eq("turn.session_id", sessionId);
-  } else if (scope === "upcoming") {
-    query = query.gte("turn.ends_at", new Date().toISOString());
+  let data: unknown[] | null = [];
+  if (sessionId ? allowedSessionIds.has(sessionId) : allowedSessionIds.size > 0) {
+    let query = supabase
+      .from("bookings")
+      .select(
+        "id, kind, seats, open_to_join, admin_note, user_id, booking_members(email), team:project_teams(name), lab:labs(title), turn:turns!inner(session_id, starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
+      )
+      .eq("status", "active");
+
+    if (sessionId) {
+      query = query.eq("turn.session_id", sessionId);
+    } else {
+      query = query.in("turn.session_id", [...allowedSessionIds]);
+      if (scope === "upcoming") {
+        query = query.gte("turn.ends_at", new Date().toISOString());
+      }
+    }
+    const res = await query;
+    data = res.data;
   }
-
-  const { data } = await query;
 
   type RawRow = {
     kind: string;

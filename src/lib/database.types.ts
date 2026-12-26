@@ -51,17 +51,23 @@ isOneToOne: false
                   ]
                 },"bookings": {
                   Row: {
-                    "admin_note": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"created_at": string,"id": string,"kind": string,"lab_id": string | null,"open_to_join": boolean,"project_id": string,"reminded_at": string | null,"seats": number,"status": string,"team_id": string | null,"turn_id": string,"updated_at": string,"user_id": string | null
+                    "admin_note": string | null,"booked_via_project_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"created_at": string,"id": string,"kind": string,"lab_id": string | null,"open_to_join": boolean,"project_id": string,"reminded_at": string | null,"seats": number,"status": string,"team_id": string | null,"turn_id": string,"updated_at": string,"user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admin_note"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"created_at"?: string,"id"?: string,"kind": string,"lab_id"?: string | null,"open_to_join"?: boolean,"project_id": string,"reminded_at"?: string | null,"seats": number,"status"?: string,"team_id"?: string | null,"turn_id": string,"updated_at"?: string,"user_id"?: string | null
+                    "admin_note"?: string | null,"booked_via_project_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"created_at"?: string,"id"?: string,"kind": string,"lab_id"?: string | null,"open_to_join"?: boolean,"project_id": string,"reminded_at"?: string | null,"seats": number,"status"?: string,"team_id"?: string | null,"turn_id": string,"updated_at"?: string,"user_id"?: string | null
                   }
                   Update: {
-                    "admin_note"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"created_at"?: string,"id"?: string,"kind"?: string,"lab_id"?: string | null,"open_to_join"?: boolean,"project_id"?: string,"reminded_at"?: string | null,"seats"?: number,"status"?: string,"team_id"?: string | null,"turn_id"?: string,"updated_at"?: string,"user_id"?: string | null
+                    "admin_note"?: string | null,"booked_via_project_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"created_at"?: string,"id"?: string,"kind"?: string,"lab_id"?: string | null,"open_to_join"?: boolean,"project_id"?: string,"reminded_at"?: string | null,"seats"?: number,"status"?: string,"team_id"?: string | null,"turn_id"?: string,"updated_at"?: string,"user_id"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "bookings_booked_via_project_id_fkey"
+      columns: ["booked_via_project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "bookings_lab_project_fkey"
       columns: ["lab_id","project_id"]
 isOneToOne: false
@@ -97,6 +103,20 @@ isOneToOne: false
                   }
                   Update: {
                     "alerted_level"?: number,"auth_count"?: number,"day"?: string,"failed_count"?: number,"sent_count"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"hardware_pools": {
+                  Row: {
+                    "created_at": string,"created_by": string,"id": string,"name": string,"total_units": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by": string,"id"?: string,"name": string,"total_units": number
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string,"id"?: string,"name"?: string,"total_units"?: number
                   }
                   Relationships: [
                     
@@ -155,14 +175,14 @@ isOneToOne: false
                   ]
                 },"lab_groups": {
                   Row: {
-                    "allow_unit_choice": boolean,"booking_mode": string,"id": string,"max_team_size": number,"name": string,"note": string | null,"project_id": string,"seats_per_turn": number,"sort": number,"turns_needed": number
+                    "allow_unit_choice": boolean,"booking_mode": string,"id": string,"max_team_size": number,"name": string,"note": string | null,"project_id": string,"seats_per_turn": number,"shared_pool_id": string | null,"sort": number,"turns_needed": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "allow_unit_choice"?: boolean,"booking_mode"?: string,"id"?: string,"max_team_size"?: number,"name": string,"note"?: string | null,"project_id": string,"seats_per_turn"?: number,"sort"?: number,"turns_needed"?: number
+                    "allow_unit_choice"?: boolean,"booking_mode"?: string,"id"?: string,"max_team_size"?: number,"name": string,"note"?: string | null,"project_id": string,"seats_per_turn"?: number,"shared_pool_id"?: string | null,"sort"?: number,"turns_needed"?: number
                   }
                   Update: {
-                    "allow_unit_choice"?: boolean,"booking_mode"?: string,"id"?: string,"max_team_size"?: number,"name"?: string,"note"?: string | null,"project_id"?: string,"seats_per_turn"?: number,"sort"?: number,"turns_needed"?: number
+                    "allow_unit_choice"?: boolean,"booking_mode"?: string,"id"?: string,"max_team_size"?: number,"name"?: string,"note"?: string | null,"project_id"?: string,"seats_per_turn"?: number,"shared_pool_id"?: string | null,"sort"?: number,"turns_needed"?: number
                   }
                   Relationships: [
                     {
@@ -170,6 +190,12 @@ isOneToOne: false
       columns: ["project_id"]
 isOneToOne: false
       referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_groups_shared_pool_id_fkey"
+      columns: ["shared_pool_id"]
+isOneToOne: false
+      referencedRelation: "hardware_pools"
       referencedColumns: ["id"]
     }
                   ]
@@ -393,6 +419,70 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"session_series_shares": {
+                  Row: {
+                    "created_at": string,"host_project_id": string,"partner_project_id": string,"series_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"host_project_id": string,"partner_project_id": string,"series_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"host_project_id"?: string,"partner_project_id"?: string,"series_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "session_series_shares_host_project_id_fkey"
+      columns: ["host_project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "session_series_shares_partner_project_id_fkey"
+      columns: ["partner_project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "session_series_shares_series_id_host_project_id_fkey"
+      columns: ["series_id","host_project_id"]
+isOneToOne: false
+      referencedRelation: "session_series"
+      referencedColumns: ["id","project_id"]
+    }
+                  ]
+                },"session_shares": {
+                  Row: {
+                    "created_at": string,"host_project_id": string,"partner_project_id": string,"session_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"host_project_id": string,"partner_project_id": string,"session_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"host_project_id"?: string,"partner_project_id"?: string,"session_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "session_shares_host_project_id_fkey"
+      columns: ["host_project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "session_shares_partner_project_id_fkey"
+      columns: ["partner_project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "session_shares_session_id_host_project_id_fkey"
+      columns: ["session_id","host_project_id"]
+isOneToOne: false
+      referencedRelation: "sessions"
+      referencedColumns: ["id","project_id"]
+    }
+                  ]
                 },"sessions": {
                   Row: {
                     "cancelled": boolean,"contact": string | null,"ends_at": string,"gap_minutes": number,"id": string,"included_group_ids": (string)[] | null,"kind": string,"max_people": number | null,"note": string | null,"project_id": string,"room": string | null,"series_id": string | null,"series_occurrence_date": string | null,"starts_at": string,"title": string | null,"turn_minutes": number | null
@@ -524,6 +614,9 @@ isOneToOne: false
             "_assign_letter":
 { Args: { "p_turn_id": string }; Returns: string
                            },
+"_check_shared_pool_capacity":
+{ Args: { "p_ends_at": string,"p_lab_group_id": string,"p_starts_at": string,"p_turn_id": string }; Returns: undefined
+                           },
 "_email_allowed_in_project":
 { Args: { "p_email": string,"p_project_id": string }; Returns: string
                            },
@@ -541,6 +634,9 @@ isOneToOne: false
                            },
 "_letter_index":
 { Args: { "p_letter": string }; Returns: number
+                           },
+"_pool_free_units":
+{ Args: { "p_ends_at": string,"p_lab_group_id": string,"p_starts_at": string }; Returns: number
                            },
 "_require_bookable":
 { Args: { "p_project_id": string }; Returns: undefined
@@ -582,16 +678,16 @@ isOneToOne: false
             }[]
                            },
 "book_group":
-{ Args: { "p_group_id": string,"p_kind": string,"p_letter": string,"p_open"?: boolean,"p_seats"?: number,"p_session_id": string,"p_starts_at": string }; Returns: string
+{ Args: { "p_group_id": string,"p_kind": string,"p_letter": string,"p_open"?: boolean,"p_seats"?: number,"p_session_id": string,"p_starts_at": string,"p_via_project_id"?: string }; Returns: string
                            },
 "book_group_selected":
-{ Args: { "p_group_id": string,"p_kind": string,"p_kit_id"?: string,"p_letter": string,"p_open"?: boolean,"p_seats"?: number,"p_session_id": string,"p_starts_at": string }; Returns: string
+{ Args: { "p_group_id": string,"p_kind": string,"p_kit_id"?: string,"p_letter": string,"p_open"?: boolean,"p_seats"?: number,"p_session_id": string,"p_starts_at": string,"p_via_project_id"?: string }; Returns: string
                            },
 "book_slot":
 { Args: { "p_group_id": string,"p_kind": string,"p_lab_id": string,"p_open"?: boolean,"p_seats"?: number,"p_session_id": string,"p_starts_at": string }; Returns: string
                            },
 "book_turn":
-{ Args: { "p_kind": string,"p_lab_id": string,"p_open"?: boolean,"p_seats"?: number,"p_turn_id": string }; Returns: string
+{ Args: { "p_kind": string,"p_lab_id": string,"p_open"?: boolean,"p_seats"?: number,"p_turn_id": string,"p_via_project_id"?: string }; Returns: string
                            },
 "booking_owner_email":
 { Args: { "p_booking_id": string }; Returns: string
@@ -601,6 +697,12 @@ isOneToOne: false
                            },
 "can_read_project_schedule":
 { Args: { "p_project_id": string }; Returns: boolean
+                           },
+"can_read_shared_project":
+{ Args: { "p_host_project_id": string }; Returns: boolean
+                           },
+"can_read_shared_session":
+{ Args: { "p_session_id": string }; Returns: boolean
                            },
 "cancel_booking":
 { Args: { "p_booking_id": string }; Returns: {
@@ -641,6 +743,9 @@ isOneToOne: false
 "is_booking_owner":
 { Args: { "p_booking_id": string }; Returns: boolean
                            },
+"is_booking_shared_admin":
+{ Args: { "p_booking_id": string }; Returns: boolean
+                           },
 "is_platform_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -653,6 +758,9 @@ isOneToOne: false
 "is_project_team_member":
 { Args: { "p_team_id": string }; Returns: boolean
                            },
+"is_shared_session_partner_admin":
+{ Args: { "p_session_id": string }; Returns: boolean
+                           },
 "join_booking_team":
 { Args: { "p_booking_id": string }; Returns: string
                            },
@@ -662,8 +770,11 @@ isOneToOne: false
 "join_project_team":
 { Args: { "p_code": string,"p_project_id": string }; Returns: string
                            },
+"link_hardware_groups":
+{ Args: { "p_group_a": string,"p_group_b": string,"p_pool_name"?: string,"p_total_units"?: number }; Returns: string
+                           },
 "move_booking":
-{ Args: { "p_booking_id": string,"p_group_id": string,"p_letter": string,"p_session_id": string,"p_starts_at": string }; Returns: string
+{ Args: { "p_booking_id": string,"p_group_id": string,"p_letter": string,"p_session_id": string,"p_starts_at": string,"p_via_project_id"?: string }; Returns: string
                            },
 "my_home_dashboard":
 { Args: { "p_email": string,"p_user_id": string }; Returns: Json
@@ -685,7 +796,7 @@ isOneToOne: false
                            },
 "public_schedule":
 { Args: { "p_from"?: string,"p_project_id": string,"p_to"?: string }; Returns: {
-              "booking_mode": string,"closed": boolean,"ends_at": string,"kit_available": boolean,"kit_label": string,"lab_group": string,"lab_group_id": string,"lab_group_sort": number,"letter": string,"max_team_size": number,"seats_taken": number,"seats_total": number,"session_contact": string,"session_ends_at": string,"session_id": string,"session_kind": string,"session_max_people": number,"session_note": string,"session_room": string,"session_starts_at": string,"session_title": string,"starts_at": string,"turn_id": string
+              "booking_mode": string,"closed": boolean,"ends_at": string,"host_project_id": string,"host_project_label": string,"kit_available": boolean,"kit_label": string,"lab_group": string,"lab_group_id": string,"lab_group_sort": number,"letter": string,"max_team_size": number,"pool_free_units": number,"seats_taken": number,"seats_total": number,"session_contact": string,"session_ends_at": string,"session_id": string,"session_kind": string,"session_max_people": number,"session_note": string,"session_room": string,"session_starts_at": string,"session_title": string,"starts_at": string,"turn_id": string
             }[]
                            },
 "public_staff_contacts":
@@ -729,8 +840,14 @@ isOneToOne: false
               "booking_id": string,"turn_starts_at": string,"user_id": string
             }[]
                            },
+"unlink_hardware_group":
+{ Args: { "p_group_id": string }; Returns: undefined
+                           },
 "update_booking":
 { Args: { "p_booking_id": string,"p_open": boolean,"p_seats": number }; Returns: undefined
+                           },
+"update_hardware_pool":
+{ Args: { "p_name": string,"p_pool_id": string,"p_total_units": number }; Returns: undefined
                            }
           }
           Enums: {

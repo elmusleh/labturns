@@ -52,14 +52,25 @@ export default async function AdminTableCardsPage({ searchParams }: PageProps<"/
   ]);
 
   const tz = project.timezone;
-  const { data: sessionsData } = await supabase
-    .from("sessions")
-    .select("id, starts_at, ends_at, kind, room, cancelled")
-    .eq("project_id", project.id)
-    .eq("cancelled", false)
-    .order("starts_at");
+  const [{ data: sessionsData }, { data: sharedData }] = await Promise.all([
+    supabase
+      .from("sessions")
+      .select("id, starts_at, ends_at, kind, room, cancelled")
+      .eq("project_id", project.id)
+      .eq("cancelled", false)
+      .order("starts_at"),
+    createAdminClient()
+      .from("session_shares")
+      .select("session:sessions!session_shares_session_id_host_project_id_fkey(id, starts_at, ends_at, kind, room, cancelled)")
+      .eq("partner_project_id", project.id),
+  ]);
 
-  const sessions = sessionsData ?? [];
+  const sharedSessions = ((sharedData ?? []) as unknown as {
+    session: { id: string; starts_at: string; ends_at: string; kind: string; room: string | null; cancelled: boolean } | null;
+  }[])
+    .map((r) => r.session)
+    .filter((s): s is NonNullable<typeof s> => s !== null && !s.cancelled);
+  const sessions = [...(sessionsData ?? []), ...sharedSessions].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const nowMs = requestTime();
   const upcoming = sessions.filter((s) => Date.parse(s.ends_at) > nowMs);
 
@@ -89,7 +100,6 @@ export default async function AdminTableCardsPage({ searchParams }: PageProps<"/
       .select(
         "id, starts_at, ends_at, letter, kit:kits(id, label, available, lab_group:lab_groups(name, seats_per_turn, sort)), bookings(id, kind, seats, status, user_id, admin_note, booking_members(email))",
       )
-      .eq("project_id", project.id)
       .eq("session_id", selectedSession.id)
       .order("starts_at");
 

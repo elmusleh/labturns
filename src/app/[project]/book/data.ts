@@ -168,7 +168,7 @@ export const getMyAllBookings = cache(async (nowMs = Date.now()): Promise<{ upco
   const { data } = await supabase
     .from("bookings")
     .select(MY_SELECT)
-    .eq("project_id", project.id)
+    .or(`project_id.eq.${project.id},booked_via_project_id.eq.${project.id}`)
     .eq("status", "active");
   const mine = filterOwnOrTeammate((data ?? []) as unknown as BookingQueryRow[], user.id, email)
     .map((b) => toMyBooking(b, user.id, email))
@@ -196,7 +196,7 @@ export async function getRecentTeammates(projectId: string, userId: string): Pro
   const { data } = await supabase
     .from("bookings")
     .select("id, created_at, booking_members(email)")
-    .eq("project_id", projectId)
+    .or(`project_id.eq.${projectId},booked_via_project_id.eq.${projectId}`)
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(10);

@@ -374,4 +374,218 @@ run("multiple projects (database)", () => {
     expect((await service.from("bookings").select("id", { count: "exact", head: true }).eq("project_id", A)).count).toBe(aBefore);
     expect((await service.from("projects").select("status, purged_at").eq("id", B).single()).data).toMatchObject({ status: "archived" });
   });
+
+  it("blocks editing session schedule times once a booking exists (atomic Postgres guard)", async () => {
+    const student = await makeUser("guard-stu");
+    const { data: sess } = await service
+      .from("sessions")
+      .insert({
+        project_id: A,
+        starts_at: "2097-04-10T08:00:00Z",
+        ends_at: "2097-04-10T10:00:00Z",
+        kind: "optional",
+        turn_minutes: 60,
+        gap_minutes: 0,
+      })
+      .select("id")
+      .single();
+    try {
+      // Unbooked session can change time cleanly.
+      const okEdit = await service
+        .from("sessions")
+        .update({ starts_at: "2097-04-10T09:00:00Z", ends_at: "2097-04-10T11:00:00Z" })
+        .eq("id", sess!.id);
+      expect(okEdit.error).toBeNull();
+
+      const { data: turn } = await service.from("turns").select("id").eq("session_id", sess!.id).limit(1).single();
+      const booked = await student.client.rpc("book_turn", { p_turn_id: turn!.id, p_lab_id: null as unknown as string, p_kind: "solo" });
+      expect(booked.error).toBeNull();
+
+      // Once booked, changing starts_at/ends_at/turn_minutes is rejected atomically in Postgres.
+      const blocked = await service
+        .from("sessions")
+        .update({ starts_at: "2097-04-10T10:00:00Z", ends_at: "2097-04-10T12:00:00Z" })
+        .eq("id", sess!.id);
+      expect(blocked.error?.message).toContain("session_has_bookings");
+
+      // Non-schedule metadata updates (e.g. room) still succeed cleanly.
+      const metaOk = await service.from("sessions").update({ room: "Room C120" }).eq("id", sess!.id);
+      expect(metaOk.error).toBeNull();
+    } finally {
+      if (sess) await service.from("sessions").delete().eq("id", sess.id);
+    }
+  });
+
+  it("shares an optional session across two labs with partner access rules, and enforces cross-lab hardware pool limits", async () => {
+    const sharedAdmin = await makeUser("sh-adm");
+    const studentHost = await makeUser("sh-host");
+    const studentPartner = await makeUser("sh-part");
+    const studentPool = await makeUser("sh-pool");
+
+    // Create two fresh labs: Host (invite-only for studentHost) and Partner (invite-only for studentPartner).
+    const { data: hostLab } = await service
+      .from("projects")
+      .insert({
+        project_slug: `host-${tag}`,
+        course_name: "Host Course",
+        course_code: "HOST",
+        status: "open",
+        access_mode: "invite_only",
+        allowed_domains: [],
+        delete_after: "2099-01-01",
+      })
+      .select("id")
+      .single();
+    const { data: partnerLab } = await service
+      .from("projects")
+      .insert({
+        project_slug: `partner-${tag}`,
+        course_name: "Partner Course",
+        course_code: "PART",
+        status: "open",
+        access_mode: "invite_only",
+        allowed_domains: [],
+        delete_after: "2099-01-01",
+      })
+      .select("id")
+      .single();
+    created.push(hostLab!.id, partnerLab!.id);
+
+    await service.from("project_staff").insert([
+      { project_id: hostLab!.id, email: sharedAdmin.email },
+      { project_id: partnerLab!.id, email: sharedAdmin.email },
+    ]);
+    await service.from("project_allowlist").insert([
+      { project_id: hostLab!.id, email: studentHost.email },
+      { project_id: partnerLab!.id, email: studentPartner.email },
+      { project_id: partnerLab!.id, email: studentPool.email },
+    ]);
+
+    // 1 physical robot represented in both labs (1 unit each, linked into a 1-unit shared pool).
+    const { data: gHost } = await service
+      .from("lab_groups")
+      .insert({ project_id: hostLab!.id, name: "Tumbller", seats_per_turn: 1, booking_mode: "solo" })
+      .select("id")
+      .single();
+    const { data: gPartner } = await service
+      .from("lab_groups")
+      .insert({ project_id: partnerLab!.id, name: "Tumbller", seats_per_turn: 1, booking_mode: "solo" })
+      .select("id")
+      .single();
+    await service.from("kits").insert([
+      { project_id: hostLab!.id, lab_group_id: gHost!.id, label: "Tumbller 1" },
+      { project_id: partnerLab!.id, lab_group_id: gPartner!.id, label: "Tumbller 1" },
+    ]);
+
+    // Host creates an Official session (NOT shared) and an Optional session (SHARED with Partner).
+    const { data: hostOfficial } = await service
+      .from("sessions")
+      .insert({
+        project_id: hostLab!.id,
+        starts_at: "2097-05-10T10:00:00Z",
+        ends_at: "2097-05-10T12:00:00Z",
+        kind: "official",
+        turn_minutes: 120,
+      })
+      .select("id")
+      .single();
+    const { data: hostOptional } = await service
+      .from("sessions")
+      .insert({
+        project_id: hostLab!.id,
+        starts_at: "2097-05-11T10:00:00Z",
+        ends_at: "2097-05-11T12:00:00Z",
+        kind: "optional",
+        turn_minutes: 120,
+      })
+      .select("id")
+      .single();
+    // Partner creates its own Official session overlapping Host's Official session!
+    const { data: partnerOverlap } = await service
+      .from("sessions")
+      .insert({
+        project_id: partnerLab!.id,
+        starts_at: "2097-05-10T10:30:00Z",
+        ends_at: "2097-05-10T12:30:00Z",
+        kind: "official",
+        turn_minutes: 120,
+      })
+      .select("id")
+      .single();
+
+    // Admin shares ONLY hostOptional with Partner.
+    const shareRes = await sharedAdmin.client.from("session_shares").insert({
+      session_id: hostOptional!.id,
+      host_project_id: hostLab!.id,
+      partner_project_id: partnerLab!.id,
+    });
+    expect(shareRes.error).toBeNull();
+
+    // Partner's public_schedule shows Partner's own session + Host's shared optional session, NOT Host's official session!
+    const { data: partnerSched } = await studentPartner.client.rpc("public_schedule", {
+      p_project_id: partnerLab!.id,
+      p_from: "2097-05-09T00:00:00Z",
+      p_to: "2097-05-15T00:00:00Z",
+    });
+    const partnerSessIds = new Set((partnerSched ?? []).map((r) => r.session_id));
+    expect(partnerSessIds.has(hostOptional!.id)).toBe(true);
+    expect(partnerSessIds.has(partnerOverlap!.id)).toBe(true);
+    expect(partnerSessIds.has(hostOfficial!.id)).toBe(false);
+    const sharedRow = (partnerSched ?? []).find((r) => r.session_id === hostOptional!.id);
+    expect(sharedRow?.host_project_label).toBe("HOST");
+
+    // Partner student is NOT invited to Host directly, so booking Host's optional directly fails with invite_required,
+    // while booking via Partner (p_via_project_id = partnerLab.id) succeeds and sets booked_via_project_id!
+    const { data: optTurn } = await service.from("turns").select("id").eq("session_id", hostOptional!.id).single();
+    const directDenied = await studentPartner.client.rpc("book_turn", {
+      p_turn_id: optTurn!.id,
+      p_lab_id: null as unknown as string,
+      p_kind: "solo",
+    });
+    expect(directDenied.error?.message).toBe("invite_required");
+
+    const viaPartnerOk = await studentPartner.client.rpc("book_turn", {
+      p_turn_id: optTurn!.id,
+      p_lab_id: null as unknown as string,
+      p_kind: "solo",
+      p_seats: 1,
+      p_open: true,
+      p_via_project_id: partnerLab!.id,
+    });
+    expect(viaPartnerOk.error).toBeNull();
+    const { data: bookedRow } = await service.from("bookings").select("project_id, booked_via_project_id").eq("id", viaPartnerOk.data!).single();
+    expect(bookedRow).toEqual({ project_id: hostLab!.id, booked_via_project_id: partnerLab!.id });
+
+    // Link Host & Partner Tumbller groups into a 1-unit shared physical hardware pool.
+    const poolRes = await sharedAdmin.client.rpc("link_hardware_groups", {
+      p_group_a: gHost!.id,
+      p_group_b: gPartner!.id,
+      p_total_units: 1,
+      p_pool_name: "Tumbller Pool",
+    });
+    expect(poolRes.error).toBeNull();
+
+    // Host student books the 1 physical Tumbller during 2097-05-10 10:00–12:00.
+    const { data: hostOffTurn } = await service.from("turns").select("id").eq("session_id", hostOfficial!.id).single();
+    expect(
+      (await studentHost.client.rpc("book_turn", { p_turn_id: hostOffTurn!.id, p_lab_id: null as unknown as string, p_kind: "solo" })).error,
+    ).toBeNull();
+
+    // Partner student trying to book Partner's overlapping 10:30–12:30 session is BLOCKED by the shared physical pool!
+    const { data: partnerOvTurn } = await service.from("turns").select("id").eq("session_id", partnerOverlap!.id).single();
+    const poolBlocked = await studentPool.client.rpc("book_turn", {
+      p_turn_id: partnerOvTurn!.id,
+      p_lab_id: null as unknown as string,
+      p_kind: "solo",
+    });
+    expect(poolBlocked.error?.message).toBe("shared_hardware_unavailable");
+
+    // Partner's public_schedule also reports pool_free_units = 0 during that overlapping slot.
+    const { data: schedAfterPool } = await studentPartner.client.rpc("public_schedule", {
+      p_project_id: partnerLab!.id,
+      p_from: "2097-05-10T00:00:00Z",
+      p_to: "2097-05-11T00:00:00Z",
+    });
+    expect(schedAfterPool?.[0]?.pool_free_units).toBe(0);
+  });
 });

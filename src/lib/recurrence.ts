@@ -301,27 +301,100 @@ export function dayMonthLabel(day: string): string {
   return `${d} ${MONTH_SHORT[m - 1]}`;
 }
 
+export type TurnSlotPreview = { start: string; end: string; minutes: number };
+
+function fmtMinutes(total: number): string {
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/**
+ * Computes the exact turn time ranges `_generate_turns` will create for a session window.
+ * Matches Postgres `public._generate_turns` 1-to-1 (including stretching the last turn to session end).
+ */
+export function previewTurnSlots(startTime: string, endTime: string, turnMinutes: number, gapMinutes = 0): TurnSlotPreview[] {
+  const [sh, sm] = startTime.split(":").map(Number);
+  const [eh, em] = endTime.split(":").map(Number);
+  if ([sh, sm, eh, em].some((n) => !Number.isFinite(n))) return [];
+  const start = sh * 60 + sm;
+  const end = eh * 60 + em;
+  if (end <= start || turnMinutes < 15) return [];
+
+  const slots: TurnSlotPreview[] = [];
+  let cur = start;
+  while (cur + turnMinutes <= end) {
+    let tEnd = cur + turnMinutes;
+    if (tEnd + gapMinutes + turnMinutes > end) tEnd = end;
+    slots.push({ start: fmtMinutes(cur), end: fmtMinutes(tEnd), minutes: tEnd - cur });
+    cur = tEnd + gapMinutes;
+  }
+  return slots;
+}
+
 /**
  * Computes how many turns `_generate_turns` will create for a session window.
  * Matches Postgres `public._generate_turns` 1-to-1 (including stretching the last turn to session end).
  */
 export function estimateTurnCount(startTime: string, endTime: string, turnMinutes: number, gapMinutes = 0): number {
+  return previewTurnSlots(startTime, endTime, turnMinutes, gapMinutes).length;
+}
+
+export type SessionTimeWarning = { code: "early_start" | "late_end" | "long_duration" | "whole_split"; message: string };
+
+/**
+ * Plain-English warnings for likely time-entry mistakes (e.g. typing 02:00 instead of 14:00)
+ * or >4h "Whole session" windows that split into multiple turns.
+ */
+export function sessionTimeWarnings(
+  startTime: string,
+  endTime: string,
+  turnMode: "whole" | "fixed",
+  turnMinutes: number,
+  gapMinutes = 0,
+): SessionTimeWarning[] {
   const [sh, sm] = startTime.split(":").map(Number);
   const [eh, em] = endTime.split(":").map(Number);
-  if ([sh, sm, eh, em].some((n) => !Number.isFinite(n))) return 0;
+  if ([sh, sm, eh, em].some((n) => !Number.isFinite(n))) return [];
   const start = sh * 60 + sm;
   const end = eh * 60 + em;
-  if (end <= start || turnMinutes < 15) return 0;
+  if (end <= start) return [];
 
-  let cur = start;
-  let count = 0;
-  while (cur + turnMinutes <= end) {
-    let tEnd = cur + turnMinutes;
-    if (tEnd + gapMinutes + turnMinutes > end) tEnd = end;
-    count += 1;
-    cur = tEnd + gapMinutes;
+  const warnings: SessionTimeWarning[] = [];
+  const duration = end - start;
+  const slots = previewTurnSlots(startTime, endTime, turnMinutes, gapMinutes);
+
+  if (start < 7 * 60) {
+    const pmSuggestion = sh >= 1 && sh <= 6 ? ` Did you mean ${fmtMinutes((sh + 12) * 60 + sm)} (${sh}:${String(sm).padStart(2, "0")} PM)?` : " Double-check 24-hour time.";
+    warnings.push({
+      code: "early_start",
+      message: `Starts at ${fmtMinutes(start)} (early morning).${pmSuggestion}`,
+    });
   }
-  return count;
+  if (end > 22 * 60) {
+    warnings.push({
+      code: "late_end",
+      message: `Ends at ${fmtMinutes(end)} (late evening) — double-check 24-hour time.`,
+    });
+  }
+  if (duration > 8 * 60) {
+    const hrs = Math.floor(duration / 60);
+    const mins = duration % 60;
+    const durLabel = mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+    warnings.push({
+      code: "long_duration",
+      message: `Unusually long session (${durLabel}, ${fmtMinutes(start)}–${fmtMinutes(end)}). Double-check start and end times.`,
+    });
+  }
+  if (turnMode === "whole" && duration > 240 && slots.length > 1) {
+    const ranges = slots.slice(0, 4).map((s) => `${s.start}–${s.end}`).join(", ");
+    warnings.push({
+      code: "whole_split",
+      message: `Turns cap at 4 hours (240 min), so "Whole session" splits this into ${slots.length} separate turns (${ranges}${slots.length > 4 ? ", …" : ""}).`,
+    });
+  }
+
+  return warnings;
 }
 
 

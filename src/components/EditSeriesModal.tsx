@@ -7,10 +7,11 @@ import { SubmitButton } from "@/components/SubmitButton";
 import type { HardwareOption } from "@/lib/hardware-selection";
 import {
   describeRecurrence,
-  estimateTurnCount,
   generateOccurrences,
   isoWeekday,
   monthlyNthLabel,
+  previewTurnSlots,
+  sessionTimeWarnings,
   type EndsType,
   type HolidayRange,
   type MonthlyMode,
@@ -78,6 +79,9 @@ type Props = {
   sessionTypes: string[];
   knownRooms: string[];
   hardwareGroups?: HardwareOption[];
+  /** Other labs this admin manages, offered for optional cross-lab session sharing. */
+  shareableLabs?: { id: string; label: string }[];
+  initialSharedLabIds?: string[];
   /** Staff suggested for the contact field ("Lab assistant · email"); any text still works. */
   contactSuggestions?: string[];
 };
@@ -103,6 +107,8 @@ export function EditSeriesModal({
   sessionTypes,
   knownRooms,
   hardwareGroups = [],
+  shareableLabs = [],
+  initialSharedLabIds = [],
   contactSuggestions = [],
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -156,6 +162,7 @@ export function EditSeriesModal({
   const [contact, setContact] = useState(series.contact ?? "");
   const [note, setNote] = useState(series.note ?? "");
   const [includedGroupIds, setIncludedGroupIds] = useState<string[] | null>(series.included_group_ids ?? null);
+  const [sharedLabIds, setSharedLabIds] = useState<string[]>(initialSharedLabIds);
   const [applyFuture, setApplyFuture] = useState(upcomingCount > 0);
 
   const addingCustomType = selectedType === ADD_NEW_TYPE;
@@ -167,7 +174,6 @@ export function EditSeriesModal({
 
   const sessionMinutes = Math.max(0, (Date.parse(`2000-01-01T${end}:00Z`) - Date.parse(`2000-01-01T${start}:00Z`)) / 60_000) || 0;
   const wholeSessionMin = Math.max(15, Math.min(240, Math.round(sessionMinutes) || 60));
-  const wholeCapped = turnMode === "whole" && sessionMinutes > 240;
   const effectiveTurnMin =
     turnMode === "whole"
       ? wholeSessionMin
@@ -177,10 +183,17 @@ export function EditSeriesModal({
   const submittedTurnMinutes = turnMode === "whole" ? String(wholeSessionMin) : turnVal;
   const effectiveGapMin = gapMode === "none" ? 0 : Math.max(0, Number(gapVal) || 0);
 
-  const turnCount = useMemo(
-    () => (!timeInvalid ? estimateTurnCount(start, end, effectiveTurnMin, effectiveGapMin) : 0),
+  const turnSlots = useMemo(
+    () => (!timeInvalid ? previewTurnSlots(start, end, effectiveTurnMin, effectiveGapMin) : []),
     [timeInvalid, start, end, effectiveTurnMin, effectiveGapMin],
   );
+  const turnCount = turnSlots.length;
+  const timeWarnings = useMemo(
+    () => (!timeInvalid ? sessionTimeWarnings(start, end, turnMode, effectiveTurnMin, effectiveGapMin) : []),
+    [timeInvalid, start, end, turnMode, effectiveTurnMin, effectiveGapMin],
+  );
+  const toggleSharedLab = (labId: string) =>
+    setSharedLabIds((prev) => (prev.includes(labId) ? prev.filter((id) => id !== labId) : [...prev, labId]));
 
   const rule: RecurrenceRule = useMemo(
     () => ({
@@ -244,6 +257,7 @@ export function EditSeriesModal({
     setContact(series.contact ?? "");
     setNote(series.note ?? "");
     setIncludedGroupIds(series.included_group_ids ?? null);
+    setSharedLabIds(initialSharedLabIds);
     setApplyFuture(upcomingCount > 0);
     dialog.current?.showModal();
     window.requestAnimationFrame(() => startInput.current?.focus());
@@ -294,6 +308,12 @@ export function EditSeriesModal({
           <input type="hidden" name="ends_type" value={endsType} />
           <input type="hidden" name="ends_on" value={endsType === "until" ? endsOn : ""} />
           <input type="hidden" name="ends_count" value={endsType === "count" ? String(endsCount) : ""} />
+          {shareableLabs.length > 0 && (
+            <>
+              <input type="hidden" name="shared_project_ids_present" value="1" />
+              <input type="hidden" name="shared_project_ids" value={sharedLabIds.join(",")} />
+            </>
+          )}
 
           <div className="flex items-start justify-between gap-3 border-b border-line bg-surface-muted/35 px-4 py-3.5 sm:px-6 sm:py-4">
             <div className="min-w-0">
@@ -388,10 +408,21 @@ export function EditSeriesModal({
               </div>
               {!timeInvalid && turnCount > 0 && (
                 <p className="muted text-xs tabular-nums">
-                  Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> per unit ({Math.round(effectiveTurnMin)} min
-                  {effectiveGapMin > 0 ? ` + ${effectiveGapMin} min break` : ""})
-                  {wholeCapped ? " · turns are capped at 4 hours (240 min)" : ""}
+                  Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> per unit (
+                  {turnSlots.slice(0, 5).map((s) => `${s.start}–${s.end}`).join(", ")}
+                  {turnSlots.length > 5 ? ", …" : ""})
+                  {effectiveGapMin > 0 ? ` · ${effectiveGapMin} min break` : ""}
                 </p>
+              )}
+              {timeWarnings.length > 0 && (
+                <div role="note" className="flex flex-col gap-1 rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
+                  <p className="font-semibold">Please double-check the session times:</p>
+                  <ul className="list-disc space-y-0.5 pl-4">
+                    {timeWarnings.map((w) => (
+                      <li key={w.code}>{w.message}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
 
@@ -553,6 +584,36 @@ export function EditSeriesModal({
                   onChange={setIncludedGroupIds}
                   subtitle="Choose which hardware options are available in this recurring schedule. Booked hardware on existing sessions is always preserved."
                 />
+              </div>
+            )}
+
+            {/* Section 3b: Optional cross-lab sharing */}
+            {shareableLabs.length > 0 && (
+              <div className="flex flex-col gap-2 border-t border-line pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="label text-xs">Share with other labs (optional)</span>
+                  {sharedLabIds.length > 0 && (
+                    <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
+                      Shared with {sharedLabIds.length}
+                    </span>
+                  )}
+                </div>
+                <p className="muted text-xs">
+                  New occurrences (and upcoming sessions when &ldquo;Also apply to upcoming&rdquo; is checked) will appear on the checked lab&apos;s schedule using this lab&apos;s hardware pool.
+                </p>
+                <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface-muted/35 p-3">
+                  {shareableLabs.map((lab) => (
+                    <label key={lab.id} className="flex cursor-pointer items-center gap-2.5 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={sharedLabIds.includes(lab.id)}
+                        onChange={() => toggleSharedLab(lab.id)}
+                        className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                      />
+                      <span className="min-w-0 truncate">{lab.label}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
             )}
 

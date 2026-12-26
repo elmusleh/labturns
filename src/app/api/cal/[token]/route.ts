@@ -32,7 +32,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
       .from("bookings")
       .select("id, seats, turn_id, turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name, booking_mode)))")
       .eq("user_id", payload.u)
-      .eq("project_id", payload.p)
+      .or(`project_id.eq.${payload.p},booked_via_project_id.eq.${payload.p}`)
       .eq("status", "active")
       .gt("turns.ends_at", nowIso),
     admin.rpc("emails_for_users", { p_ids: [payload.u] }),
@@ -42,9 +42,9 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
 
   const userEmail = (userLookup?.[0]?.email ?? "").toLowerCase();
   const [{ data: memberByUid }, { data: memberByEmail }] = await Promise.all([
-    admin.from("booking_members").select("booking_id").eq("project_id", payload.p).eq("user_id", payload.u),
+    admin.from("booking_members").select("booking_id").eq("user_id", payload.u),
     userEmail
-      ? admin.from("booking_members").select("booking_id").eq("project_id", payload.p).eq("email", userEmail)
+      ? admin.from("booking_members").select("booking_id").eq("email", userEmail)
       : Promise.resolve({ data: [] as { booking_id: string }[] }),
   ]);
   const memberBookingIds = [...new Set([...(memberByUid ?? []), ...(memberByEmail ?? [])].map((m) => m.booking_id))];
@@ -53,7 +53,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
         .from("bookings")
         .select("id, seats, turn_id, turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name, booking_mode)))")
         .in("id", memberBookingIds)
-        .eq("project_id", payload.p)
+        .or(`project_id.eq.${payload.p},booked_via_project_id.eq.${payload.p}`)
         .eq("status", "active")
         .gt("turns.ends_at", nowIso)
     : { data: [] };

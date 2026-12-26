@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth";
-import { invalidateScheduleCache } from "@/lib/cache";
 import { extractEmails, hasPlusAlias, isAllowedForProject } from "@/lib/domain";
 import { env } from "@/lib/env";
 import { getLabAccess } from "@/lib/public";
@@ -18,6 +17,7 @@ import {
   sendBookingConfirmation,
 } from "@/lib/notify";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { invalidateRelatedSchedules } from "@/lib/shared-labs";
 import { topUpSeriesForSession } from "@/lib/series";
 import { projectPath, rememberProject, requireProject } from "@/lib/project";
 
@@ -35,12 +35,25 @@ const safeReturn = async (v: FormDataEntryValue | null) => {
   return s.startsWith("/") && !s.startsWith("//") ? s : projectPath("/me");
 };
 
-/** The session must belong to the project in the URL, so a form from one project can't book another's. */
-async function sessionInProject(sessionId: string): Promise<boolean> {
+/** The session must belong to the project in the URL or be shared with it via session_shares. */
+async function resolveSessionProject(sessionId: string): Promise<{ ok: boolean; hostProjectId: string | null }> {
   const project = await requireProject();
   const supabase = await createClient();
-  const { count } = await supabase.from("sessions").select("id", { count: "exact", head: true }).eq("id", sessionId).eq("project_id", project.id);
-  return Boolean(count);
+  const { data: own } = await supabase
+    .from("sessions")
+    .select("project_id")
+    .eq("id", sessionId)
+    .eq("project_id", project.id)
+    .maybeSingle();
+  if (own) return { ok: true, hostProjectId: own.project_id };
+  const { data: shared } = await supabase
+    .from("session_shares")
+    .select("host_project_id")
+    .eq("session_id", sessionId)
+    .eq("partner_project_id", project.id)
+    .maybeSingle();
+  if (shared) return { ok: true, hostProjectId: shared.host_project_id };
+  return { ok: false, hostProjectId: null };
 }
 
 const bookingFields = z.object({
@@ -63,8 +76,10 @@ export async function bookGroup(formData: FormData) {
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
   const d = parsed.data;
-  if (!(await sessionInProject(d.sessionId))) redirect(await projectPath("/?error=turn_not_found"));
+  const sessionCheck = await resolveSessionProject(d.sessionId);
+  if (!sessionCheck.ok) redirect(await projectPath("/?error=turn_not_found"));
 
+  const project = await requireProject();
   const supabase = await createClient();
   const bookingArgs = {
     p_session_id: d.sessionId,
@@ -74,15 +89,15 @@ export async function bookGroup(formData: FormData) {
     p_kind: d.seats > 1 ? "team" : "solo",
     p_seats: d.seats,
     p_open: true,
+    p_via_project_id: project.id,
   };
   const result = d.kitId
     ? await supabase.rpc("book_group_selected", { ...bookingArgs, p_kit_id: d.kitId })
     : await supabase.rpc("book_group", bookingArgs);
   const { data: bookingId, error } = result;
   if (error) redirect(back(ret, { error: ruleCode(error) }));
-  const project = await requireProject();
   await rememberProject(project.id, user.id);
-  await clearMatchingWaitlist(user.id, project.id, d.hardwareId, d.sessionId, d.at);
+  await clearMatchingWaitlist(user.id, sessionCheck.hostProjectId ?? project.id, d.hardwareId, d.sessionId, d.at);
 
   // Optional teammate emails submitted during a team_unit booking.
   const rawTeammates = String(formData.get("teammates") ?? "").trim();
@@ -106,7 +121,11 @@ export async function bookGroup(formData: FormData) {
   }
 
   const added = await topUpSeriesForSession(d.sessionId);
-  invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
+  await invalidateRelatedSchedules(project.id, {
+    sessionId: d.sessionId,
+    labGroupId: d.hardwareId,
+    includeDirectory: added > 0,
+  });
   await sendBookingConfirmation(bookingId);
   const okCode =
     skippedTeammates > 0
@@ -125,8 +144,10 @@ export async function moveBooking(formData: FormData) {
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
   const d = parsed.data;
-  if (!(await sessionInProject(d.sessionId))) redirect(await projectPath("/?error=turn_not_found"));
+  const sessionCheck = await resolveSessionProject(d.sessionId);
+  if (!sessionCheck.ok) redirect(await projectPath("/?error=turn_not_found"));
 
+  const project = await requireProject();
   const supabase = await createClient();
   const { data: oldMembers } = await createAdminClient()
     .from("booking_members")
@@ -138,12 +159,16 @@ export async function moveBooking(formData: FormData) {
     p_starts_at: d.at,
     p_letter: d.letter,
     p_group_id: d.hardwareId,
+    p_via_project_id: project.id,
   });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
-  const project = await requireProject();
   const added = await topUpSeriesForSession(d.sessionId);
-  invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
-  await clearMatchingWaitlist(user.id, project.id, d.hardwareId, d.sessionId, d.at);
+  await invalidateRelatedSchedules(project.id, {
+    sessionId: d.sessionId,
+    labGroupId: d.hardwareId,
+    includeDirectory: added > 0,
+  });
+  await clearMatchingWaitlist(user.id, sessionCheck.hostProjectId ?? project.id, d.hardwareId, d.sessionId, d.at);
   const { data: carriedMembers } = bookingId
     ? await createAdminClient().from("booking_members").select("email").eq("booking_id", bookingId)
     : { data: [] };
@@ -176,7 +201,8 @@ export async function changeBookingUnit(formData: FormData) {
     p_kit_id: parsed.data.kitId,
   });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
-  invalidateScheduleCache((await requireProject()).id);
+  const project = await requireProject();
+  await invalidateRelatedSchedules(project.id);
   const { data: updated } = await supabase.from("bookings").select("turn_id").eq("id", parsed.data.bookingId).maybeSingle();
   redirect(updated ? await projectPath(`/book/turn/${updated.turn_id}?ok=unit_updated`) : back(ret, { ok: "unit_updated" }));
 }
@@ -207,7 +233,7 @@ export async function updateBooking(formData: FormData) {
     const sid = (before.turn as unknown as { session_id: string } | null)?.session_id;
     if (sid) added = await topUpSeriesForSession(sid);
   }
-  invalidateScheduleCache(project.id, { includeDirectory: added > 0 });
+  await invalidateRelatedSchedules(project.id, { includeDirectory: added > 0 });
   redirect(back(ret, { ok: "updated" }));
 }
 
@@ -221,9 +247,9 @@ export async function cancelBooking(formData: FormData) {
     .from("booking_members")
     .select("email")
     .eq("booking_id", id.data);
-  const { error } = await supabase.rpc("cancel_booking", { p_booking_id: id.data });
+  const { data: cancelledInfo, error } = await supabase.rpc("cancel_booking", { p_booking_id: id.data });
   if (error) redirect(back(ret, { error: ruleCode(error) }));
-  invalidateScheduleCache((await requireProject()).id);
+  await invalidateRelatedSchedules((await requireProject()).id, { sessionId: cancelledInfo?.[0]?.session_id ?? null });
   await Promise.all([
     notifyWaitlistForBooking(id.data, user.id),
     notifyTeammatesOfChange(
@@ -314,17 +340,22 @@ export async function joinWaitlist(formData: FormData) {
     if (!access.staff && !access.invited) redirect(back(ret, { error: "invite_required" }));
   }
   const supabase = await createClient();
-  // The hardware type (and session) must be this project's.
+  const sessionId = parsed.data.sessionId === "any" ? null : parsed.data.sessionId;
+  let targetProjectId = project.id;
+  if (sessionId) {
+    const sc = await resolveSessionProject(sessionId);
+    if (!sc.ok || !sc.hostProjectId) redirect(back(ret, { error: "unknown" }));
+    targetProjectId = sc.hostProjectId;
+  }
+
+  // The hardware type must belong to this project (or the host project of a shared session).
   const { data: ownHardware } = await supabase
     .from("lab_groups")
     .select("seats_per_turn")
     .eq("id", parsed.data.hardwareId)
-    .eq("project_id", project.id)
+    .eq("project_id", targetProjectId)
     .maybeSingle();
   if (!ownHardware) redirect(back(ret, { error: "unknown" }));
-
-  const sessionId = parsed.data.sessionId === "any" ? null : parsed.data.sessionId;
-  if (sessionId && !(await sessionInProject(sessionId))) redirect(back(ret, { error: "unknown" }));
 
   let slotStartsAt: string | null = null;
   if (sessionId && parsed.data.slotAt.trim()) {
@@ -336,7 +367,7 @@ export async function joinWaitlist(formData: FormData) {
 
   // Alerts only make sense for something that is actually full: refuse when seats are free or the hardware isn't offered.
   if (sessionId) {
-    const avail = await computeAvailableSeats(project.id, sessionId, parsed.data.hardwareId, slotStartsAt, project.timezone);
+    const avail = await computeAvailableSeats(targetProjectId, sessionId, parsed.data.hardwareId, slotStartsAt, project.timezone);
     if (!avail.offered) redirect(back(ret, { error: "waitlist_not_offered" }));
     if (avail.maxFree >= minSeats) redirect(back(ret, { error: "waitlist_seats_free" }));
   }
@@ -345,7 +376,7 @@ export async function joinWaitlist(formData: FormData) {
     .from("waitlist")
     .select("id")
     .eq("user_id", user.id)
-    .eq("project_id", project.id)
+    .eq("project_id", targetProjectId)
     .eq("lab_group_id", parsed.data.hardwareId);
   existingQuery = sessionId ? existingQuery.eq("session_id", sessionId) : existingQuery.is("session_id", null);
   existingQuery = slotStartsAt ? existingQuery.eq("slot_starts_at", slotStartsAt) : existingQuery.is("slot_starts_at", null);
@@ -355,7 +386,7 @@ export async function joinWaitlist(formData: FormData) {
     await supabase.from("waitlist").update({ min_seats: minSeats }).eq("id", existing.data.id);
   } else {
     const { error } = await supabase.from("waitlist").insert({
-      project_id: project.id,
+      project_id: targetProjectId,
       user_id: user.id,
       lab_group_id: parsed.data.hardwareId,
       session_id: sessionId,

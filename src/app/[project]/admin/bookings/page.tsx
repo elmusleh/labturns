@@ -44,7 +44,7 @@ type TurnWithBookings = {
   ends_at: string;
   letter: string | null;
   kit: { id: string; label: string; lab_group_id: string; available: boolean; lab_group: { name: string; seats_per_turn: number } | null } | null;
-  bookings: { id: string; kind: string; seats: number; open_to_join: boolean; status: string; user_id: string | null; admin_note: string | null; booking_members?: { id: string; email: string }[]; team?: { name: string } | null }[];
+  bookings: { id: string; project_id: string; booked_via_project_id: string | null; kind: string; seats: number; open_to_join: boolean; status: string; user_id: string | null; admin_note: string | null; booking_members?: { id: string; email: string }[]; team?: { name: string } | null }[];
 };
 
 const ALL_UPCOMING = "all-upcoming";
@@ -62,12 +62,17 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const perPage = parsePageSize(sp.perPage, prefs.bookingsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
-  const [{ data: sessionsData }, { data: groups }, { data: capReport }, { data: activeSeries }, { data: holidaysData }] = await Promise.all([
+  const adminClient = createAdminClient();
+  const [{ data: sessionsData }, { data: incomingSharesData }, { data: groups }, { data: capReport }, { data: activeSeries }, { data: holidaysData }] = await Promise.all([
     supabase
       .from("sessions")
       .select("id, starts_at, ends_at, kind, cancelled, max_people")
       .eq("project_id", settings.id)
       .order("starts_at"),
+    adminClient
+      .from("session_shares")
+      .select("session_id, host_project_id, host:projects!session_shares_host_project_id_fkey(course_code, course_name, term_label), session:sessions!session_shares_session_id_host_project_id_fkey(id, starts_at, ends_at, kind, cancelled, max_people)")
+      .eq("partner_project_id", settings.id),
     supabase.from("lab_groups").select("id, name, seats_per_turn, booking_mode, max_team_size, kits(id, available)").eq("project_id", settings.id).order("sort"),
     supabase.rpc("capacity_report", { p_project_id: settings.id }),
     supabase
@@ -102,7 +107,29 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const tightCount = capacitySummary.filter((g) => g.status === "tight").length;
 
   const tz = settings.timezone;
-  const sessions = sessionsData ?? [];
+  type AdminSessionItem = {
+    id: string;
+    starts_at: string;
+    ends_at: string;
+    kind: string;
+    cancelled: boolean;
+    max_people: number | null;
+    sharedFrom: string | null;
+  };
+  const sharedSessionsList: AdminSessionItem[] = ((incomingSharesData ?? []) as unknown as {
+    host: { course_code: string; course_name: string; term_label: string } | null;
+    session: { id: string; starts_at: string; ends_at: string; kind: string; cancelled: boolean; max_people: number | null } | null;
+  }[])
+    .filter((r) => Boolean(r.session))
+    .map((r) => ({
+      ...r.session!,
+      sharedFrom: r.host ? projectShortName(r.host) || r.host.course_name : "Shared lab",
+    }));
+  const ownSessionsList: AdminSessionItem[] = (sessionsData ?? []).map((s) => ({ ...s, sharedFrom: null }));
+  const sessions: AdminSessionItem[] = [...ownSessionsList, ...sharedSessionsList].sort((a, b) =>
+    a.starts_at.localeCompare(b.starts_at),
+  );
+  const allVisibleSessionIds = sessions.map((s) => s.id);
   const now = new Date();
   const nowIso = now.toISOString();
   const upcomingSessions = sessions.filter((s) => new Date(s.ends_at) > now);
@@ -139,9 +166,8 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       ? supabase
           .from("turns")
           .select(
-            "id, session_id, starts_at, ends_at, letter, kit:kits(id, label, lab_group_id, available, lab_group:lab_groups(name, seats_per_turn)), bookings(id, kind, seats, open_to_join, status, user_id, admin_note, team:project_teams(name), booking_members(id, email))",
+            "id, session_id, starts_at, ends_at, letter, kit:kits(id, label, lab_group_id, available, lab_group:lab_groups(name, seats_per_turn)), bookings(id, project_id, booked_via_project_id, kind, seats, open_to_join, status, user_id, admin_note, team:project_teams(name), booking_members(id, email))",
           )
-          .eq("project_id", settings.id)
           .in("session_id", targetSessionIds)
           .order("starts_at")
       : Promise.resolve({ data: [] }),
@@ -149,16 +175,17 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       ? supabase
           .from("turns")
           .select("session_id, starts_at, ends_at")
-          .eq("project_id", settings.id)
           .in("session_id", bookableUpcomingSessionIds)
           .gt("ends_at", nowIso)
           .order("starts_at")
       : Promise.resolve({ data: null }),
-    supabase
-      .from("bookings")
-      .select("turns!inner(session_id)")
-      .eq("project_id", settings.id)
-      .eq("status", "active"),
+    allVisibleSessionIds.length > 0
+      ? supabase
+          .from("bookings")
+          .select("turns!inner(session_id)")
+          .in("turns.session_id", allVisibleSessionIds)
+          .eq("status", "active")
+      : Promise.resolve({ data: [] }),
   ]);
 
   const upcomingSessionIdSet = new Set(upcomingSessions.map((s) => s.id));
@@ -174,6 +201,32 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
 
   const turns = (turnsData ?? []) as unknown as TurnWithBookings[];
   const activeHardware = (groups ?? []).filter((g) => ((g.kits as { available: boolean }[] | null) ?? []).some((k) => k.available));
+
+  // Resolve short labels for any other course participating in shared sessions (for course badges on bookings).
+  const otherCourseIds = [
+    ...new Set(
+      turns.flatMap((t) =>
+        t.bookings
+          .filter((b) => b.status === "active")
+          .map((b) => b.booked_via_project_id ?? b.project_id)
+          .filter((pid) => pid !== settings.id),
+      ),
+    ),
+  ];
+  const courseLabelById = new Map<string, string>();
+  if (otherCourseIds.length > 0) {
+    const { data: otherProjs } = await adminClient
+      .from("projects")
+      .select("id, course_code, course_name, term_label")
+      .in("id", otherCourseIds);
+    for (const p of otherProjs ?? []) {
+      courseLabelById.set(p.id, projectShortName(p) || p.course_name);
+    }
+  }
+  const bookingCourseTag = (b: { project_id: string; booked_via_project_id: string | null }) => {
+    const originId = b.booked_via_project_id ?? b.project_id;
+    return originId !== settings.id ? (courseLabelById.get(originId) ?? "Partner course") : null;
+  };
 
   // When searching, resolve all booked user emails so email filtering matches across all pages.
   // Otherwise, defer email lookup until after pagination so we only fetch emails for the visible page.
@@ -226,7 +279,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     slotsBySession.set(r.session_id, map);
   }
   const reserveSessions: ReserveSessionOption[] = upcomingSessions
-    .filter((s) => !s.cancelled && (slotsBySession.get(s.id)?.size ?? 0) > 0)
+    .filter((s) => !s.cancelled && !s.sharedFrom && (slotsBySession.get(s.id)?.size ?? 0) > 0)
     .map((s) => ({
       id: s.id,
       label: [
@@ -240,8 +293,8 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const reserveHardware = activeHardware.map((g) => ({ id: g.id, name: splitGroupName(g.name).name, seats: g.seats_per_turn }));
 
   type Slot = (typeof timeSlots)[number];
-  const sessionOptionLabel = (x: { starts_at: string; ends_at: string; kind: string; cancelled: boolean }) =>
-    `${formatShortDay(x.starts_at, tz)} ${formatRange(x.starts_at, x.ends_at, tz)}${sessionKindLabel(x.kind) ? ` · ${sessionKindLabel(x.kind)}` : ""}${x.cancelled ? " (cancelled)" : ""}`;
+  const sessionOptionLabel = (x: { starts_at: string; ends_at: string; kind: string; cancelled: boolean; sharedFrom?: string | null }) =>
+    `${formatShortDay(x.starts_at, tz)} ${formatRange(x.starts_at, x.ends_at, tz)}${sessionKindLabel(x.kind) ? ` · ${sessionKindLabel(x.kind)}` : ""}${x.sharedFrom ? ` · Shared (${x.sharedFrom})` : ""}${x.cancelled ? " (cancelled)" : ""}`;
   // Filter choices come from the bookings in the selected session(s).
   const bookedHardware = new Map<string, string>();
   const bookedKinds = new Set<string>();
@@ -327,6 +380,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     summary: string,
     recipientEmails: string[],
     moveOptions: MoveOption[],
+    isPast: boolean,
   ) => (
         <div className="flex shrink-0 items-center gap-1.5">
           {moveOptions.length > 0 && (
@@ -348,6 +402,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
             returnTo={ret}
             summary={summary}
             recipientEmails={recipientEmails}
+            isPast={isPast}
           />
         </div>
   );
@@ -425,6 +480,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       label: [
         `${formatShortDay(s.starts_at, tz)} ${formatRange(s.starts_at, s.ends_at, tz)}`,
         sessionKindLabel(s.kind),
+        s.sharedFrom ? `Shared (${s.sharedFrom})` : "",
       ]
         .filter(Boolean)
         .join(" · "),
@@ -742,6 +798,8 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                         const teammateList = b.booking_members ?? [];
                         const recipientEmails = [...new Set([studentEmail, ...teammateList.map((m) => m.email)].filter(Boolean))];
                         const teamTotal = teammateList.length > 0 ? 1 + teammateList.length : b.seats;
+                        const courseTag = bookingCourseTag(b);
+                        const isPastSlot = new Date(slot.end) <= now;
                         const summary = `${teammateList.length > 0 ? `Team (${teamTotal})` : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}${studentEmail ? ` · ${studentName ? `${studentName} (${studentEmail})` : studentEmail}` : b.kind === "reserved" ? " · reserved by staff" : ""}`;
                         const moveOptions = moveOptionsFor(slot, slotSession?.cancelled ?? false, t, b);
                         return (
@@ -757,7 +815,16 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                             <td className="max-w-[18rem] px-4 py-2.5">
                               {studentEmail ? (
                                 <div className="flex flex-col gap-0.5">
-                                  {b.team?.name && <span className="text-[11px] font-bold uppercase tracking-wide muted">{b.team.name}</span>}
+                                  {(b.team?.name || courseTag) && (
+                                    <span className="flex flex-wrap items-center gap-1.5">
+                                      {courseTag && (
+                                        <span className="rounded-full border border-accent/35 bg-accent-soft/75 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+                                          {courseTag}
+                                        </span>
+                                      )}
+                                      {b.team?.name && <span className="text-[11px] font-bold uppercase tracking-wide muted">{b.team.name}</span>}
+                                    </span>
+                                  )}
                                   {studentName && <span className="truncate font-semibold text-fg">{studentName}</span>}
                                   <a className="link truncate text-xs" href={`mailto:${studentEmail}`}>{studentEmail}</a>
                                   {teammateList.length > 0 && (
@@ -776,7 +843,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                               {teammateList.length > 0 ? `Team (${teamTotal})` : b.seats}
                             </td>
                             <td className="px-4 py-2.5">
-                              <div className="flex justify-end">{actionsFor(b, t, hw, summary, recipientEmails, moveOptions)}</div>
+                              <div className="flex justify-end">{actionsFor(b, t, hw, summary, recipientEmails, moveOptions, isPastSlot)}</div>
                             </td>
                           </tr>
                         );
@@ -825,6 +892,8 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                               const teammateList = b.booking_members ?? [];
                               const recipientEmails = [...new Set([studentEmail, ...teammateList.map((m) => m.email)].filter(Boolean))];
                               const teamTotal = teammateList.length > 0 ? 1 + teammateList.length : b.seats;
+                              const courseTag = bookingCourseTag(b);
+                              const isPastSlot = new Date(slot.end) <= now;
                               const summary = `${teammateList.length > 0 ? `Team (${teamTotal})` : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}${studentEmail ? ` · ${studentName ? `${studentName} (${studentEmail})` : studentEmail}` : b.kind === "reserved" ? " · reserved by staff" : ""}`;
                               const mailHref = studentEmail
                                 ? `mailto:${studentEmail}?subject=${encodeURIComponent(`${projectShortName(settings)} lab · Group ${t.letter ?? "?"} (${formatShortDay(slot.at, tz)}, ${formatRange(slot.at, slot.end, tz)})`)}`
@@ -839,6 +908,11 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                                         : `${b.seats} ${b.seats === 1 ? "student" : "students"}`}
                                       {b.kind === "reserved" ? ` · reserved by staff${b.admin_note ? ` (${b.admin_note})` : ""}` : ""}
                                     </span>
+                                    {courseTag && (
+                                      <span className="shrink-0 rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 text-[11px] font-semibold text-accent">
+                                        {courseTag}
+                                      </span>
+                                    )}
                                     {b.team?.name && <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold">{b.team.name}</span>}
                                     {mailHref && (
                                       <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
@@ -857,7 +931,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                                       </span>
                                     )}
                                   </div>
-                                  {actionsFor(b, t, hw, summary, recipientEmails, moveOptions)}
+                                  {actionsFor(b, t, hw, summary, recipientEmails, moveOptions, isPastSlot)}
                                 </li>
                               );
                             })}

@@ -47,6 +47,14 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
               {kindLabel}
             </span>
           )}
+          {d.sharedFrom && (
+            <span
+              title={`Shared session hosted by ${d.sharedFrom}`}
+              className="rounded-full border border-accent/35 bg-accent-soft/75 px-2.5 py-0.5 text-xs font-semibold text-accent"
+            >
+              Shared · {d.sharedFrom}
+            </span>
+          )}
           <span className="muted text-sm">
             {formatRange(d.sessionStart, d.sessionEnd, tz)}
             {d.room ? ` · ${d.room}` : ""}

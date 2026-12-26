@@ -30,6 +30,12 @@ export type ScheduleRow = {
   booking_mode?: BookingMode;
   /** Max team members (including primary booker) when booking_mode === "team_unit". */
   max_team_size?: number;
+  /** Host lab id (differs from viewed lab when this session is shared from another lab). */
+  host_project_id?: string | null;
+  /** Short label of the host lab when viewing a shared session in a partner lab; null for own sessions. */
+  host_project_label?: string | null;
+  /** Remaining physical units in a cross-lab shared hardware pool at this time; null if unpooled. */
+  pool_free_units?: number | null;
 };
 
 /** One hardware type at one time. */
@@ -102,6 +108,10 @@ export type ScheduleDay = {
   past: boolean;
   /** Bookable places left in times that haven't ended. */
   free: number;
+  /** Non-null when this session is hosted by a linked partner lab (e.g. "MRO-M-1"). */
+  sharedFrom?: string | null;
+  /** Host lab id for this session (used when loading host-side metadata like unit choices). */
+  hostProjectId?: string | null;
   slots: TimeSlot[];
 };
 
@@ -136,6 +146,7 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
   const inService = rows.filter((r) => r.kit_available);
 
   const hardware = new Map<string, HardwareAtTime>();
+  const poolCapByGroup = new Map<string, number>();
   for (const r of rows) {
     const { name, labs } = splitGroupName(r.lab_group);
     const mode: BookingMode = r.booking_mode ?? (r.seats_total === 1 ? "solo" : "seats");
@@ -155,7 +166,14 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
       h.units += 1;
       if (!r.letter && r.seats_taken === 0) h.unitsFree += 1;
     }
+    if (r.pool_free_units !== null && r.pool_free_units !== undefined) {
+      poolCapByGroup.set(r.lab_group_id, Math.max(0, r.pool_free_units));
+    }
     hardware.set(r.lab_group_id, h);
+  }
+  for (const [gid, poolFree] of poolCapByGroup) {
+    const h = hardware.get(gid);
+    if (h) h.unitsFree = Math.min(h.unitsFree, poolFree);
   }
 
   const booked = new Map(rows.filter((r) => r.letter).map((r) => [r.letter!, r]));
@@ -193,11 +211,12 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
 
   const taken = rows.reduce((n, r) => n + r.seats_taken, 0);
   // Capacity is the sum of every group's real size: booked groups keep theirs (at least their legacy
-  // taken count if hardware later shrank from a shared bench to 1/unit), empty ones use a free unit's.
-  const freeUnitSizes = inService.filter((r) => !r.letter && r.seats_taken === 0).map((r) => r.seats_total);
+  // taken count if hardware later shrank from a shared bench to 1/unit), empty ones use a free unit's
+  // (clamped by any cross-lab shared hardware pool cap).
+  const freeUnitSeats = [...hardware.values()].reduce((n, h) => n + h.unitsFree * h.seats, 0);
   const seats =
     groups.filter((g) => g.turnId).reduce((n, g) => n + Math.max(g.total, g.taken), 0) +
-    freeUnitSizes.reduce((n, v) => n + v, 0);
+    freeUnitSeats;
   const capacity = maxPeople !== null ? Math.min(maxPeople, seats) : seats;
   const free = Math.min(groups.reduce((n, g) => n + g.free, 0), Math.max(capacity - taken, 0));
   return {
@@ -231,6 +250,8 @@ export function groupDays(rows: ScheduleRow[], nowMs: number, tz?: string | null
       room: s.session_room, title: s.session_title ?? null, note: s.session_note, contact: s.session_contact ?? null, maxPeople: s.session_max_people,
       past: new Date(last).getTime() <= nowMs,
       free: slots.reduce((n, t) => n + (t.ended ? 0 : t.free), 0),
+      sharedFrom: s.host_project_label ?? null,
+      hostProjectId: s.host_project_id ?? null,
       slots,
     });
   }

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 using date-based releases ([Calendar Versioning](https://calver.org/), `YYYY-MM-DD`).
 
+## [2026-12-25]
+
+### Added
+- **Shared sessions across linked labs & cross-lab physical hardware pools** (`supabase/migrations/20261225000100_session_guards_shared_sessions_and_pools.sql`, `src/lib/{shared-labs,schedule,series,notify}.ts`, `src/components/{AddSessionModal,EditSessionModal,EditSeriesModal,ScheduleDayView,SharedHardwarePoolModal}.tsx`, `src/app/[project]/{book/*,me/page.tsx,admin/{actions,sessions/page,bookings/page,hardware/page,cards/page,export/route,recipients/route}.ts}`, `src/app/api/cal/[token]/route.ts`):
+  - Staff who administer multiple labs can now share any one-off or recurring session (e.g. shared Optional sessions) onto partner lab schedules while keeping Official sessions separate per course. Partner-lab students book using their own lab's access rules (`invite_only` / domains), teams, and caps directly from their own schedule, see bookings in `My bookings` and their `webcal://` calendar feed, and both labs' admins see full bench occupancy with per-course badges in **Admin → Bookings**, Lab-day sheets, BCC lists, and CSV/Excel exports.
+  - Added cross-lab **Shared physical hardware pools** (`hardware_pools` + `lab_groups.shared_pool_id`, `link_hardware_groups` / `update_hardware_pool` / `unlink_hardware_group` RPCs, and **Admin → Hardware → Share hardware** modal) enforced atomically in Postgres so overlapping sessions across separate courses can never double-book the same physical robots/kits, with live availability reflected on both labs' schedules.
+- **Custom cancellation message & delivery feedback on all staff cancellations** (`src/components/StaffCancelActionModal.tsx`, `src/components/AdminCancelBookingModal.tsx`, `src/app/[project]/admin/{sessions/page,hardware/page,bookings/page,actions}.ts`, `src/lib/errors.ts`): extended optional custom messages, affected-booking counts, and real email delivery feedback to **Cancel session**, **Delete session**, **Stop & delete recurring sessions**, **Take hardware unit out of service**, **Delete unit**, and **Delete hardware** (and prevented sending cancellation emails when removing already-past booking records).
+- **Live turn-range preview & unusual session-time warnings** (`src/lib/recurrence.ts`, `src/components/{AddSessionModal,EditSessionModal,EditSeriesModal}.tsx`): session modals now display exact generated turn time ranges (e.g. `02:00–06:00, 06:00–10:00, 10:00–15:30`) and highlight early-morning/late-evening typos (e.g. suggesting `14:00` for `02:00`), unusually long windows (>8h), and >4h "Whole session" multi-turn splits before saving.
+
+### Fixed
+- **Atomic Postgres schedule-edit concurrency lock & overlap-safe turn regeneration** (`supabase/migrations/20261225000100_session_guards_shared_sessions_and_pools.sql`, `src/app/[project]/admin/actions.ts`, `tests/db/projects.test.ts`): added a `BEFORE UPDATE` trigger (`sessions_guard_booked_schedule`) serialized via per-session advisory locks with `book_turn` / `book_group` / `admin_reserve` so concurrent student bookings arriving mid-edit can never produce mixed/overlapping turn time ranges on the same physical unit, plus an overlap guard in `_generate_turns()` and graceful metadata-only fallback (`saved_time_locked` / `series_updated_booked_kept`) on concurrent edits.
+
 ## [2026-12-16]
 
 ### Added

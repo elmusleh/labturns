@@ -6,6 +6,8 @@ import {
   isoWeekday,
   monthlyNthLabel,
   nthWeekdayOfMonth,
+  previewTurnSlots,
+  sessionTimeWarnings,
   type RecurrenceRule,
 } from "@/lib/recurrence";
 import { berlinMidnight, formatTime } from "@/lib/time";
@@ -256,5 +258,32 @@ describe("holiday exclusions in generateOccurrences", () => {
       "2027-01-05",
       "2027-01-07",
     ]);
+  });
+});
+
+describe("previewTurnSlots & sessionTimeWarnings", () => {
+  it("computes exact turn ranges matching Postgres _generate_turns (including stretched final turn)", () => {
+    expect(previewTurnSlots("02:00", "15:30", 240, 0)).toEqual([
+      { start: "02:00", end: "06:00", minutes: 240 },
+      { start: "06:00", end: "10:00", minutes: 240 },
+      { start: "10:00", end: "15:30", minutes: 330 },
+    ]);
+    expect(estimateTurnCount("02:00", "15:30", 240, 0)).toBe(3);
+    expect(previewTurnSlots("09:45", "12:00", 60, 15)).toEqual([
+      { start: "09:45", end: "10:45", minutes: 60 },
+      { start: "11:00", end: "12:00", minutes: 60 },
+    ]);
+  });
+
+  it("warns on accidental early-morning 02:00–15:30 windows and >4h whole-session splits", () => {
+    const warnings = sessionTimeWarnings("02:00", "15:30", "whole", 240, 0);
+    expect(warnings.map((w) => w.code)).toEqual(["early_start", "long_duration", "whole_split"]);
+    expect(warnings[0].message).toContain("14:00");
+    expect(warnings[2].message).toContain("02:00–06:00");
+  });
+
+  it("returns no warnings for normal daytime lab windows", () => {
+    expect(sessionTimeWarnings("09:45", "12:00", "whole", 135, 0)).toEqual([]);
+    expect(sessionTimeWarnings("14:00", "17:00", "fixed", 60, 15)).toEqual([]);
   });
 });
