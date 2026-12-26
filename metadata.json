@@ -1,0 +1,66 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MAQYE1CKVCPFFY9JM8BFRY0N",
+  "strategy": "manual-commit",
+  "branch": "feat/shared-sessions-and-guards",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "CHANGELOG.md",
+    "src/app/[project]/admin/actions.ts",
+    "src/app/[project]/admin/bookings/page.tsx",
+    "src/app/[project]/admin/cards/page.tsx",
+    "src/app/[project]/admin/export/route.ts",
+    "src/app/[project]/admin/hardware/page.tsx",
+    "src/app/[project]/admin/recipients/route.ts",
+    "src/app/[project]/admin/sessions/page.tsx",
+    "src/app/[project]/book/actions.ts",
+    "src/app/[project]/book/data.ts",
+    "src/app/[project]/book/time/page.tsx",
+    "src/app/[project]/me/page.tsx",
+    "src/app/api/cal/[token]/route.ts",
+    "src/components/AddSessionModal.tsx",
+    "src/components/AdminCancelBookingModal.tsx",
+    "src/components/EditSeriesModal.tsx",
+    "src/components/EditSessionModal.tsx",
+    "src/components/ScheduleDayView.tsx",
+    "src/lib/database.types.ts",
+    "src/lib/errors.ts",
+    "src/lib/notify.ts",
+    "src/lib/recurrence.ts",
+    "src/lib/schedule.ts",
+    "src/lib/series.ts",
+    "supabase/schema.sql",
+    "tests/db/projects.test.ts",
+    "tests/unit/recurrence.test.ts",
+    "tests/unit/schedule.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 678709,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 14719468,
+    "output_tokens": 101512,
+    "api_call_count": 35
+  },
+  "redaction": {
+    "replacements": 12,
+    "layers": {
+      "betterleaks": 8,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 1,
+      "entropy": 8,
+      "key_context": 0,
+      "provider_token": 1,
+      "shell_stdin": 0
+    }
+  }
+}
