@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MAQZ4WJJRQTRZCPQK1Y67ST4",
+  "session_id": "c2228fd3-c6b2-4596-82dc-1bf457c00a45",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-26T01:23:51.949921277Z",
+  "branch": "feat/shared-sessions-and-guards",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "supabase/config.jsonc"
+  ],
+  "agent": "Antigravity",
+  "model": "",
+  "turn_id": "3ccd8ab65b1a",
+  "checkpoint_transcript_start": 242,
+  "transcript_lines_at_start": 242,
+  "token_usage": {
+    "input_tokens": 240109,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 7255167,
+    "output_tokens": 55192,
+    "api_call_count": 53
+  },
+  "session_token_usage": {
+    "input_tokens": 1497850,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 27063507,
+    "output_tokens": 209451,
+    "api_call_count": 113
+  },
+  "redaction": {
+    "replacements": 29,
+    "layers": {
+      "betterleaks": 29,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 6,
+      "credentialed_uri": 4,
+      "entropy": 22,
+      "key_context": 0,
+      "provider_token": 4,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}

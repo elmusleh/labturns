@@ -1,0 +1,39 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MAQZ4WJJRQTRZCPQK1Y67ST4",
+  "strategy": "manual-commit",
+  "branch": "feat/shared-sessions-and-guards",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "supabase/config.jsonc"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 240109,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 7255167,
+    "output_tokens": 55192,
+    "api_call_count": 53
+  },
+  "redaction": {
+    "replacements": 29,
+    "layers": {
+      "betterleaks": 29,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 6,
+      "credentialed_uri": 4,
+      "entropy": 22,
+      "key_context": 0,
+      "provider_token": 4,
+      "shell_stdin": 0
+    }
+  }
+}
