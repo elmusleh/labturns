@@ -1,0 +1,56 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MB29G3PM3BYC594GRSQ77J7G",
+  "session_id": "c2228fd3-c6b2-4596-82dc-1bf457c00a45",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-30T01:37:10.162867791Z",
+  "branch": "feat/lab-courses",
+  "checkpoints_count": 5,
+  "save_step_count": 2,
+  "files_touched": [
+    "eslint.config.mjs",
+    "src/components/AdminCancelBookingModal.tsx",
+    "src/components/StaffCancelActionModal.tsx",
+    "src/lib/recurrence.ts",
+    "supabase/config.jsonc",
+    "supabase/migrations/20261225000100_session_schedule_guards.sql",
+    "supabase/migrations/20261226000100_lab_courses_and_quotas.sql",
+    "tests/unit/recurrence.test.ts"
+  ],
+  "agent": "Antigravity",
+  "model": "",
+  "turn_id": "ed0518bc7108",
+  "checkpoint_transcript_start": 402,
+  "transcript_lines_at_start": 402,
+  "token_usage": {
+    "input_tokens": 1156855,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 11556727,
+    "output_tokens": 123717,
+    "api_call_count": 47
+  },
+  "session_token_usage": {
+    "input_tokens": 2654705,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 38620234,
+    "output_tokens": 333168,
+    "api_call_count": 160
+  },
+  "redaction": {
+    "replacements": 33,
+    "layers": {
+      "betterleaks": 29,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 8,
+      "credentialed_uri": 4,
+      "entropy": 24,
+      "key_context": 0,
+      "provider_token": 4,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 6
+  }
+}

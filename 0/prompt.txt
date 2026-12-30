@@ -1,0 +1,25 @@
+1. I really like the kind of information that you provided about the app and Mailpit with the test accounts because I keep forgetting them. Is there a way that I can, with a CLI tool to run the project, to get this information as well? Like directly run the app and Mailpit whenever I am testing it? 
+```
+Test accounts (admin@th-deg.de, student.mro@stud.th-deg.de, student.autsys@stud.th-deg.de), and live URLs:
+App: http://localhost:3100 (running now)
+Mailpit (6-digit login codes & cancellation emails): http://127.0.0.1:54324
+```
+2. I went through the test walkthrough and it's quite good, and thank you for the detailed and good explanation with the screenshot. It was really helpful. The thing is, I noticed that in that implementation, a situation could be like one lab has more hardware than the other, and once we share them, it would be strange because the hardware number could change. How would this situation be handled? I'm just asking before we proceed because I want to see and learn about it. 
+3. After that, I would like to go with the lab_courses_refactor_plan and I want to see how it goes because I want to compare it while testing it out. It would be great if we can have screenshots or images on how it will look like, but we can do it after the implementation so that we can have a concrete output. 
+4. anything else to consider?
+
+---
+
+1. Option A, I'm not sure if I got it correctly, 
+2. Option A Keep each booked bench single-course. Two courses are doing two different experiments. Although it is the same hardware, we need to separate them. The whole idea is to have shared the same hardware during the same time, but the work and stuff are separated between the two labs. 
+3. Yes, I agree. I'm not sure what is the best way to do it. Is it using a letter and a number and the number incremented or so? I don't know. Maybe we can discuss and see what is the best way. It should look natural, not confusing, and fulfill the purpose. 
+4. I didn't get it. can you explain more. 
+5. I am considering `Option B: Build an in-app UI wizard in Admin → Advanced too`. Why `Operator CLI script` is recommeneded?
+
+Beside that, I'm okay with everything you mentioned, and that's perfect. 
+Note that before we stopped the chat, I installed tsd-proxy. It's a way that I can use in TeleScale to access the server, stop it, and start it, so maybe you can check it out and use it if you find it useful. 
+After applying these changes, how is it going to affect the existing workflow in production? Will there be a huge change and cancellation of booking or how is it going to be happening?
+
+---
+
+I agree with all your suggestions and recommendations. Go ahead, do all of them one after the other non-stop until you reach the final goal and the target, following best practices and recommendation.
