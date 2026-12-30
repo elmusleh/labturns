@@ -4,6 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:test": "node scripts/dev-local.mjs",
+    "dev:seed": "node --env-file=.env.local scripts/seed-dev.mjs",
+    "merge-labs": "node --env-file=.env.local scripts/merge-labs.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

@@ -3,6 +3,7 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "@/components/Icon";
 import { HardwarePickerField } from "@/components/HardwarePicker";
+import { CourseScopeAndQuotasField, type CourseOption, type QuotaEntry } from "@/components/CourseScopeAndQuotasField";
 import { SubmitButton } from "@/components/SubmitButton";
 import { summarizeHardwareSelection, type HardwareOption } from "@/lib/hardware-selection";
 import {
@@ -12,6 +13,8 @@ import {
   isoWeekday,
   matchingHoliday,
   monthlyNthLabel,
+  previewTurnSlots,
+  sessionTimeWarnings,
   type EndsType,
   type HolidayRange,
   type MonthlyMode,
@@ -56,6 +59,8 @@ export type SessionDraft = {
   maxPeople?: string;
   contact?: string;
   includedGroupIds?: string[] | null;
+  courseIds?: string[] | null;
+  quotas?: QuotaEntry[];
 };
 
 type Props = {
@@ -67,7 +72,10 @@ type Props = {
   defaultGapMinutes?: number | null;
   /** Units in service across all hardware (kept for callers; capacity now comes from each hardware type). */
   availableUnits?: number;
-  hardwareGroups?: HardwareOption[];
+  hardwareGroups?: (HardwareOption & { courseIds?: string[] | null })[];
+  courses?: CourseOption[];
+  isLabAdmin?: boolean;
+  staffCourseIds?: string[] | null;
   rollingLimit: number | null;
   sessionTypes: string[];
   knownRooms: string[];
@@ -96,6 +104,9 @@ export function AddSessionModal({
   defaultTurnMinutes,
   defaultGapMinutes = null,
   hardwareGroups = [],
+  courses = [],
+  isLabAdmin = true,
+  staffCourseIds = null,
   rollingLimit,
   sessionTypes,
   knownRooms,
@@ -159,6 +170,8 @@ export function AddSessionModal({
   const [maxPeople, setMaxPeople] = useState(initial?.maxPeople ?? "");
   const [contact, setContact] = useState(initial?.contact ?? "");
   const [includedGroupIds, setIncludedGroupIds] = useState<string[] | null>(initial?.includedGroupIds ?? null);
+  const [courseIds, setCourseIds] = useState<string[] | null>(initial?.courseIds ?? null);
+  const [quotas, setQuotas] = useState<QuotaEntry[]>(initial?.quotas ?? []);
 
   // Unified step-by-step recurrence state
   const [repeatMode, setRepeatMode] = useState<RepeatMode>("none");
@@ -206,6 +219,8 @@ export function AddSessionModal({
     setMaxPeople(initial?.maxPeople ?? "");
     setContact(initial?.contact ?? "");
     setIncludedGroupIds(initial?.includedGroupIds ?? null);
+    setCourseIds(initial?.courseIds ?? null);
+    setQuotas(initial?.quotas ?? []);
     setRepeatMode("none");
     setInterval(1);
     setWeekdays([isoWeekday(initDay)]);
@@ -271,9 +286,17 @@ export function AddSessionModal({
     [repeating, validDay, day, holidays],
   );
 
+  const turnSlots = useMemo(
+    () => (timeInvalid ? [] : previewTurnSlots(start, end, effectiveTurnMin, effectiveGapMin)),
+    [timeInvalid, start, end, effectiveTurnMin, effectiveGapMin],
+  );
   const turnCount = useMemo(
     () => estimateTurnCount(start, end, effectiveTurnMin, effectiveGapMin),
     [start, end, effectiveTurnMin, effectiveGapMin],
+  );
+  const timeWarnings = useMemo(
+    () => (timeInvalid ? [] : sessionTimeWarnings(start, end, turnMode, effectiveTurnMin, effectiveGapMin)),
+    [timeInvalid, start, end, turnMode, effectiveTurnMin, effectiveGapMin],
   );
   const selection = useMemo(
     () => (hardwareGroups.length > 0 ? summarizeHardwareSelection(includedGroupIds, hardwareGroups) : null),
@@ -470,11 +493,23 @@ export function AddSessionModal({
                 </p>
               ) : (
                 <p className="muted text-xs tabular-nums">
-                  Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> ({effectiveTurnMin} min
-                  {effectiveGapMin > 0 ? ` + ${effectiveGapMin} min break` : ""})
+                  Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> (
+                  {turnSlots.slice(0, 4).map((s) => `${s.start}–${s.end}`).join(", ")}
+                  {turnSlots.length > 4 ? `, +${turnSlots.length - 4} more` : ""})
                   {perTurnCap ? ` · up to ${perTurnCap} seats per turn` : ""}
                   {wholeCapped ? " · turns are capped at 4 hours (240 min)" : ""}
                 </p>
+              )}
+
+              {timeWarnings.length > 0 && (
+                <div role="alert" className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
+                  <p className="font-semibold">Check session time:</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                    {timeWarnings.map((w) => (
+                      <li key={w.code}>{w.message}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
 
@@ -732,6 +767,19 @@ export function AddSessionModal({
                 />
               </div>
             )}
+
+            {/* Section 5b: Course visibility & hardware allocation (multi-course labs) */}
+            <CourseScopeAndQuotasField
+              courses={courses}
+              hardwareGroups={hardwareGroups}
+              includedGroupIds={includedGroupIds}
+              isLabAdmin={isLabAdmin}
+              staffCourseIds={staffCourseIds}
+              courseIds={courseIds}
+              onCourseIdsChange={setCourseIds}
+              quotas={quotas}
+              onQuotasChange={setQuotas}
+            />
 
             {/* Section 6: Room, Room limit, Contact & Description (all visible, no hidden accordion) */}
             <div className="flex flex-col gap-3.5 border-t border-line pt-4">

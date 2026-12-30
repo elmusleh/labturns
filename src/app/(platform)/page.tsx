@@ -68,6 +68,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
 
   type FlatBooking = {
     project_id: string;
+    course_id?: string | null;
     seats: number;
     turn_id: string;
     starts_at: string;
@@ -81,39 +82,48 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   };
   type DashboardPayload = {
     staff_project_ids: string[];
+    staff_course_ids?: string[];
     member_project_ids: string[];
+    member_course_ids?: string[];
     bookings: FlatBooking[];
   };
 
   let staffIds: string[] = [];
+  let staffCourseIds: string[] = [];
   let memberIds: string[] = [];
+  let memberCourseIds: string[] = [];
   let flatBookings: FlatBooking[] = [];
 
   if (user) {
-    // Single Postgres RPC when migration 20261207000400 is applied; falls back to 3 parallel queries otherwise.
+    // Single Postgres RPC when migration 20261207000400+ is applied; falls back to 3 parallel queries otherwise.
     const { data: dash, error: dashErr } = await (
       admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: DashboardPayload | null; error: unknown }> }
     ).rpc("my_home_dashboard", { p_user_id: user.id, p_email: email });
     if (!dashErr && dash) {
       staffIds = dash.staff_project_ids ?? [];
+      staffCourseIds = dash.staff_course_ids ?? [];
       memberIds = dash.member_project_ids ?? [];
+      memberCourseIds = dash.member_course_ids ?? [];
       flatBookings = dash.bookings ?? [];
     } else {
       const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }] = await Promise.all([
-        admin.from("project_staff").select("project_id").eq("email", email),
-        admin.from("project_members").select("project_id").eq("user_id", user.id),
+        admin.from("project_staff").select("project_id, course_id").eq("email", email),
+        admin.from("project_members").select("project_id, course_id").eq("user_id", user.id),
         admin
           .from("bookings")
           .select(
-            "project_id, seats, turn_id, turns!inner(starts_at, ends_at, letter, kits!inner(lab_groups!inner(name))), projects!inner(project_slug, course_code, course_name, timezone)",
+            "project_id, course_id, seats, turn_id, turns!inner(starts_at, ends_at, letter, kits!inner(lab_groups!inner(name))), projects!inner(project_slug, course_code, course_name, timezone)",
           )
           .eq("user_id", user.id)
           .eq("status", "active"),
       ]);
-      staffIds = (staffRows ?? []).map((r) => r.project_id);
-      memberIds = (memberRows ?? []).map((r) => r.project_id);
+      staffIds = (staffRows ?? []).filter((r) => !r.course_id).map((r) => r.project_id);
+      staffCourseIds = (staffRows ?? []).map((r) => r.course_id).filter((id): id is string => Boolean(id));
+      memberIds = (memberRows ?? []).filter((r) => !r.course_id).map((r) => r.project_id);
+      memberCourseIds = (memberRows ?? []).map((r) => r.course_id).filter((id): id is string => Boolean(id));
       type LegacyBookingRow = {
         project_id: string;
+        course_id: string | null;
         seats: number;
         turn_id: string;
         turns: { starts_at: string; ends_at: string; letter: string | null; kits: { lab_groups: { name: string } } };
@@ -123,6 +133,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         .filter((b) => Boolean(b.turns && b.projects))
         .map((b) => ({
           project_id: b.project_id,
+          course_id: b.course_id,
           seats: b.seats,
           turn_id: b.turn_id,
           starts_at: b.turns.starts_at,
@@ -137,8 +148,11 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
     }
   }
   const staffOf = new Set(staffIds);
+  const staffCourseOf = new Set(staffCourseIds);
   const memberOf = new Set(memberIds);
-  const bookedIn = new Set(flatBookings.map((r) => r.project_id));
+  const memberCourseOf = new Set(memberCourseIds);
+  const bookedProjectSet = new Set(flatBookings.filter((r) => !r.course_id).map((r) => r.project_id));
+  const bookedCourseSet = new Set(flatBookings.map((r) => r.course_id).filter((id): id is string => Boolean(id)));
 
   // Upcoming turns across every lab, soonest first, for the "Your next turns" panel.
   const nowMs = requestTime();
@@ -159,15 +173,19 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
         timezone: b.timezone,
       };
     });
-  const isDirectStaff = (id: string) => staffOf.has(id);
-  const canManage = (id: string) => isDirectStaff(id);
+  const isLabAdminFor = (p: ProjectListItem) => staffOf.has(p.id);
+  const isDirectStaff = (p: ProjectListItem) =>
+    staffOf.has(p.id) || Boolean(p.course_id && staffCourseOf.has(p.course_id));
+  const isMemberOfItem = (p: ProjectListItem) =>
+    p.course_id ? memberCourseOf.has(p.course_id) : memberOf.has(p.id);
+  const isBookedInItem = (p: ProjectListItem) =>
+    p.course_id ? bookedCourseSet.has(p.course_id) : bookedProjectSet.has(p.id);
 
-  // "Your labs" ONLY includes labs the user explicitly administers (project_staff), joined, or has bookings in.
-  // Never surface other users' labs or student sandbox-* demos — even for platform admins.
+  // "Your labs" ONLY includes labs/courses the user explicitly administers (project_staff), joined, or has bookings in.
   const yourLabs = projects
     .filter((p) => p.status !== "archived")
-    .filter((p) => memberOf.has(p.id) || bookedIn.has(p.id) || isDirectStaff(p.id))
-    .filter((p) => p.status !== "draft" || isDirectStaff(p.id))
+    .filter((p) => isMemberOfItem(p) || isBookedInItem(p) || isDirectStaff(p))
+    .filter((p) => p.status !== "draft" || isDirectStaff(p))
     .sort((a, b) => Number(b.status === "open") - Number(a.status === "open") || a.course_name.localeCompare(b.course_name));
 
   const typedCode = typeof sp.code === "string" ? sp.code.slice(0, 60) : "";
@@ -321,10 +339,14 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
   );
 
   const labCards = yourLabs.map((p) => {
-    const manages = canManage(p.id);
-    const hasBookings = bookedIn.has(p.id);
+    const manages = isDirectStaff(p);
+    const labAdmin = isLabAdminFor(p);
+    const hasBookings = isBookedInItem(p);
+    const adminHref = labAdmin && p.parent_lab_slug
+      ? projectHref(p.parent_lab_slug, "/admin")
+      : projectHref(p.project_slug, "/admin");
     return (
-      <li key={p.id} className="card flex h-full flex-col justify-between gap-4 !p-4">
+      <li key={p.course_id ?? p.id} className="card flex h-full flex-col justify-between gap-4 !p-4">
         <div className="flex flex-col gap-2">
           <div className="flex items-start justify-between gap-2">
             <Link href={projectHref(p.project_slug)} className="min-w-0 no-underline hover:text-accent">
@@ -336,7 +358,9 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
             </Link>
             <div className="flex shrink-0 items-center gap-1.5">
               {manages && (
-                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">Admin</span>
+                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
+                  {labAdmin && p.parent_lab_slug ? "Lab admin" : "Admin"}
+                </span>
               )}
               {STATUS_BADGE[p.status] && (
                 <span className="rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-semibold text-warn">
@@ -352,7 +376,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
             <Link href={projectHref(p.project_slug, "/me")} className="btn-secondary btn-sm">My bookings</Link>
           )}
           {manages && (
-            <Link href={projectHref(p.project_slug, "/admin")} className="btn-secondary btn-sm">Admin</Link>
+            <Link href={adminHref} className="btn-secondary btn-sm">Admin</Link>
           )}
           <ShareLabButton
             slug={p.project_slug}
@@ -362,7 +386,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
             siteUrl={env.siteUrl()}
             variant="icon"
           />
-          {memberOf.has(p.id) && !manages && (
+          {isMemberOfItem(p) && !manages && (
             <form action={removeMyProject} className="ml-auto">
               <input type="hidden" name="projectId" value={p.id} />
               <button type="submit" className="muted inline-flex min-h-10 cursor-pointer items-center px-2 text-xs underline-offset-2 hover:underline sm:min-h-0 sm:px-0">Remove</button>

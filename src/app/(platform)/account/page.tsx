@@ -100,42 +100,52 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
 
   const [projects, { data: staffRows }, { data: memberRows }, { data: bookingRows }, { data: teammateRows }, { data: teamRows }, blockers] = await Promise.all([
     listProjects(),
-    admin.from("project_staff").select("project_id").eq("email", email),
-    admin.from("project_members").select("project_id").eq("user_id", user.id),
-    admin.from("bookings").select("id, project_id").eq("user_id", user.id).eq("status", "active"),
-    admin.from("booking_members").select("booking_id, bookings!inner(project_id, status)").eq("email", email).eq("bookings.status", "active"),
-    admin.from("project_team_members").select("project_teams!inner(project_id)").eq("email", email),
+    admin.from("project_staff").select("project_id, course_id").eq("email", email),
+    admin.from("project_members").select("project_id, course_id").eq("user_id", user.id),
+    admin.from("bookings").select("id, project_id, course_id").eq("user_id", user.id).eq("status", "active"),
+    admin.from("booking_members").select("booking_id, bookings!inner(project_id, course_id, status)").eq("email", email).eq("bookings.status", "active"),
+    admin.from("project_team_members").select("project_teams!inner(project_id, course_id)").eq("email", email),
     accountDeletionBlockers(user.email, user.isPlatformAdmin),
   ]);
 
-  const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
-  const memberOf = new Set((memberRows ?? []).map((r) => r.project_id));
-  for (const t of (teamRows ?? []) as unknown as { project_teams: { project_id: string } | null }[]) {
-    if (t.project_teams?.project_id) memberOf.add(t.project_teams.project_id);
+  const staffProjectOf = new Set((staffRows ?? []).filter((r) => !r.course_id).map((r) => r.project_id));
+  const staffCourseOf = new Set((staffRows ?? []).map((r) => r.course_id).filter((id): id is string => Boolean(id)));
+  const memberProjectOf = new Set((memberRows ?? []).filter((r) => !r.course_id).map((r) => r.project_id));
+  const memberCourseOf = new Set((memberRows ?? []).map((r) => r.course_id).filter((id): id is string => Boolean(id)));
+  for (const t of (teamRows ?? []) as unknown as { project_teams: { project_id: string; course_id: string | null } | null }[]) {
+    if (t.project_teams?.course_id) memberCourseOf.add(t.project_teams.course_id);
+    else if (t.project_teams?.project_id) memberProjectOf.add(t.project_teams.project_id);
   }
   const seenBookings = new Set<string>();
-  const bookingCountByProject = new Map<string, number>();
+  const bookingCountByKey = new Map<string, number>();
+  const keyFor = (projectId: string, courseId: string | null | undefined) => courseId ?? projectId;
   for (const b of bookingRows ?? []) {
     seenBookings.add(b.id);
-    bookingCountByProject.set(b.project_id, (bookingCountByProject.get(b.project_id) ?? 0) + 1);
+    const k = keyFor(b.project_id, b.course_id);
+    bookingCountByKey.set(k, (bookingCountByKey.get(k) ?? 0) + 1);
   }
-  for (const tm of (teammateRows ?? []) as unknown as { booking_id: string; bookings: { project_id: string } | null }[]) {
+  for (const tm of (teammateRows ?? []) as unknown as { booking_id: string; bookings: { project_id: string; course_id: string | null } | null }[]) {
     if (!tm.bookings?.project_id || seenBookings.has(tm.booking_id)) continue;
     seenBookings.add(tm.booking_id);
-    bookingCountByProject.set(tm.bookings.project_id, (bookingCountByProject.get(tm.bookings.project_id) ?? 0) + 1);
+    const k = keyFor(tm.bookings.project_id, tm.bookings.course_id);
+    bookingCountByKey.set(k, (bookingCountByKey.get(k) ?? 0) + 1);
   }
 
-  const isDirectStaff = (id: string) => staffOf.has(id);
+  const isDirectStaff = (p: ProjectListItem) =>
+    staffProjectOf.has(p.id) || Boolean(p.course_id && staffCourseOf.has(p.course_id));
+  const isMemberItem = (p: ProjectListItem) =>
+    p.course_id ? memberCourseOf.has(p.course_id) : memberProjectOf.has(p.id);
+  const bookingsForItem = (p: ProjectListItem) => bookingCountByKey.get(keyFor(p.id, p.course_id)) ?? 0;
+
   const activeProjects = projects.filter((p) => p.status !== "archived");
 
-  // Only show labs where the user is explicitly listed in project_staff under "Administering".
-  // Never list other users' labs or student sandbox-* demos — even for platform admins.
+  // Only show labs/courses where the user is explicitly listed in project_staff under "Administering".
   const adminLabs = activeProjects
-    .filter((p) => isDirectStaff(p.id))
+    .filter((p) => isDirectStaff(p))
     .sort((a, b) => a.course_name.localeCompare(b.course_name));
 
   const joinedLabs = activeProjects
-    .filter((p) => !isDirectStaff(p.id) && p.status !== "draft" && (memberOf.has(p.id) || bookingCountByProject.has(p.id)))
+    .filter((p) => !isDirectStaff(p) && p.status !== "draft" && (isMemberItem(p) || bookingsForItem(p) > 0))
     .sort((a, b) => a.course_name.localeCompare(b.course_name));
 
   const adminTotalPages = Math.max(1, Math.ceil(adminLabs.length / PAGE_SIZE));
@@ -154,14 +164,14 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
     return `/account${qs ? `?${qs}` : ""}${hash}`;
   };
 
-  const totalActiveBookings = [...bookingCountByProject.values()].reduce((a, b) => a + b, 0);
+  const totalActiveBookings = [...bookingCountByKey.values()].reduce((a, b) => a + b, 0);
   const labsWithActiveBookings = activeProjects
-    .filter((p) => (bookingCountByProject.get(p.id) ?? 0) > 0)
+    .filter((p) => bookingsForItem(p) > 0)
     .map((p) => ({
-      id: p.id,
+      id: p.course_id ?? p.id,
       name: p.course_name,
       slug: p.project_slug,
-      count: bookingCountByProject.get(p.id) ?? 0,
+      count: bookingsForItem(p),
     }));
   const blockedFromDelete = blockers.soleAdminLabs.length > 0 || blockers.solePlatformAdmin;
 
@@ -195,10 +205,10 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
                 <ul className="flex flex-col divide-y divide-line">
                   {pagedAdminLabs.map((p) => (
                     <LabRow
-                      key={p.id}
+                      key={p.course_id ?? p.id}
                       p={p}
                       manages
-                      bookings={bookingCountByProject.get(p.id) ?? 0}
+                      bookings={bookingsForItem(p)}
                       siteUrl={siteUrl}
                     />
                   ))}
@@ -219,10 +229,10 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
                 </h3>
                 <ul className="flex flex-col divide-y divide-line">
                   {pagedJoinedLabs.map((p) => {
-                    const bCount = bookingCountByProject.get(p.id) ?? 0;
+                    const bCount = bookingsForItem(p);
                     return (
                       <LabRow
-                        key={p.id}
+                        key={p.course_id ?? p.id}
                         p={p}
                         manages={false}
                         bookings={bCount}

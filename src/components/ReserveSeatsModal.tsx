@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import type { CourseOption } from "@/components/CourseScopeAndQuotasField";
 import { Icon } from "@/components/Icon";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -8,6 +9,7 @@ export type ReserveSessionOption = {
   id: string;
   label: string;
   slots: { at: string; label: string }[];
+  courseIds?: string[] | null;
 };
 
 export type ReserveHardwareOption = {
@@ -23,6 +25,8 @@ type Props = {
   sessions: ReserveSessionOption[];
   defaultSessionId?: string;
   hardware: ReserveHardwareOption[];
+  courses?: CourseOption[];
+  defaultCourseId?: string | null;
 };
 
 /**
@@ -35,6 +39,8 @@ export function ReserveSeatsModal({
   sessions,
   defaultSessionId,
   hardware,
+  courses = [],
+  defaultCourseId = null,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const uid = useId();
@@ -43,15 +49,27 @@ export function ReserveSeatsModal({
   const initialSessionId =
     (defaultSessionId && sessions.some((s) => s.id === defaultSessionId) ? defaultSessionId : sessions[0]?.id) ?? "";
   const initialHardwareId = hardware[0]?.id ?? "";
+  const initialCourseId =
+    (defaultCourseId && courses.some((c) => c.id === defaultCourseId) ? defaultCourseId : courses[0]?.id) ?? "";
 
   const [sessionId, setSessionId] = useState(initialSessionId);
   const [startsAt, setStartsAt] = useState("any");
   const [hardwareId, setHardwareId] = useState(initialHardwareId);
+  const [courseId, setCourseId] = useState(initialCourseId);
   const [seats, setSeats] = useState("1");
   const [email, setEmail] = useState("");
 
   const canReserve = sessions.length > 0 && hardware.length > 0;
   const activeSession = sessions.find((s) => s.id === sessionId) ?? sessions[0];
+  const eligibleCourses =
+    courses.length === 0
+      ? []
+      : !activeSession?.courseIds || activeSession.courseIds.length === 0
+        ? courses
+        : courses.filter((c) => activeSession.courseIds!.includes(c.id));
+  const effectiveCourseId = eligibleCourses.some((c) => c.id === courseId)
+    ? courseId
+    : (eligibleCourses[0]?.id ?? "");
   // The choice of students follows the chosen hardware's group size.
   const maxSeats = Math.max(1, hardware.find((h) => h.id === hardwareId)?.seats ?? 1);
 
@@ -59,6 +77,7 @@ export function ReserveSeatsModal({
     setSessionId(initialSessionId);
     setStartsAt("any");
     setHardwareId(initialHardwareId);
+    setCourseId(initialCourseId);
     setSeats("1");
     setEmail("");
     dialog.current?.showModal();
@@ -110,6 +129,27 @@ export function ReserveSeatsModal({
           </div>
 
           <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
+            {eligibleCourses.length > 1 ? (
+              <div>
+                <label className="label text-xs" htmlFor={`${uid}-course`}>Course</label>
+                <select
+                  id={`${uid}-course`}
+                  name="courseId"
+                  value={effectiveCourseId}
+                  onChange={(e) => setCourseId(e.target.value)}
+                  className="field !min-h-10 !py-1.5 text-sm"
+                >
+                  {eligibleCourses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code ? `${c.code} · ${c.name}` : c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : eligibleCourses.length === 1 ? (
+              <input type="hidden" name="courseId" value={eligibleCourses[0]!.id} />
+            ) : null}
+
             <div>
               <label className="label text-xs" htmlFor={`${uid}-session`}>Session</label>
               <select

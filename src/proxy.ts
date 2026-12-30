@@ -6,17 +6,25 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 let cached: { at: number; projects: ProjectCodes[]; defaultSlug: string | null } | null = null;
 
-/** Every project's current and former codes, re-read at most once a minute per server instance. */
+/** Every project and course's current and former codes, re-read at most once a minute per server instance. */
 async function projectCodes(): Promise<{ projects: ProjectCodes[]; defaultSlug: string | null }> {
   if (cached && Date.now() - cached.at < 60_000) return cached;
-  const { data, error } = await createAdminClient().from("projects").select("project_slug, previous_project_slugs, is_default");
+  const admin = createAdminClient();
+  const [{ data, error }, { data: courseRows, error: courseErr }] = await Promise.all([
+    admin.from("projects").select("project_slug, previous_project_slugs, is_default"),
+    admin.from("courses").select("slug, previous_slugs"),
+  ]);
+  const projects: ProjectCodes[] = [
+    ...(data ?? []).map((p) => ({ slug: p.project_slug, previous: p.previous_project_slugs ?? [] })),
+    ...(courseRows ?? []).map((c) => ({ slug: c.slug, previous: c.previous_slugs ?? [] })),
+  ];
   const codes = {
     at: Date.now(),
-    projects: (data ?? []).map((p) => ({ slug: p.project_slug, previous: p.previous_project_slugs ?? [] })),
+    projects,
     defaultSlug: data?.find((p) => p.is_default)?.project_slug ?? null,
   };
   // Don't remember an empty list from a failed read for a whole minute; retry on the next request.
-  if (!error && data) cached = codes;
+  if (!error && !courseErr && data) cached = codes;
   return codes;
 }
 

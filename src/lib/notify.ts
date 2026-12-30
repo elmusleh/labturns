@@ -11,17 +11,34 @@ import { groupDays, type ScheduleRow } from "@/lib/schedule";
 import { filterEligibleWaitlist, isOfferedInSlot, maxFreeSeatsForHardware } from "@/lib/waitlist";
 
 type ProjectRef = { id: string; project_slug: string; course_name: string; course_code: string; term_label: string; waitlist_enabled: boolean; notify_teammates?: boolean; coordinator_email: string | null; timezone: string };
+type CourseRef = { id: string; slug: string; name: string; code: string; term_label: string | null; coordinator_email: string | null };
 const PROJECT_REF = "project:projects(id, project_slug, course_name, course_code, term_label, waitlist_enabled, notify_teammates, coordinator_email, timezone)";
+const COURSE_REF = "course:courses(id, slug, name, code, term_label, coordinator_email)";
 
-/** "[MRO-M-1] …" subject, project in the footer, and per-lab Reply-To (works without a URL, e.g. in cron). */
-function forProject(email: Email, p: ProjectRef | null | undefined): Email {
-  return p ? tpl.withProject(email, projectShortName(p), projectLabel(p), p.coordinator_email) : email;
+function effectiveRef(p: ProjectRef | null | undefined, c: CourseRef | null | undefined): ProjectRef | null | undefined {
+  if (!p || !c) return p;
+  return {
+    ...p,
+    project_slug: c.slug,
+    course_name: c.name,
+    course_code: c.code || p.course_code,
+    term_label: c.term_label ?? p.term_label,
+    coordinator_email: c.coordinator_email ?? p.coordinator_email,
+  };
 }
-const projectHome = (p: ProjectRef | null | undefined) => `${env.siteUrl()}/${p?.project_slug ?? ""}`;
+
+/** "[MRO-M-1] …" subject, project/course in the footer, and per-course/lab Reply-To (works without a URL, e.g. in cron). */
+function forProject(email: Email, p: ProjectRef | null | undefined, c?: CourseRef | null): Email {
+  const eff = effectiveRef(p, c);
+  return eff ? tpl.withProject(email, projectShortName(eff), projectLabel(eff), eff.coordinator_email) : email;
+}
+const projectHome = (p: ProjectRef | null | undefined, c?: CourseRef | null) => `${env.siteUrl()}/${effectiveRef(p, c)?.project_slug ?? ""}`;
 
 type BookingRow = {
   id: string;
   user_id: string | null;
+  course_id?: string | null;
+  course?: CourseRef | null;
   turn: {
     starts_at: string; ends_at: string; letter: string | null;
     kit: { label: string; lab_group: { name: string; note: string | null } | null } | null;
@@ -31,7 +48,7 @@ type BookingRow = {
 };
 
 const BOOKING_SELECT =
-  `id, user_id, turn:turns(starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name, note)), session:sessions(id, room, ${PROJECT_REF})), lab:labs(title, code)`;
+  `id, user_id, course_id, ${COURSE_REF}, turn:turns(starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name, note)), session:sessions(id, room, ${PROJECT_REF})), lab:labs(title, code)`;
 
 /** Signed link that lets a student view or free their seat without logging in. */
 export function manageUrl(bookingId: string, turnEndsAt: string): string {
@@ -78,7 +95,7 @@ async function membersForBookings(bookingIds: string[]): Promise<Map<string, { i
 export async function notifyTeammatesAdded(bookingId: string, memberIds: string[]): Promise<number> {
   if (memberIds.length === 0) return 0;
   const [b] = await loadBookings([bookingId]);
-  const project = b?.turn?.session?.project;
+  const project = effectiveRef(b?.turn?.session?.project, b?.course);
   if (!b?.turn || !project || project.notify_teammates === false) return 0;
   const admin = createAdminClient();
   const [{ data: members }, ownerEmails] = await Promise.all([
@@ -114,7 +131,7 @@ export async function notifyTeammatesOfChange(
   const recipients = [...new Set(teammateEmails.map((e) => e.toLowerCase()).filter(Boolean))];
   if (recipients.length === 0) return 0;
   const [b] = await loadBookings([change === "moved" && newBookingId ? newBookingId : oldBookingId]);
-  const project = b?.turn?.session?.project;
+  const project = effectiveRef(b?.turn?.session?.project, b?.course);
   if (!b?.turn || !project || project.notify_teammates === false) return 0;
   const targetUrl = change === "moved" ? `${env.siteUrl()}/${project.project_slug}/me` : projectHome(project);
   return sendMany(
@@ -128,7 +145,7 @@ export async function notifySeatClaimed(sourceBookingId: string, remainingSeats:
   if (!b?.user_id || !b.turn) return;
   const email = (await emailsFor([b.user_id])).get(b.user_id);
   if (email) {
-    await sendEmail(forProject(tpl.seatClaimed(email, turnInfo(b), remainingSeats, manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project));
+    await sendEmail(forProject(tpl.seatClaimed(email, turnInfo(b), remainingSeats, manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project, b.course));
   }
 }
 
@@ -162,7 +179,7 @@ export async function sendBookingConfirmation(bookingId: string): Promise<void> 
   const [b] = await loadBookings([bookingId]);
   if (!b?.user_id || !b.turn) return;
   const email = (await emailsFor([b.user_id])).get(b.user_id);
-  if (email) await sendEmail(forProject(tpl.bookingConfirmation(email, turnInfo(b), manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project));
+  if (email) await sendEmail(forProject(tpl.bookingConfirmation(email, turnInfo(b), manageUrl(b.id, b.turn.ends_at)), b.turn.session?.project, b.course));
 }
 
 /** After a seat frees up: emails everyone waiting for that hardware/session/slot (excluding the person who freed it). */
@@ -246,24 +263,35 @@ export async function notifyWaitlist(
   },
 ): Promise<number> {
   const admin = createAdminClient();
-  const [{ data: waiting }, { data: hw }, { data: session }] = await Promise.all([
+  const [{ data: waiting }, { data: hw }, { data: session }, { data: courseRows }] = await Promise.all([
     admin
       .from("waitlist")
-      .select("id, user_id, lab_group_id, session_id, slot_starts_at, min_seats, notified_at")
+      .select("id, user_id, course_id, lab_group_id, session_id, slot_starts_at, min_seats, notified_at")
       .eq("lab_group_id", hardwareId)
       .or(`session_id.eq.${sessionId},session_id.is.null`),
     admin.from("lab_groups").select(`name, project_id, ${PROJECT_REF}`).eq("id", hardwareId).single(),
-    admin.from("sessions").select("starts_at, ends_at, project_id, cancelled").eq("id", sessionId).single(),
+    admin.from("sessions").select("starts_at, ends_at, project_id, cancelled, course_ids").eq("id", sessionId).single(),
+    admin.from("courses").select("id, slug, name, code, term_label, coordinator_email").eq("project_id", (await admin.from("sessions").select("project_id").eq("id", sessionId).maybeSingle()).data?.project_id ?? ""),
   ]);
+  const courseById = new Map<string, CourseRef>((courseRows ?? []).map((c) => [c.id, c]));
   const project = (hw as unknown as { project: ProjectRef | null } | null)?.project ?? null;
   if (!project || !project.waitlist_enabled || session?.project_id !== project.id || session?.cancelled) return 0;
   const lab = hw ? { title: hw.name.split(" · ")[0] } : null;
   if (!waiting?.length || !lab || !session || new Date(session.ends_at) <= new Date()) return 0;
 
+  // Filter waiting rows whose course_id is eligible for this session.
+  const sessCourseIds = (session as unknown as { course_ids?: string[] | null }).course_ids ?? null;
+  const scopedWaiting = waiting.filter((w) => {
+    const cid = (w as unknown as { course_id?: string | null }).course_id ?? null;
+    if (!cid || !sessCourseIds) return true;
+    return sessCourseIds.includes(cid);
+  });
+  if (scopedWaiting.length === 0) return 0;
+
   const avail = await computeAvailableSeats(project.id, sessionId, hardwareId, opts?.slotStartsAt ?? null, project.timezone);
   if (avail.maxFree <= 0) return 0;
 
-  const eligible = filterEligibleWaitlist(waiting, {
+  const eligible = filterEligibleWaitlist(scopedWaiting, {
     hardwareId,
     sessionId,
     slotStartsAt: avail.slotStartsAt,
@@ -274,9 +302,13 @@ export async function notifyWaitlist(
   if (eligible.length === 0) return 0;
 
   // Group eligible rows by user_id so each student gets at most 1 email per trigger.
-  const rowsByUser = new Map<string, string[]>();
+  const rowsByUser = new Map<string, { ids: string[]; courseId: string | null }>();
   for (const w of eligible) {
-    rowsByUser.set(w.user_id, [...(rowsByUser.get(w.user_id) ?? []), w.id]);
+    const cid = (w as unknown as { course_id?: string | null }).course_id ?? null;
+    const prev = rowsByUser.get(w.user_id) ?? { ids: [], courseId: cid };
+    prev.ids.push(w.id);
+    if (!prev.courseId && cid) prev.courseId = cid;
+    rowsByUser.set(w.user_id, prev);
   }
   const uniqueUserIds = [...rowsByUser.keys()];
   const emails = await emailsFor(uniqueUserIds);
@@ -284,10 +316,6 @@ export async function notifyWaitlist(
   const tz = project.timezone;
   const slotStart = avail.slotStartsAt;
   const slotEnd = opts?.slotEndsAt ?? avail.slotEndsAt;
-  const url =
-    slotStart && opts?.reason !== "new_session"
-      ? `${projectHome(project)}/book/time?s=${encodeURIComponent(sessionId)}&at=${encodeURIComponent(slotStart)}`
-      : `${projectHome(project)}#day-${berlinDay(session.starts_at, tz)}`;
   const day = formatShortDay(slotStart ?? session.starts_at, tz);
   const time = slotStart && slotEnd && opts?.reason !== "new_session" ? formatRange(slotStart, slotEnd, tz) : undefined;
 
@@ -296,6 +324,13 @@ export async function notifyWaitlist(
   for (const uid of uniqueUserIds) {
     const addr = emails.get(uid);
     if (!addr) continue;
+    const entry = rowsByUser.get(uid)!;
+    const courseRef = entry.courseId ? courseById.get(entry.courseId) ?? null : null;
+    const home = projectHome(project, courseRef);
+    const url =
+      slotStart && opts?.reason !== "new_session"
+        ? `${home}/book/time?s=${encodeURIComponent(sessionId)}&at=${encodeURIComponent(slotStart)}`
+        : `${home}#day-${berlinDay(session.starts_at, tz)}`;
     const email = forProject(
       tpl.waitlistOffer(addr, lab.title, day, url, {
         time,
@@ -303,10 +338,11 @@ export async function notifyWaitlist(
         reason: opts?.reason ?? "freed",
       }),
       project,
+      courseRef,
     );
     if (await sendEmail(email)) {
       sent++;
-      notifiedRowIds.push(...(rowsByUser.get(uid) ?? []));
+      notifiedRowIds.push(...entry.ids);
     }
   }
   if (notifiedRowIds.length > 0) {
@@ -389,7 +425,7 @@ export async function notifyStaffCancellationDetailed(
   ]);
   const messages: Email[] = [];
   for (const b of rows) {
-    const p = b.turn?.session?.project;
+    const p = effectiveRef(b.turn?.session?.project, b.course);
     const recipients = new Set<string>();
     if (b.user_id) {
       const owner = emails.get(b.user_id);
@@ -429,7 +465,7 @@ export async function notifyHardwareModeChanged(
   ]);
   const messages: Email[] = [];
   for (const b of rows) {
-    const p = b.turn?.session?.project;
+    const p = effectiveRef(b.turn?.session?.project, b.course);
     const manageUrl = `${projectHome(p)}/me`;
     const recipients = new Set<string>();
     if (b.user_id) {
@@ -457,7 +493,7 @@ export async function notifyBookingMovedByStaff(
     b.user_id ? emailsFor([b.user_id]) : Promise.resolve(new Map<string, string>()),
     membersForBookings([bookingId]),
   ]);
-  const p = b.turn.session?.project;
+  const p = effectiveRef(b.turn.session?.project, b.course);
   const owner = b.user_id ? emails.get(b.user_id)?.toLowerCase() ?? null : null;
   const messages: Email[] = [];
   if (owner) {
@@ -495,7 +531,7 @@ export async function notifySessionRoomChanged(sessionId: string, oldRoom: strin
   const messages: Email[] = [];
   for (const b of rows) {
     if (!b.turn) continue;
-    const p = b.turn.session?.project;
+    const p = effectiveRef(b.turn.session?.project, b.course);
     const owner = b.user_id ? emails.get(b.user_id)?.toLowerCase() ?? null : null;
     if (owner) {
       messages.push(forProject(tpl.bookingRoomChanged(owner, turnInfo(b), oldRoom, manageUrl(b.id, b.turn.ends_at)), p));
@@ -542,16 +578,17 @@ export async function sendReminders(from: Date, to: Date, projectIds?: string[])
   for (const b of rows) {
     const addr = emails.get(b.user_id!);
     if (!addr || !b.turn) continue;
+    const p = effectiveRef(b.turn.session?.project, b.course);
     const info = turnInfo(b);
     const mUrl = manageUrl(b.id, b.turn.ends_at);
     const gUrl = googleCalendarUrl({
       start: b.turn.starts_at,
       end: b.turn.ends_at,
-      summary: `${projectShortName(b.turn.session?.project) || "Lab"}: ${info.lab} (${info.kit})`,
+      summary: `${projectShortName(p) || "Lab"}: ${info.lab} (${info.kit})`,
       location: info.room,
       description: `Manage booking: ${mUrl}`,
     });
-    if (await sendEmail(forProject(tpl.reminder(addr, info, mUrl, gUrl), b.turn.session?.project))) {
+    if (await sendEmail(forProject(tpl.reminder(addr, info, mUrl, gUrl), p))) {
       remindedIds.push(b.id);
     }
   }
@@ -567,7 +604,7 @@ export async function sendReminders(from: Date, to: Date, projectIds?: string[])
     const bookingById = new Map(memberBookings.map((b) => [b.id, b]));
     for (const m of memberRows) {
       const b = bookingById.get(m.booking_id);
-      const p = b?.turn?.session?.project;
+      const p = effectiveRef(b?.turn?.session?.project, b?.course);
       if (!b?.turn || !p) continue;
       const info = turnInfo(b);
       const viewUrl = `${env.siteUrl()}/${p.project_slug}/me`;

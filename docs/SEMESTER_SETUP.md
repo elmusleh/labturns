@@ -27,4 +27,14 @@ Everything lab-specific is configuration — no code changes are needed.
 3. Update **Admin → Hardware**, **Admin → Sessions**, and **Admin → Staff**.
 4. Export updated offline Plan-B sheets anytime from **Admin → Bookings** (`.xlsx` or `.csv`).
 
+## Option C: Run multiple courses inside one shared physical lab (or merge existing labs)
+
+When two or more courses share the same lab room and physical hardware fleet:
+
+1. Open **Admin → Courses** in your physical lab workspace to convert a single-course lab into a multi-course workspace (preserving your original student URL automatically!) or add additional courses.
+2. If you already have two separate standalone labs with active bookings, merge them cleanly with zero cancelled bookings and both original student URLs preserved via **Admin → Advanced → Merge another lab** (3-step wizard with dry-run overlap preview) or the Operator CLI (`npm run merge-labs -- --target <slug> --source <slug>`).
+3. In **Admin → Hardware**, set which courses can use each hardware group and optionally add per-course booking-mode overrides (e.g. shared bench of 5 for one course, solo 1/unit for another).
+4. In **Admin → Sessions**, keep official sessions course-specific and make shared optional sessions visible to all/selected courses — choosing either a dynamic shared pool or per-course unit quotas with optional timed auto-release.
+5. In **Admin → People & access**, assign lab-wide **Lab Admins** or GDPR-isolated **Course Staff** (restricted to a single course's bookings, invites, teams, and exports).
+
 Starting a completely separate instance? See [`SELF_HOSTING.md`](SELF_HOSTING.md).

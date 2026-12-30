@@ -16,7 +16,8 @@ import { joinWaitlist } from "../actions";
 import { getMyUpcoming, getRecentTeammates, manageHref } from "../data";
 import { BookForm } from "./BookForm";
 import { timeHref } from "./href";
-import { projectPath, requireProject } from "@/lib/project";
+import { projectHref } from "@/lib/paths";
+import { requireRouteContext } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Book" };
 
@@ -31,7 +32,9 @@ function requestTime(): number {
 export default async function TimePage({ searchParams }: PageProps<"/[project]/book/time">) {
   const user = await requireUser();
   const sp = await searchParams;
-  const base = await projectPath();
+  const ctx = await requireRouteContext();
+  const project = ctx.effective;
+  const base = projectHref(ctx.slug);
   const sessionId = typeof sp.s === "string" && UUID.test(sp.s) ? sp.s : null;
   const at = typeof sp.at === "string" && !Number.isNaN(Date.parse(sp.at)) ? new Date(sp.at) : null;
   const letter = typeof sp.u === "string" && /^[A-Z]{1,2}$/.test(sp.u) ? sp.u : undefined;
@@ -41,13 +44,14 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const preselectSeats = Number.isInteger(rawSeats) && rawSeats >= 1 && rawSeats <= 50 ? rawSeats : undefined;
   if (!sessionId || !at) notFound();
 
-  const project = await requireProject();
   const tz = project.timezone;
   const dayStr = berlinDay(at, tz);
   const [rows, mine, recentTeammates] = await Promise.all([
-    getPublicSchedule(berlinMidnight(dayStr, tz), berlinMidnight(addDays(dayStr, 1), tz)),
+    getPublicSchedule(berlinMidnight(dayStr, tz), berlinMidnight(addDays(dayStr, 1), tz), ctx.project.id, {
+      courseId: ctx.courseId,
+    }),
     getMyUpcoming(),
-    getRecentTeammates(project.id, user.id),
+    getRecentTeammates(ctx.project.id, user.id),
   ]);
   const day = groupDays(rows.filter((r) => r.session_id === sessionId), requestTime(), tz)[0];
   const found = day?.slots.find((s) => Date.parse(s.at) === at.getTime());
@@ -69,39 +73,53 @@ export default async function TimePage({ searchParams }: PageProps<"/[project]/b
   const ret = timeHref(base, t, letter, moving?.id);
   const anyFree = t.groups.some((g) => g.free > 0);
 
-  const access = project.access_mode === "invite_only" ? await getLabAccess(project.id) : null;
+  const access = project.access_mode === "invite_only" ? await getLabAccess(ctx.project.id, ctx.courseId) : null;
   const invitedOk = !access || access.staff || access.invited;
   const domainAllowed = invitedOk && isAllowedForProject(user.email, project.allowed_domains, user.isAdmin);
   const supabase = await createClient();
   const myEmailLower = user.email.toLowerCase();
+  const teamQuery =
+    project.teams_mode !== "off"
+      ? (() => {
+          let q = supabase
+            .from("project_team_members")
+            .select("team_id, team:project_teams!inner(id, name, project_id, course_id, members:project_team_members(email, user_id))")
+            .eq("team.project_id", ctx.project.id)
+            .eq("email", myEmailLower);
+          q = ctx.courseId ? q.eq("team.course_id", ctx.courseId) : q.is("team.course_id", null);
+          return q.maybeSingle();
+        })()
+      : Promise.resolve({ data: null });
+
   const [{ data: waiting }, settings, { data: choiceGroups }, { data: currentUnits }, { data: myTeamMembership }] = await Promise.all([
-    supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).eq("project_id", project.id).or(`session_id.eq.${sessionId},session_id.is.null`),
+    supabase.from("waitlist").select("lab_group_id").eq("user_id", user.id).eq("project_id", ctx.project.id).or(`session_id.eq.${sessionId},session_id.is.null`),
     getPublicSettings(),
     supabase
       .from("lab_groups")
       .select("id, kits(id, label, note, available)")
-      .eq("project_id", project.id)
+      .eq("project_id", ctx.project.id)
       .eq("allow_unit_choice", true),
     supabase
       .from("turns")
-      .select("kit_id, letter")
+      .select("id, kit_id, letter")
       .eq("session_id", sessionId)
       .eq("starts_at", at.toISOString()),
-    project.teams_mode !== "off"
-      ? supabase
-          .from("project_team_members")
-          .select("team_id, team:project_teams!inner(id, name, project_id, members:project_team_members(email, user_id))")
-          .eq("team.project_id", project.id)
-          .eq("email", myEmailLower)
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
+    teamQuery,
   ]);
   const myFixedTeam = (
     myTeamMembership as unknown as { team: { id: string; name: string; members: { email: string; user_id: string | null }[] } | null } | null
   )?.team ?? undefined;
   const bookingPaused = project.status !== "open" && !user.isAdmin;
   const needsTeamFirst = !moving && project.teams_mode === "required" && !myFixedTeam;
-  const busyKitIds = new Set((currentUnits ?? []).filter((row) => row.letter).map((row) => row.kit_id));
+  // Also exclude physical kits marked `physically_busy` in overlapping sessions (from public_schedule)!
+  const busyTurnIds = new Set(
+    rows
+      .filter((r) => r.session_id === sessionId && Date.parse(r.starts_at) === at.getTime() && (r.physically_busy || r.is_other_course || r.seats_taken > 0))
+      .map((r) => r.turn_id),
+  );
+  const busyKitIds = new Set(
+    (currentUnits ?? []).filter((row) => row.letter || busyTurnIds.has(row.id)).map((row) => row.kit_id),
+  );
   const unitSpecsByGroup: Record<string, { id: string; label: string; note: string | null }[]> = {};
   for (const cg of choiceGroups ?? []) {
     const kits = ((cg.kits ?? []) as { id: string; label: string; note: string | null; available: boolean }[])

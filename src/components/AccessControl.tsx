@@ -159,7 +159,7 @@ export function EditAccessModal({
 }
 
 /** Paste addresses into the invite list (names and '+' aliases are dropped server-side). */
-function AddInvitesModal({ action }: { action: Action }) {
+function AddInvitesModal({ action, courseId, returnTo }: { action: Action; courseId?: string | null; returnTo?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const uid = useId();
   const headingId = `${uid}-heading`;
@@ -191,6 +191,8 @@ function AddInvitesModal({ action }: { action: Action }) {
         className={DIALOG}
       >
         <form key={formKey} action={handleAction} className="flex max-h-[92vh] flex-col">
+          {courseId && <input type="hidden" name="course_id" value={courseId} />}
+          {returnTo && <input type="hidden" name="return" value={returnTo} />}
           <DialogHeader id={headingId} title="Add people" hint="Paste one address or a whole class list." onClose={close} />
           <div className="flex flex-col gap-2 overflow-y-auto px-5 py-4">
             <label className="label text-xs" htmlFor={`${uid}-emails`}>Email addresses</label>
@@ -223,6 +225,8 @@ export function InviteList({
   addAction,
   removeAction,
   clearAction,
+  courseId = null,
+  returnTo,
 }: {
   emails: string[];
   /** False when access is not "Invited people only": the list is kept but not used. */
@@ -230,6 +234,8 @@ export function InviteList({
   addAction: Action;
   removeAction: Action;
   clearAction: Action;
+  courseId?: string | null;
+  returnTo?: string;
 }) {
   const uid = useId();
   const [search, setSearch] = useState("");
@@ -253,11 +259,13 @@ export function InviteList({
                 invited again.
               </p>
               <form action={clearAction}>
+                {courseId && <input type="hidden" name="course_id" value={courseId} />}
+                {returnTo && <input type="hidden" name="return" value={returnTo} />}
                 <button className="btn-danger" type="submit">Clear list</button>
               </form>
             </Confirm>
           )}
-          <AddInvitesModal action={addAction} />
+          <AddInvitesModal action={addAction} courseId={courseId} returnTo={returnTo} />
         </div>
       </div>
       {!active && (
@@ -285,6 +293,8 @@ export function InviteList({
               <li key={em} className="flex items-center justify-between gap-3 py-2.5">
                 <span className="min-w-0 break-all text-sm">{em}</span>
                 <form action={removeAction} className="shrink-0">
+                  {courseId && <input type="hidden" name="course_id" value={courseId} />}
+                  {returnTo && <input type="hidden" name="return" value={returnTo} />}
                   <input type="hidden" name="email" value={em} />
                   <SubmitButton className="btn-secondary btn-sm" pendingLabel="Removing…" ariaLabel={`Remove ${em}`}>
                     Remove

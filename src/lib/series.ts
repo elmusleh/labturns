@@ -30,6 +30,7 @@ export type SeriesRow = {
   gap_minutes: number;
   max_people: number | null;
   included_group_ids: string[] | null;
+  course_ids?: string[] | null;
   freq: string;
   interval_n: number;
   weekdays: number[] | null;
@@ -229,6 +230,7 @@ export async function materializeSeries(
     gap_minutes: series.gap_minutes,
     max_people: series.max_people,
     included_group_ids: series.included_group_ids,
+    course_ids: series.course_ids ?? null,
   }));
 
   const { data: inserted, error } = await admin
@@ -239,6 +241,28 @@ export async function materializeSeries(
   if (error) {
     console.error("series: materialize failed", error.message);
     return 0;
+  }
+
+  // Copy any series hardware quotas onto newly materialized sessions.
+  const addedIds = (inserted ?? []).map((s) => s.id);
+  if (addedIds.length > 0) {
+    const { data: seriesQuotas } = await admin
+      .from("session_series_hardware_quotas")
+      .select("lab_group_id, course_id, max_units, release_before_hours")
+      .eq("series_id", series.id);
+    if (seriesQuotas && seriesQuotas.length > 0) {
+      const quotaRows = addedIds.flatMap((sessionId) =>
+        seriesQuotas.map((q) => ({
+          project_id: series.project_id,
+          session_id: sessionId,
+          lab_group_id: q.lab_group_id,
+          course_id: q.course_id,
+          max_units: q.max_units,
+          release_before_hours: q.release_before_hours,
+        })),
+      );
+      await admin.from("session_hardware_quotas").insert(quotaRows);
+    }
   }
 
   const addedCount = inserted?.length ?? 0;

@@ -3,6 +3,7 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { HardwarePickerField } from "@/components/HardwarePicker";
+import { CourseScopeAndQuotasField, type CourseOption, type QuotaEntry } from "@/components/CourseScopeAndQuotasField";
 import { SubmitButton } from "@/components/SubmitButton";
 import type { HardwareOption } from "@/lib/hardware-selection";
 import {
@@ -11,6 +12,8 @@ import {
   generateOccurrences,
   isoWeekday,
   monthlyNthLabel,
+  previewTurnSlots,
+  sessionTimeWarnings,
   type EndsType,
   type HolidayRange,
   type MonthlyMode,
@@ -61,6 +64,8 @@ export type EditableSeries = {
   contact: string | null;
   note: string | null;
   included_group_ids: string[] | null;
+  course_ids?: string[] | null;
+  quotas?: QuotaEntry[];
   scheduleLabel: string;
 };
 
@@ -77,7 +82,10 @@ type Props = {
   holidays?: HolidayRange[];
   sessionTypes: string[];
   knownRooms: string[];
-  hardwareGroups?: HardwareOption[];
+  hardwareGroups?: (HardwareOption & { courseIds?: string[] | null })[];
+  courses?: CourseOption[];
+  isLabAdmin?: boolean;
+  staffCourseIds?: string[] | null;
   /** Staff suggested for the contact field ("Lab assistant · email"); any text still works. */
   contactSuggestions?: string[];
 };
@@ -103,6 +111,9 @@ export function EditSeriesModal({
   sessionTypes,
   knownRooms,
   hardwareGroups = [],
+  courses = [],
+  isLabAdmin = true,
+  staffCourseIds = null,
   contactSuggestions = [],
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -156,6 +167,8 @@ export function EditSeriesModal({
   const [contact, setContact] = useState(series.contact ?? "");
   const [note, setNote] = useState(series.note ?? "");
   const [includedGroupIds, setIncludedGroupIds] = useState<string[] | null>(series.included_group_ids ?? null);
+  const [courseIds, setCourseIds] = useState<string[] | null>(series.course_ids ?? null);
+  const [quotas, setQuotas] = useState<QuotaEntry[]>(series.quotas ?? []);
   const [applyFuture, setApplyFuture] = useState(upcomingCount > 0);
 
   const addingCustomType = selectedType === ADD_NEW_TYPE;
@@ -177,9 +190,17 @@ export function EditSeriesModal({
   const submittedTurnMinutes = turnMode === "whole" ? String(wholeSessionMin) : turnVal;
   const effectiveGapMin = gapMode === "none" ? 0 : Math.max(0, Number(gapVal) || 0);
 
+  const turnSlots = useMemo(
+    () => (!timeInvalid ? previewTurnSlots(start, end, effectiveTurnMin, effectiveGapMin) : []),
+    [timeInvalid, start, end, effectiveTurnMin, effectiveGapMin],
+  );
   const turnCount = useMemo(
     () => (!timeInvalid ? estimateTurnCount(start, end, effectiveTurnMin, effectiveGapMin) : 0),
     [timeInvalid, start, end, effectiveTurnMin, effectiveGapMin],
+  );
+  const timeWarnings = useMemo(
+    () => (!timeInvalid ? sessionTimeWarnings(start, end, turnMode, effectiveTurnMin, effectiveGapMin) : []),
+    [timeInvalid, start, end, turnMode, effectiveTurnMin, effectiveGapMin],
   );
 
   const rule: RecurrenceRule = useMemo(
@@ -244,6 +265,8 @@ export function EditSeriesModal({
     setContact(series.contact ?? "");
     setNote(series.note ?? "");
     setIncludedGroupIds(series.included_group_ids ?? null);
+    setCourseIds(series.course_ids ?? null);
+    setQuotas(series.quotas ?? []);
     setApplyFuture(upcomingCount > 0);
     dialog.current?.showModal();
     window.requestAnimationFrame(() => startInput.current?.focus());
@@ -388,10 +411,22 @@ export function EditSeriesModal({
               </div>
               {!timeInvalid && turnCount > 0 && (
                 <p className="muted text-xs tabular-nums">
-                  Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> per unit ({Math.round(effectiveTurnMin)} min
-                  {effectiveGapMin > 0 ? ` + ${effectiveGapMin} min break` : ""})
+                  Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> per unit (
+                  {turnSlots.slice(0, 4).map((s) => `${s.start}–${s.end}`).join(", ")}
+                  {turnSlots.length > 4 ? `, +${turnSlots.length - 4} more` : ""})
+                  {effectiveGapMin > 0 ? ` · ${effectiveGapMin} min break` : ""}
                   {wholeCapped ? " · turns are capped at 4 hours (240 min)" : ""}
                 </p>
+              )}
+              {timeWarnings.length > 0 && (
+                <div role="alert" className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
+                  <p className="font-semibold">Check session time:</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                    {timeWarnings.map((w) => (
+                      <li key={w.code}>{w.message}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
 
@@ -555,6 +590,19 @@ export function EditSeriesModal({
                 />
               </div>
             )}
+
+            {/* Section 3b: Course visibility & hardware allocation */}
+            <CourseScopeAndQuotasField
+              courses={courses}
+              hardwareGroups={hardwareGroups}
+              includedGroupIds={includedGroupIds}
+              isLabAdmin={isLabAdmin}
+              staffCourseIds={staffCourseIds}
+              courseIds={courseIds}
+              onCourseIdsChange={setCourseIds}
+              quotas={quotas}
+              onQuotasChange={setQuotas}
+            />
 
             {/* Section 4: Details */}
             <div className="flex flex-col gap-3.5 border-t border-line pt-4">

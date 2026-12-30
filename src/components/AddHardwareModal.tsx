@@ -2,6 +2,8 @@
 
 import { useId, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
+import { HardwareCourseRulesField, type HardwareCourseOverride } from "@/components/HardwareCourseRulesField";
+import type { CourseOption } from "@/components/CourseScopeAndQuotasField";
 import { SubmitButton } from "@/components/SubmitButton";
 import type { TeamsMode } from "@/lib/public";
 import type { BookingMode } from "@/lib/schedule";
@@ -12,13 +14,14 @@ type Props = {
   defaultSeats: number | null;
   teamsMode?: TeamsMode;
   teamsMaxSize?: number;
+  courses?: CourseOption[];
 };
 
 /**
  * Modal for adding a new hardware type and its initial physical units.
  * Lets staff choose clearly between 1 person per unit, 1 team per unit, or a shared open bench.
  */
-export function AddHardwareModal({ action, defaultSeats, teamsMode = "off", teamsMaxSize = 4 }: Props) {
+export function AddHardwareModal({ action, defaultSeats, teamsMode = "off", teamsMaxSize = 4, courses = [] }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const uid = useId();
@@ -33,6 +36,8 @@ export function AddHardwareModal({ action, defaultSeats, teamsMode = "off", team
   const [bookingMode, setBookingMode] = useState<BookingMode>(initMode);
   const [seats, setSeats] = useState(defaultSeats && defaultSeats > 1 ? String(defaultSeats) : "5");
   const [maxTeamSize, setMaxTeamSize] = useState(defaultTeamStr);
+  const [courseIds, setCourseIds] = useState<string[] | null>(null);
+  const [courseOverrides, setCourseOverrides] = useState<HardwareCourseOverride[]>([]);
 
   const unitCount = Math.max(0, Math.min(50, Math.trunc(Number(units) || 0)));
   const seatCount = bookingMode === "seats" ? Math.max(2, Math.min(50, Math.trunc(Number(seats) || 0))) : 1;
@@ -47,6 +52,8 @@ export function AddHardwareModal({ action, defaultSeats, teamsMode = "off", team
     setBookingMode(initMode);
     setSeats(defaultSeats && defaultSeats > 1 ? String(defaultSeats) : "5");
     setMaxTeamSize(defaultTeamStr);
+    setCourseIds(null);
+    setCourseOverrides([]);
     dialog.current?.showModal();
     window.requestAnimationFrame(() => nameInput.current?.focus());
   };
@@ -238,6 +245,17 @@ export function AddHardwareModal({ action, defaultSeats, teamsMode = "off", team
                 </span>
               </span>
             </label>
+
+            <HardwareCourseRulesField
+              courses={courses}
+              defaultMode={bookingMode}
+              defaultSeats={seatCount}
+              defaultMaxTeamSize={teamCap}
+              courseIds={courseIds}
+              onCourseIdsChange={setCourseIds}
+              overrides={courseOverrides}
+              onOverridesChange={setCourseOverrides}
+            />
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-5 py-3">

@@ -20,6 +20,21 @@ npm run admin:add -- you@example.edu
 npm run dev               # http://localhost:3000
 ```
 
+Or launch a ready-to-test **multi-course local environment** with one command (starts Supabase/Mailpit, seeds a multi-course physical lab with test accounts and a mergeable lab, binds Next.js to `0.0.0.0:3100` for localhost + Tailscale/TSDProxy, and prints URLs, Mailpit inbox, and test accounts):
+
+```bash
+npm run dev:test                 # idempotent seed + dashboard banner + dev server on :3100
+npm run dev:test -- --reset      # wipe & re-seed the demo workspace cleanly
+npm run dev:test -- --no-server  # seed and print URLs/accounts without starting Next.js
+```
+
+To dry-run or execute an atomic **lab merge** from the command line (using the same Postgres RPCs as **Admin → Advanced → Merge another lab**):
+
+```bash
+npm run merge-labs -- --target robotics-lab-cham --source extra-sensor-lab          # dry-run preview
+npm run merge-labs -- --target robotics-lab-cham --source extra-sensor-lab --execute
+```
+
 `npm run setup` keeps an existing `.env.local` untouched (pass `npm run setup -- --force` to regenerate it). Sign-in emails go to the local Mailpit inbox at `http://127.0.0.1:54324`. App emails (reminders, waitlist, room changes) also go there via SMTP port `54325`.
 
 ## Verification (run before every commit)

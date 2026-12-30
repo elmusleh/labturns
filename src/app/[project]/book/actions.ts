@@ -19,7 +19,7 @@ import {
 } from "@/lib/notify";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { topUpSeriesForSession } from "@/lib/series";
-import { projectPath, rememberProject, requireProject } from "@/lib/project";
+import { projectPath, rememberProject, requireProject, requireRouteContext } from "@/lib/project";
 
 const uuid = z.uuid();
 const back = (path: string, params: Record<string, string>) => {
@@ -65,6 +65,8 @@ export async function bookGroup(formData: FormData) {
   const d = parsed.data;
   if (!(await sessionInProject(d.sessionId))) redirect(await projectPath("/?error=turn_not_found"));
 
+  const ctx = await requireRouteContext();
+  const project = ctx.effective;
   const supabase = await createClient();
   const bookingArgs = {
     p_session_id: d.sessionId,
@@ -74,14 +76,14 @@ export async function bookGroup(formData: FormData) {
     p_kind: d.seats > 1 ? "team" : "solo",
     p_seats: d.seats,
     p_open: true,
+    ...(ctx.courseId ? { p_course_id: ctx.courseId } : {}),
   };
   const result = d.kitId
     ? await supabase.rpc("book_group_selected", { ...bookingArgs, p_kit_id: d.kitId })
     : await supabase.rpc("book_group", bookingArgs);
   const { data: bookingId, error } = result;
   if (error) redirect(back(ret, { error: ruleCode(error) }));
-  const project = await requireProject();
-  await rememberProject(project.id, user.id);
+  await rememberProject(project.id, user.id, ctx.courseId);
   await clearMatchingWaitlist(user.id, project.id, d.hardwareId, d.sessionId, d.at);
 
   // Optional teammate emails submitted during a team_unit booking.
@@ -304,13 +306,14 @@ export async function joinWaitlist(formData: FormData) {
   const ret = await safeReturn(formData.get("return"));
   if (!parsed.success) redirect(back(ret, { error: "unknown" }));
 
-  const project = await requireProject();
+  const ctx = await requireRouteContext();
+  const project = ctx.effective;
   if (!project.waitlist_enabled || project.status !== "open") redirect(back(ret, { error: project.status !== "open" ? "project_closed" : "unknown" }));
   if (!isAllowedForProject(user.email, project.allowed_domains, user.isAdmin)) {
     redirect(back(ret, { error: "domain_not_allowed" }));
   }
   if (project.access_mode === "invite_only") {
-    const access = await getLabAccess(project.id);
+    const access = await getLabAccess(project.id, ctx.courseId);
     if (!access.staff && !access.invited) redirect(back(ret, { error: "invite_required" }));
   }
   const supabase = await createClient();
@@ -356,6 +359,7 @@ export async function joinWaitlist(formData: FormData) {
   } else {
     const { error } = await supabase.from("waitlist").insert({
       project_id: project.id,
+      course_id: ctx.courseId,
       user_id: user.id,
       lab_group_id: parsed.data.hardwareId,
       session_id: sessionId,

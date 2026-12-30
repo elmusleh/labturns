@@ -14,6 +14,7 @@ import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
 import { ReserveSeatsModal, type ReserveSessionOption } from "@/components/ReserveSeatsModal";
 import { Seats } from "@/components/Seats";
+import { requireAdmin } from "@/lib/auth";
 import {
   ADMIN_PREFS_COOKIE,
   adminView,
@@ -27,11 +28,13 @@ import {
 import { projectShortName } from "@/lib/brand";
 import { projectRecurringSupply, summariseCapacity, type CapacityRow, type SeriesForProjection } from "@/lib/capacity";
 import { deriveDisplayName } from "@/lib/display-name";
-import { projectPath, requireProject } from "@/lib/project";
-import { sessionKindLabel, splitGroupName } from "@/lib/schedule";
+import { projectHref } from "@/lib/paths";
+import { requireRouteContext } from "@/lib/project";
+import { getPublicSchedule, listProjectCourses } from "@/lib/public";
+import { sessionKindLabel, splitGroupName, timeKey } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { addDays, berlinDay, formatDay, formatRange, formatShortDay } from "@/lib/time";
+import { addDays, berlinDay, berlinMidnight, formatDay, formatRange, formatShortDay } from "@/lib/time";
 import { summarizeUtilizationFromTurns } from "@/lib/utilization";
 import { adminCancelBooking, adminMoveBooking, adminReserve, saveBookingRules } from "../actions";
 
@@ -44,20 +47,32 @@ type TurnWithBookings = {
   ends_at: string;
   letter: string | null;
   kit: { id: string; label: string; lab_group_id: string; available: boolean; lab_group: { name: string; seats_per_turn: number } | null } | null;
-  bookings: { id: string; kind: string; seats: number; open_to_join: boolean; status: string; user_id: string | null; admin_note: string | null; booking_members?: { id: string; email: string }[]; team?: { name: string } | null }[];
+  bookings: { id: string; course_id: string | null; kind: string; seats: number; open_to_join: boolean; status: string; user_id: string | null; admin_note: string | null; booking_members?: { id: string; email: string }[]; team?: { name: string } | null }[];
 };
 
 const ALL_UPCOMING = "all-upcoming";
 const ALL_SESSIONS = "all";
 
 export default async function AdminBookingsPage({ searchParams }: PageProps<"/[project]/admin/bookings">) {
-  const [sp, cookieStore, base, settings, supabase] = await Promise.all([
+  const [sp, cookieStore, me, ctx, supabase] = await Promise.all([
     searchParams,
     cookies(),
-    projectPath(),
-    requireProject(),
+    requireAdmin(),
+    requireRouteContext(),
     createClient(),
   ]);
+  const settings = ctx.project;
+  const base = projectHref(ctx.slug);
+  const courses = await listProjectCourses(settings.id);
+  const courseById = new Map(courses.map((c) => [c.id, c]));
+  const rawCourseParam = typeof sp.course === "string" ? sp.course.trim().toLowerCase() : "";
+  const activeCourseFilter =
+    courses.find((c) => c.slug === rawCourseParam) ??
+    (!me.isLabAdmin && ctx.course ? ctx.course : null);
+  const allowedCoursesForStaff =
+    me.isLabAdmin || !me.staffCourseIds
+      ? courses
+      : courses.filter((c) => me.staffCourseIds!.includes(c.id));
 
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const perPage = parsePageSize(sp.perPage, prefs.bookingsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
@@ -65,16 +80,18 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const [{ data: sessionsData }, { data: groups }, { data: capReport }, { data: activeSeries }, { data: holidaysData }] = await Promise.all([
     supabase
       .from("sessions")
-      .select("id, starts_at, ends_at, kind, cancelled, max_people")
+      .select("id, starts_at, ends_at, kind, cancelled, max_people, course_ids")
       .eq("project_id", settings.id)
       .order("starts_at"),
     supabase.from("lab_groups").select("id, name, seats_per_turn, booking_mode, max_team_size, kits(id, available)").eq("project_id", settings.id).order("sort"),
-    supabase.rpc("capacity_report", { p_project_id: settings.id }),
-    supabase
-      .from("session_series")
-      .select("start_time, end_time, turn_minutes, gap_minutes, included_group_ids, freq, interval_n, weekdays, monthly_mode, start_date, ends_type, ends_on, ends_count, active, generated_count, last_generated_date")
-      .eq("project_id", settings.id)
-      .eq("active", true),
+    me.isLabAdmin ? supabase.rpc("capacity_report", { p_project_id: settings.id }) : Promise.resolve({ data: [] }),
+    me.isLabAdmin
+      ? supabase
+          .from("session_series")
+          .select("start_time, end_time, turn_minutes, gap_minutes, included_group_ids, freq, interval_n, weekdays, monthly_mode, start_date, ends_type, ends_on, ends_count, active, generated_count, last_generated_date")
+          .eq("project_id", settings.id)
+          .eq("active", true)
+      : Promise.resolve({ data: [] }),
     supabase.from("project_holidays").select("start_date, end_date").eq("project_id", settings.id),
   ]);
 
@@ -102,7 +119,15 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const tightCount = capacitySummary.filter((g) => g.status === "tight").length;
 
   const tz = settings.timezone;
-  const sessions = sessionsData ?? [];
+  const sessions = (sessionsData ?? []).filter((s) => {
+    if (!me.isLabAdmin && me.staffCourseIds && s.course_ids && s.course_ids.length > 0) {
+      if (!s.course_ids.some((cid) => me.staffCourseIds!.includes(cid))) return false;
+    }
+    if (activeCourseFilter && s.course_ids && s.course_ids.length > 0) {
+      if (!s.course_ids.includes(activeCourseFilter.id)) return false;
+    }
+    return true;
+  });
   const now = new Date();
   const nowIso = now.toISOString();
   const upcomingSessions = sessions.filter((s) => new Date(s.ends_at) > now);
@@ -134,12 +159,12 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
   const kindFilter = parseMultiParam(sp.kind, ["solo", "team", "reserved"]);
   const bookableUpcomingSessionIds = upcomingSessions.filter((s) => !s.cancelled).map((s) => s.id);
 
-  const [{ data: turnsData }, { data: reserveTurnRows }, { data: activeBookingScopeRows }] = await Promise.all([
+  const [{ data: turnsData }, { data: reserveTurnRows }, { data: activeBookingScopeRows }, otherCourseSchedRows, { data: groupOverridesData }] = await Promise.all([
     targetSessionIds.length > 0
       ? supabase
           .from("turns")
           .select(
-            "id, session_id, starts_at, ends_at, letter, kit:kits(id, label, lab_group_id, available, lab_group:lab_groups(name, seats_per_turn)), bookings(id, kind, seats, open_to_join, status, user_id, admin_note, team:project_teams(name), booking_members(id, email))",
+            "id, session_id, starts_at, ends_at, letter, kit:kits(id, label, lab_group_id, available, lab_group:lab_groups(name, seats_per_turn)), bookings(id, course_id, kind, seats, open_to_join, status, user_id, admin_note, team:project_teams(name), booking_members(id, email))",
           )
           .eq("project_id", settings.id)
           .in("session_id", targetSessionIds)
@@ -156,16 +181,40 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       : Promise.resolve({ data: null }),
     supabase
       .from("bookings")
-      .select("turns!inner(session_id)")
+      .select("course_id, turns!inner(session_id)")
       .eq("project_id", settings.id)
       .eq("status", "active"),
+    !me.isLabAdmin && allowedCoursesForStaff[0]
+      ? getPublicSchedule(
+          berlinMidnight(addDays(today, -14), tz),
+          berlinMidnight(addDays(today, 170), tz),
+          settings.id,
+          { fresh: true, courseId: allowedCoursesForStaff[0].id },
+        )
+      : Promise.resolve([]),
+    courses.length > 0
+      ? supabase
+          .from("lab_group_course_settings")
+          .select("lab_group_id, course_id, seats_per_turn")
+          .eq("project_id", settings.id)
+      : Promise.resolve({ data: [] }),
   ]);
+
+  // For GDPR-isolated Course Staff, count anonymized other-course benches per slot from public_schedule (zero PII!).
+  const otherCourseBenchesBySlot = new Map<string, number>();
+  for (const r of otherCourseSchedRows) {
+    if (r.is_other_course) {
+      const key = timeKey(r.session_id, r.starts_at);
+      otherCourseBenchesBySlot.set(key, (otherCourseBenchesBySlot.get(key) ?? 0) + 1);
+    }
+  }
 
   const upcomingSessionIdSet = new Set(upcomingSessions.map((s) => s.id));
   const pastSessionIdSet = new Set(pastSessions.map((s) => s.id));
   let upcomingBookingsCount = 0;
   let pastBookingsCount = 0;
-  for (const row of (activeBookingScopeRows ?? []) as unknown as { turns: { session_id: string } }[]) {
+  for (const row of (activeBookingScopeRows ?? []) as unknown as { course_id: string | null; turns: { session_id: string } }[]) {
+    if (activeCourseFilter && row.course_id !== activeCourseFilter.id) continue;
     const sid = row.turns?.session_id;
     if (sid && upcomingSessionIdSet.has(sid)) upcomingBookingsCount += 1;
     else if (sid && pastSessionIdSet.has(sid)) pastBookingsCount += 1;
@@ -185,8 +234,19 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       emailOf = new Map((emails ?? []).map((e) => [e.user_id, e.email]));
     }
   }
-  // Group size belongs to each hardware type.
-  const capOf = (t: TurnWithBookings) => t.kit?.lab_group?.seats_per_turn ?? settings.seats_per_turn ?? 5;
+  // Group size belongs to each hardware type, honoring Option 1A per-course overrides!
+  const overrideSeatsMap = new Map<string, number>();
+  for (const ov of groupOverridesData ?? []) {
+    overrideSeatsMap.set(`${ov.lab_group_id}|${ov.course_id}`, ov.seats_per_turn);
+  }
+  const capOf = (t: TurnWithBookings, cid?: string | null) => {
+    const resolvedCourseId = cid !== undefined ? cid : (t.bookings.find((b) => b.status === "active")?.course_id ?? null);
+    if (resolvedCourseId && t.kit?.lab_group_id) {
+      const ov = overrideSeatsMap.get(`${t.kit.lab_group_id}|${resolvedCourseId}`);
+      if (ov !== undefined) return ov;
+    }
+    return t.kit?.lab_group?.seats_per_turn ?? settings.seats_per_turn ?? 5;
+  };
 
   const utilization = summarizeUtilizationFromTurns(
     turns.map((t) => ({
@@ -233,6 +293,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
         `${formatShortDay(s.starts_at, tz)} ${formatRange(s.starts_at, s.ends_at, tz)}`,
         sessionKindLabel(s.kind),
       ].filter(Boolean).join(" · "),
+      courseIds: s.course_ids,
       slots: [...(slotsBySession.get(s.id)?.values() ?? [])]
         .sort((a, b) => a.at.localeCompare(b.at))
         .map((sl) => ({ at: sl.at, label: formatRange(sl.at, sl.end, tz) })),
@@ -292,11 +353,17 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
     if (canMove) {
       const sameHwTurns = slot.turns
         .filter((other) => other.id !== t.id && other.kit?.available && other.kit.lab_group_id === t.kit?.lab_group_id)
+        .filter((other) => {
+          // Option 2A: keep each booked bench single-course!
+          if (!b.course_id) return true;
+          return !other.bookings.some((ob) => ob.status === "active" && ob.course_id && ob.course_id !== b.course_id);
+        })
         .map((other) => {
           const otherTaken = other.bookings
             .filter((ob) => ob.status === "active")
             .reduce((n, ob) => n + ob.seats, 0);
-          return { other, otherTaken, otherFree: Math.max(capOf(other) - otherTaken, 0) };
+          const otherCap = capOf(other, b.course_id);
+          return { other, otherTaken, otherCap, otherFree: Math.max(otherCap - otherTaken, 0) };
         })
         .filter((x) => x.otherFree >= b.seats);
       const startedTargets = sameHwTurns
@@ -305,14 +372,14 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       for (const x of startedTargets) {
         moveOptions.push({
           turnId: x.other.id,
-          label: `Group ${x.other.letter ?? "?"} (${x.otherTaken}/${capOf(x.other)} booked · ${x.otherFree} free)`,
+          label: `Group ${x.other.letter ?? "?"} (${x.otherTaken}/${x.otherCap} booked · ${x.otherFree} free)`,
         });
       }
       const emptyTarget = sameHwTurns.find((x) => x.otherTaken === 0);
       if (emptyTarget) {
         moveOptions.push({
           turnId: emptyTarget.other.id,
-          label: `Empty bench (0/${capOf(emptyTarget.other)} booked · starts a new group)`,
+          label: `Empty bench (0/${emptyTarget.otherCap} booked · starts a new group)`,
         });
       }
     }
@@ -359,7 +426,15 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
       const totalCap = inService.reduce((n, t) => n + capOf(t), 0);
       const bookedTurns = slot.turns
         .filter((t) => hwFilter.length === 0 || hwFilter.includes(t.kit?.lab_group_id ?? ""))
-        .map((t) => ({ t, active: t.bookings.filter((b) => b.status === "active" && (kindFilter.length === 0 || kindFilter.includes(b.kind))) }))
+        .map((t) => ({
+          t,
+          active: t.bookings.filter(
+            (b) =>
+              b.status === "active" &&
+              (!activeCourseFilter || b.course_id === activeCourseFilter.id) &&
+              (kindFilter.length === 0 || kindFilter.includes(b.kind)),
+          ),
+        }))
         .filter((x) => x.active.length > 0)
         .filter((x) => groupFilter.length === 0 || groupFilter.includes(x.t.letter ?? ""))
         .filter((x) => {
@@ -405,6 +480,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
 
   const bookingsHref = (p: number) => {
     const qs = new URLSearchParams();
+    if (activeCourseFilter && me.isLabAdmin) qs.set("course", activeCourseFilter.slug);
     qs.set("when", when);
     if (singleSession) qs.set("session", singleSession.id);
     if (query) qs.set("email", query);
@@ -416,7 +492,7 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
 
   const scopeTotalBookings =
     when === "all" ? allBookingsCount : when === "past" ? pastBookingsCount : upcomingBookingsCount;
-  const ret = `${base}/admin/bookings?when=${when}${singleSession ? `&session=${singleSession.id}` : ""}${query ? `&email=${encodeURIComponent(query)}` : ""}${filterQs}${perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage ? `&perPage=${perPage}` : ""}${paged.page > 1 ? `&page=${paged.page}` : ""}`;
+  const ret = `${base}/admin/bookings?when=${when}${activeCourseFilter && me.isLabAdmin ? `&course=${encodeURIComponent(activeCourseFilter.slug)}` : ""}${singleSession ? `&session=${singleSession.id}` : ""}${query ? `&email=${encodeURIComponent(query)}` : ""}${filterQs}${perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage ? `&perPage=${perPage}` : ""}${paged.page > 1 ? `&page=${paged.page}` : ""}`;
 
   const exportSessions = sessions
     .filter((s) => !s.cancelled)
@@ -461,30 +537,61 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
               hasTeamUnitHardware={(groups ?? []).some((g) => g.booking_mode === "team_unit")}
               defaultSessionId={singleSession && !singleSession.cancelled ? singleSession.id : undefined}
             />
-            <BookingSettingsModal
-              values={{
-                maxUpcomingBookings: settings.max_upcoming_bookings,
-                maxBookingsPerHardware: settings.max_bookings_per_hardware,
-                bookingWindowDays: settings.booking_window_days,
-                expectedStudents: settings.expected_students,
-                waitlistEnabled: settings.waitlist_enabled,
-                capacityAlertsEnabled: settings.capacity_alerts_enabled,
-                notifyTeammates: settings.notify_teammates,
-              }}
-              saveAction={saveBookingRules}
-            />
+            {me.isLabAdmin && (
+              <BookingSettingsModal
+                values={{
+                  maxUpcomingBookings: settings.max_upcoming_bookings,
+                  maxBookingsPerHardware: settings.max_bookings_per_hardware,
+                  bookingWindowDays: settings.booking_window_days,
+                  expectedStudents: settings.expected_students,
+                  waitlistEnabled: settings.waitlist_enabled,
+                  capacityAlertsEnabled: settings.capacity_alerts_enabled,
+                  notifyTeammates: settings.notify_teammates,
+                }}
+                saveAction={saveBookingRules}
+              />
+            )}
             <ReserveSeatsModal
               action={adminReserve}
               returnTo={ret}
               sessions={reserveSessions}
               defaultSessionId={singleSession && !singleSession.cancelled ? singleSession.id : undefined}
               hardware={reserveHardware}
+              courses={allowedCoursesForStaff.map((c) => ({ id: c.id, code: c.code, name: c.name, slug: c.slug }))}
+              defaultCourseId={activeCourseFilter?.id ?? ctx.courseId}
             />
           </>
         }
       />
 
       <Flash ok={sp.ok} error={sp.error} />
+
+      {courses.length > 0 && me.isLabAdmin && (
+        <div className="no-print flex flex-wrap items-center gap-2" role="navigation" aria-label="Filter bookings by course">
+          <Link
+            href={`${base}/admin/bookings?when=${when}`}
+            className={!activeCourseFilter ? "btn btn-sm" : "btn-secondary btn-sm"}
+          >
+            All courses
+          </Link>
+          {courses.map((c) => (
+            <Link
+              key={c.id}
+              href={`${base}/admin/bookings?when=${when}&course=${c.slug}`}
+              className={activeCourseFilter?.id === c.id ? "btn btn-sm" : "btn-secondary btn-sm"}
+            >
+              {c.code || c.name}
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {!me.isLabAdmin && courses.length > 1 && (
+        <div role="note" className="no-print rounded-xl border border-line bg-surface-muted/45 px-4 py-2.5 text-xs text-muted">
+          <b className="text-fg">GDPR-scoped course view:</b> Showing only student bookings for{" "}
+          <b className="text-fg">{allowedCoursesForStaff.map((c) => c.code || c.name).join(", ")}</b>. Benches booked by other courses on shared sessions are shown as anonymous counts only.
+        </div>
+      )}
 
 
       {capacitySummary.length > 0 && (
@@ -751,8 +858,15 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                               <span className="muted"> · {formatRange(slot.at, slot.end, tz)}</span>
                             </td>
                             <td className="px-4 py-2.5">
-                              <span className="font-semibold">Group {t.letter ?? "?"}</span>
-                              <span className="muted"> · {hw}</span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold">Group {t.letter ?? "?"}</span>
+                                <span className="muted">· {hw}</span>
+                                {b.course_id && courseById.get(b.course_id) && (
+                                  <span className="rounded-full border border-accent/35 bg-accent-soft px-2 py-0.5 text-[11px] font-bold text-accent">
+                                    {courseById.get(b.course_id)!.code || courseById.get(b.course_id)!.name}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="max-w-[18rem] px-4 py-2.5">
                               {studentEmail ? (
@@ -792,10 +906,18 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
               {paged.items.map(({ slot, slotSession, totalCap, bookedTurns, totalTaken }) => (
                 <section key={`${slot.sessionId}|${slot.at}`} className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="text-lg font-semibold tabular-nums">
-                      {isMultiSession ? `${formatShortDay(slot.at, tz)} · ` : ""}
-                      {formatRange(slot.at, slot.end, tz)}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-lg font-semibold tabular-nums">
+                        {isMultiSession ? `${formatShortDay(slot.at, tz)} · ` : ""}
+                        {formatRange(slot.at, slot.end, tz)}
+                      </h3>
+                      {!me.isLabAdmin && (otherCourseBenchesBySlot.get(timeKey(slot.sessionId, slot.at)) ?? 0) > 0 && (
+                        <span className="rounded-full border border-line bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-muted">
+                          {otherCourseBenchesBySlot.get(timeKey(slot.sessionId, slot.at))}{" "}
+                          {otherCourseBenchesBySlot.get(timeKey(slot.sessionId, slot.at)) === 1 ? "bench" : "benches"} in use by other courses
+                        </span>
+                      )}
+                    </div>
                     <span className="muted text-sm tabular-nums">
                       {totalTaken} of {totalCap} seats booked · {Math.max(totalCap - totalTaken, 0)} free
                     </span>
@@ -805,6 +927,8 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                     {bookedTurns.map(({ t, active }) => {
                       const taken = active.reduce((n, b) => n + b.seats, 0);
                       const hw = splitGroupName(t.kit?.lab_group?.name ?? "Hardware").name;
+                      const benchCourseId = active.find((b) => b.course_id)?.course_id ?? null;
+                      const benchCourse = benchCourseId ? courseById.get(benchCourseId) : null;
                       return (
                         <li key={t.id} className="card flex flex-col gap-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -813,9 +937,14 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/[p
                                 Group {t.letter ?? "?"}
                               </span>
                               <b>{hw}</b>
+                              {benchCourse && (
+                                <span className="rounded-full border border-accent/35 bg-accent-soft px-2 py-0.5 text-xs font-bold text-accent">
+                                  {benchCourse.code || benchCourse.name}
+                                </span>
+                              )}
                               {!t.kit?.available && <span className="text-xs font-semibold text-bad">unit out of service</span>}
                             </div>
-                            <Seats total={capOf(t)} taken={taken} closed={false} />
+                            <Seats total={capOf(t, benchCourseId)} taken={taken} closed={false} />
                           </div>
                           <ul className="flex flex-col gap-1.5 text-sm">
                             {active.map((b) => {

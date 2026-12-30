@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import type { CourseOption } from "@/components/CourseScopeAndQuotasField";
 import { Icon } from "@/components/Icon";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -10,14 +11,14 @@ type Props = {
   allowedDomains: string[];
   /** Suggested job titles (existing ones first). */
   titleSuggestions: string[];
+  courses?: CourseOption[];
 };
 
 /**
- * Modal for giving one more person staff access to this lab.
+ * Modal for giving one more person staff access to this lab (Lab Admin or GDPR-scoped Course Staff).
  * Email only: LabTurns stores email addresses, never names.
- * Matches AddHardwareModal's <dialog> design and keyboard/backdrop behaviour.
  */
-export function AddStaffModal({ action, allowedDomains, titleSuggestions }: Props) {
+export function AddStaffModal({ action, allowedDomains, titleSuggestions, courses = [] }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const uid = useId();
@@ -95,6 +96,22 @@ export function AddStaffModal({ action, allowedDomains, titleSuggestions }: Prop
             <p className="muted text-xs">
               We email them a link to the admin pages. They sign in with this address, so no password or name is needed.
             </p>
+            {courses.length > 0 && (
+              <div className="mt-2">
+                <label className="label text-xs" htmlFor={`${uid}-role`}>Access scope</label>
+                <select id={`${uid}-role`} name="course_id" defaultValue="" className="field !min-h-10 !py-1.5 text-sm">
+                  <option value="">Lab Admin — full control of all courses, hardware &amp; settings</option>
+                  {courses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Course Staff · {c.code || c.name} — GDPR-scoped to this course only
+                    </option>
+                  ))}
+                </select>
+                <p className="muted mt-1 text-[11px]">
+                  Course Staff can only view bookings, teams, and invites for their assigned course.
+                </p>
+              </div>
+            )}
             <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="label text-xs" htmlFor={`${uid}-title`}>Title (optional)</label>

@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { getUser } from "@/lib/auth";
-import { getPublicSettings } from "@/lib/public";
+import { getPublicSettings, getRouteContext } from "@/lib/public";
 import type { BookingMode } from "@/lib/schedule";
 import { createClient } from "@/lib/supabase/server";
 
@@ -108,13 +108,18 @@ type BookingQueryRow = {
 const MY_SELECT =
   "id, user_id, kind, seats, open_to_join, turn_id, booking_members(id, email, user_id), turns!inner(session_id, starts_at, ends_at, letter, kits!inner(id, label, lab_group_id, lab_groups!inner(name, note, booking_mode, max_team_size, seats_per_turn)), sessions!inner(room))";
 
-function toMyBooking(b: BookingQueryRow, myUserId: string, myEmail: string): MyBooking {
+type OverrideMap = Map<string, { booking_mode: string; max_team_size: number; seats_per_turn: number }>;
+
+function toMyBooking(b: BookingQueryRow, myUserId: string, myEmail: string, overrides?: OverrideMap): MyBooking {
   const lg = b.turns.kits.lab_groups;
+  const ov = overrides?.get(b.turns.kits.lab_group_id);
+  const rawMode = ov?.booking_mode ?? lg.booking_mode;
+  const rawSeats = ov?.seats_per_turn ?? lg.seats_per_turn;
   const hw = lg.name;
   const bookingMode: BookingMode =
-    lg.booking_mode === "team_unit" || lg.booking_mode === "solo"
-      ? lg.booking_mode
-      : lg.seats_per_turn === 1
+    rawMode === "team_unit" || rawMode === "solo"
+      ? rawMode
+      : rawSeats === 1
         ? "solo"
         : "seats";
   const teammates: BookingTeammate[] = (b.booking_members ?? []).map((m) => ({
@@ -135,7 +140,7 @@ function toMyBooking(b: BookingQueryRow, myUserId: string, myEmail: string): MyB
     hardware: hw.includes(" · ") ? hw.slice(0, hw.indexOf(" · ")) : hw,
     hardwareNote: lg.note,
     bookingMode,
-    maxTeamSize: lg.max_team_size ?? 5,
+    maxTeamSize: ov?.max_team_size ?? lg.max_team_size ?? 5,
     kit: b.turns.kits.label,
     letter: b.turns.letter,
     starts_at: b.turns.starts_at,
@@ -161,17 +166,30 @@ function filterOwnOrTeammate(rows: BookingQueryRow[], userId: string, email: str
 
 /** Fetches all active bookings for the signed-in student (owned + teammate listings) split into upcoming and past. */
 export const getMyAllBookings = cache(async (nowMs = Date.now()): Promise<{ upcoming: MyBooking[]; past: MyBooking[] }> => {
-  const [project, user] = await Promise.all([getPublicSettings(), getUser()]);
-  if (!project || !user) return { upcoming: [], past: [] };
+  const [ctx, user] = await Promise.all([getRouteContext(), getUser()]);
+  if (!ctx || !user) return { upcoming: [], past: [] };
   const email = user.email.toLowerCase();
   const supabase = await createClient();
-  const { data } = await supabase
+  let query = supabase
     .from("bookings")
     .select(MY_SELECT)
-    .eq("project_id", project.id)
+    .eq("project_id", ctx.project.id)
     .eq("status", "active");
+  if (ctx.courseId) query = query.eq("course_id", ctx.courseId);
+
+  const [{ data }, { data: overrideRows }] = await Promise.all([
+    query,
+    ctx.courseId
+      ? supabase
+          .from("lab_group_course_settings")
+          .select("lab_group_id, booking_mode, max_team_size, seats_per_turn")
+          .eq("project_id", ctx.project.id)
+          .eq("course_id", ctx.courseId)
+      : Promise.resolve({ data: [] }),
+  ]);
+  const overrides: OverrideMap = new Map((overrideRows ?? []).map((o) => [o.lab_group_id, o]));
   const mine = filterOwnOrTeammate((data ?? []) as unknown as BookingQueryRow[], user.id, email)
-    .map((b) => toMyBooking(b, user.id, email))
+    .map((b) => toMyBooking(b, user.id, email, overrides))
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const upcoming: MyBooking[] = [];
   const past: MyBooking[] = [];

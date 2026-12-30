@@ -13,8 +13,9 @@ import { requireAdmin } from "@/lib/auth";
 import { deriveDisplayName } from "@/lib/display-name";
 import { formatDomainList } from "@/lib/domain";
 import { STAFF_TITLE_SUGGESTIONS } from "@/lib/staff";
-import { projectPath, requireProject } from "@/lib/project";
-import { hasActiveSupportAccess } from "@/lib/public";
+import { projectHref } from "@/lib/paths";
+import { requireRouteContext } from "@/lib/project";
+import { hasActiveSupportAccess, listProjectCourses } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
 import { formatDay } from "@/lib/time";
 import { addAdmin, addAllowlistEmails, clearAllowlist, grantSupportAccess, removeAdmin, removeAllowlistEmail, revokeSupportAccess, saveAccess, saveContact, setCoordinator, setMyContactVisibility, updateStaffProfile } from "../actions";
@@ -22,23 +23,49 @@ import { addAdmin, addAllowlistEmails, clearAllowlist, grantSupportAccess, remov
 export const metadata: Metadata = { title: "People & access" };
 
 export default async function StaffPage({ searchParams }: PageProps<"/[project]/admin/staff">) {
-  const [me, sp, project, base] = await Promise.all([requireAdmin(), searchParams, requireProject(), projectPath()]);
+  const [me, sp, ctx] = await Promise.all([requireAdmin(), searchParams, requireRouteContext()]);
+  const { project } = ctx;
+  const base = projectHref(ctx.slug);
+  const courses = await listProjectCourses(project.id);
+  const courseById = new Map(courses.map((c) => [c.id, c]));
+  const rawCourseParam = typeof sp.course === "string" ? sp.course.trim().toLowerCase() : "";
+  const allowedCourses =
+    me.isLabAdmin || !me.staffCourseIds
+      ? courses
+      : courses.filter((c) => me.staffCourseIds!.includes(c.id));
+  const selectedInviteCourse =
+    courses.length === 0
+      ? null
+      : (allowedCourses.find((c) => c.slug === rawCourseParam) ??
+        (!me.isLabAdmin ? (ctx.course ?? allowedCourses[0] ?? null) : (ctx.course ?? null)));
+
   const supabase = await createClient();
+  let inviteQuery = supabase.from("project_allowlist").select("email, course_id").eq("project_id", project.id).order("email").limit(2000);
+  if (selectedInviteCourse) {
+    inviteQuery = inviteQuery.eq("course_id", selectedInviteCourse.id);
+  } else if (courses.length === 0 || me.isLabAdmin) {
+    inviteQuery = inviteQuery.is("course_id", null);
+  }
+
   const [{ data: admins }, { data: invited }] = await Promise.all([
     supabase.from("project_staff").select("*").eq("project_id", project.id).order("added_at"),
-    supabase.from("project_allowlist").select("email").eq("project_id", project.id).order("email").limit(2000),
+    inviteQuery,
   ]);
   const list = admins ?? [];
+  const labAdminCount = list.filter((a) => !a.course_id).length;
   const invitedEmails = (invited ?? []).map((r) => r.email);
-  const accessInfo = ACCESS_MODES.find((m) => m.value === project.access_mode) ?? ACCESS_MODES[0]!;
+  const effectiveAccessMode = selectedInviteCourse?.access_mode ?? project.access_mode;
+  const effectiveAllowedDomains = selectedInviteCourse?.allowed_domains ?? project.allowed_domains;
+  const effectivePrivateSchedule = selectedInviteCourse?.private_schedule ?? project.private_schedule;
+  const accessInfo = ACCESS_MODES.find((m) => m.value === effectiveAccessMode) ?? ACCESS_MODES[0]!;
   const myEmail = me.email.toLowerCase();
   const coordinator = project.coordinator_email?.toLowerCase() ?? null;
   const coordinatorIsStaff = Boolean(coordinator && list.some((a) => a.email === coordinator));
   const supportActive = hasActiveSupportAccess(project);
   const supportUntilLabel =
     supportActive && project.support_access_until ? formatDay(project.support_access_until, project.timezone) : null;
-  // Titles already used in this lab first, then common ones.
   const titleSuggestions = [...new Set([...list.map((a) => a.title).filter((t): t is string => Boolean(t)), ...STAFF_TITLE_SUGGESTIONS])];
+  const inviteReturnTo = selectedInviteCourse ? `${base}/admin/staff?course=${selectedInviteCourse.slug}#access` : `${base}/admin/staff#access`;
 
   return (
     <div className="flex flex-col gap-8">
@@ -60,16 +87,25 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
               Staff have full admin access to this lab (you can add, edit, or remove staff here as long as at least one remains). Each person decides whether they appear on the public Lab contact page.
             </p>
           </div>
-          <div className="no-print">
-            <AddStaffModal action={addAdmin} allowedDomains={project.allowed_domains} titleSuggestions={titleSuggestions} />
-          </div>
+          {me.isLabAdmin && (
+            <div className="no-print">
+              <AddStaffModal
+                action={addAdmin}
+                allowedDomains={project.allowed_domains}
+                titleSuggestions={titleSuggestions}
+                courses={courses.map((c) => ({ id: c.id, code: c.code, name: c.name, slug: c.slug }))}
+              />
+            </div>
+          )}
         </div>
         <ul className="card flex flex-col divide-y divide-line !py-1">
           {list.map((a) => {
             const isMe = a.email === myEmail;
             const displayName = deriveDisplayName(a.email);
+            const staffCourse = a.course_id ? courseById.get(a.course_id) : null;
+            const canRemoveThis = me.isLabAdmin && (Boolean(a.course_id) || labAdminCount > 1);
             return (
-              <li key={a.email} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
                 <div className="flex min-w-0 flex-col gap-1">
                   <div>
                     <span className="font-semibold text-fg">
@@ -79,6 +115,17 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
                     {displayName && <span className="muted block break-all text-xs">{a.email}</span>}
                   </div>
                   <span className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {courses.length > 0 && (
+                      <span
+                        className={`rounded-full border px-2 py-0.5 font-semibold ${
+                          staffCourse
+                            ? "border-line-strong bg-surface-muted text-fg"
+                            : "border-accent/40 bg-accent-soft text-accent"
+                        }`}
+                      >
+                        {staffCourse ? `Course staff · ${staffCourse.code || staffCourse.name}` : "Lab admin"}
+                      </span>
+                    )}
                     {a.title ? (
                       <span className="rounded-full border border-accent/35 bg-accent-soft/75 px-2 py-0.5 font-semibold text-accent">{a.title}</span>
                     ) : (
@@ -102,42 +149,47 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
                       </SubmitButton>
                     </form>
                   )}
-                  {a.email !== coordinator && (
+                  {me.isLabAdmin && a.email !== coordinator && (
                     <form action={setCoordinator}>
                       <input type="hidden" name="email" value={a.email} />
                       <SubmitButton className="btn-secondary btn-sm" pendingLabel="Saving…">Make coordinator</SubmitButton>
                     </form>
                   )}
-                  <EditStaffModal
-                    action={updateStaffProfile}
-                    email={a.email}
-                    title={a.title}
-                    room={a.room}
-                    titleSuggestions={titleSuggestions}
-                    dangerAction={
-                      list.length > 1 ? (
-                        <Confirm label="Remove staff" title="Remove staff access?">
-                          <p><b>{a.email}</b> will no longer be able to open this lab&apos;s admin pages.</p>
-                          <form action={removeAdmin}>
-                            <input type="hidden" name="email" value={a.email} />
-                            <button className="btn-danger" type="submit">Remove access</button>
-                          </form>
-                        </Confirm>
-                      ) : undefined
-                    }
-                  />
+                  {me.isLabAdmin && (
+                    <EditStaffModal
+                      action={updateStaffProfile}
+                      staffId={a.id}
+                      email={a.email}
+                      title={a.title}
+                      room={a.room}
+                      titleSuggestions={titleSuggestions}
+                      dangerAction={
+                        canRemoveThis ? (
+                          <Confirm label="Remove staff" title="Remove staff access?">
+                            <p><b>{a.email}</b> will no longer have {staffCourse ? `Course Staff access to ${staffCourse.code || staffCourse.name}` : "Lab Admin access"}.</p>
+                            <form action={removeAdmin}>
+                              <input type="hidden" name="staff_id" value={a.id} />
+                              <input type="hidden" name="email" value={a.email} />
+                              <button className="btn-danger" type="submit">Remove access</button>
+                            </form>
+                          </Confirm>
+                        ) : undefined
+                      }
+                    />
+                  )}
                 </div>
               </li>
             );
           })}
         </ul>
-        {list.length <= 1 && (
+        {labAdminCount <= 1 && (
           <p className="muted text-xs">
-            Only one staff member is listed. Add another before removing access.
+            At least one Lab Admin must remain on this lab.
           </p>
         )}
       </section>
 
+      {me.isLabAdmin && (
       <section className="card flex flex-col gap-4" aria-labelledby="s-contact">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -178,55 +230,95 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
           </dd>
         </dl>
       </section>
+      )}
 
       <section id="access" className="card flex scroll-mt-36 flex-col gap-4 sm:scroll-mt-28" aria-labelledby="s-access">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 id="s-access" className="text-xl font-semibold">Booking access</h2>
-            <p className="muted mt-1 text-sm">Usually set once per lab. Staff can always book and manage it.</p>
+            <h2 id="s-access" className="text-xl font-semibold">
+              {selectedInviteCourse ? `Booking access · ${selectedInviteCourse.code || selectedInviteCourse.name}` : "Booking access"}
+            </h2>
+            <p className="muted mt-1 text-sm">
+              {selectedInviteCourse
+                ? `Course-level access rules and invite list for ${selectedInviteCourse.name}.`
+                : "Usually set once per lab. Staff can always book and manage it."}
+            </p>
           </div>
-          <div className="no-print flex flex-wrap items-center gap-2">
-            <EditAccessModal
-              action={saveAccess}
-              accessMode={project.access_mode}
-              allowedDomains={project.allowed_domains}
-              privateSchedule={project.private_schedule}
-              invitedCount={invitedEmails.length}
-            />
-          </div>
+          {me.isLabAdmin && !selectedInviteCourse && (
+            <div className="no-print flex flex-wrap items-center gap-2">
+              <EditAccessModal
+                action={saveAccess}
+                accessMode={project.access_mode}
+                allowedDomains={project.allowed_domains}
+                privateSchedule={project.private_schedule}
+                invitedCount={invitedEmails.length}
+              />
+            </div>
+          )}
+          {me.isLabAdmin && selectedInviteCourse && (
+            <Link href={`${base}/admin/courses`} className="btn-secondary btn-sm">
+              Edit course rules
+            </Link>
+          )}
         </div>
+
+        {courses.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {me.isLabAdmin && (
+              <Link
+                href={`${base}/admin/staff#access`}
+                className={!selectedInviteCourse ? "btn btn-sm" : "btn-secondary btn-sm"}
+              >
+                Lab default
+              </Link>
+            )}
+            {allowedCourses.map((c) => (
+              <Link
+                key={c.id}
+                href={`${base}/admin/staff?course=${c.slug}#access`}
+                className={selectedInviteCourse?.id === c.id ? "btn btn-sm" : "btn-secondary btn-sm"}
+              >
+                {c.code || c.name}
+              </Link>
+            ))}
+          </div>
+        )}
+
         <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
           <dt className="muted font-semibold">Access</dt>
           <dd>
             <span className="font-semibold">{accessInfo.title}</span>
             <span className="muted block text-xs">{accessInfo.subtitle}</span>
           </dd>
-          {project.access_mode === "domains" && (
+          {effectiveAccessMode === "domains" && (
             <>
               <dt className="muted font-semibold">Domains</dt>
-              <dd className="min-w-0 break-all font-mono text-xs">{formatDomainList(project.allowed_domains) || "None"}</dd>
+              <dd className="min-w-0 break-all font-mono text-xs">{formatDomainList(effectiveAllowedDomains) || "None"}</dd>
             </>
           )}
-          {project.access_mode === "invite_only" && (
+          {effectiveAccessMode === "invite_only" && (
             <>
               <dt className="muted font-semibold">Schedule</dt>
-              <dd>{project.private_schedule ? "Hidden from people who aren't invited" : "Visible to anyone with the link"}</dd>
+              <dd>{effectivePrivateSchedule ? "Hidden from people who aren't invited" : "Visible to anyone with the link"}</dd>
               <dt className="muted font-semibold">Invited</dt>
               <dd className="tabular-nums">{invitedEmails.length === 1 ? "1 person" : `${invitedEmails.length} people`}</dd>
             </>
           )}
         </dl>
-        {(project.access_mode === "invite_only" || invitedEmails.length > 0) && (
+        {(effectiveAccessMode === "invite_only" || invitedEmails.length > 0) && (
           <InviteList
             emails={invitedEmails}
-            active={project.access_mode === "invite_only"}
+            active={effectiveAccessMode === "invite_only"}
             addAction={addAllowlistEmails}
             removeAction={removeAllowlistEmail}
             clearAction={clearAllowlist}
+            courseId={selectedInviteCourse?.id ?? null}
+            returnTo={inviteReturnTo}
           />
         )}
       </section>
 
+      {me.isLabAdmin && (
       <section id="support-access" className="card flex scroll-mt-36 flex-col gap-3 sm:scroll-mt-28" aria-labelledby="s-support-access">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
@@ -260,6 +352,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/[project]/
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 }

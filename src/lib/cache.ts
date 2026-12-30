@@ -1,10 +1,11 @@
 import "server-only";
 import { revalidateTag, updateTag } from "next/cache";
 
-/** Cross-request cache tags for read-heavy shared data (projects and anonymous seat counts). */
+/** Cross-request cache tags for read-heavy shared data (projects, courses, and anonymous seat counts). */
 export const PROJECTS_TAG = "projects";
 export const projectSlugTag = (slug: string) => `project:${slug.toLowerCase()}`;
 export const projectIdTag = (id: string) => `project-id:${id}`;
+export const projectCoursesTag = (projectId: string) => `project-courses:${projectId}`;
 export const scheduleTag = (projectId: string) => `schedule:${projectId}`;
 export const userRolesTag = (email: string) => `roles:${email.toLowerCase()}`;
 
@@ -19,7 +20,7 @@ function expireTag(tag: string, mode: InvalidateMode) {
   }
 }
 
-/** Immediately invalidates cached project settings, slug lookups, and lab directory lists. */
+/** Immediately invalidates cached project/course settings, slug lookups, and lab directory lists. */
 export function invalidateProjectCache(
   opts: { id?: string; slugs?: (string | null | undefined)[]; includeSchedule?: boolean },
   mode: InvalidateMode = "action",
@@ -27,6 +28,7 @@ export function invalidateProjectCache(
   expireTag(PROJECTS_TAG, mode);
   if (opts.id) {
     expireTag(projectIdTag(opts.id), mode);
+    expireTag(projectCoursesTag(opts.id), mode);
     if (opts.includeSchedule) expireTag(scheduleTag(opts.id), mode);
   }
   const uniqueSlugs = new Set((opts.slugs ?? []).filter((s): s is string => Boolean(s)).map((s) => s.toLowerCase()));

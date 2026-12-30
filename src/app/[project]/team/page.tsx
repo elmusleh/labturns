@@ -32,7 +32,8 @@ import { projectShortName } from "@/lib/brand";
 import { deriveDisplayName } from "@/lib/display-name";
 import { isAllowedForProject } from "@/lib/domain";
 import { env } from "@/lib/env";
-import { projectPath, requireProject } from "@/lib/project";
+import { projectHref } from "@/lib/paths";
+import { requireRouteContext } from "@/lib/project";
 import { getLabAccess } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -72,14 +73,15 @@ type PublicTeamRow = {
  *   TeamDirectorySection below (privacy-safe — team names, counts, and statuses only).
  */
 export default async function MyTeamPage({ searchParams }: PageProps<"/[project]/team">) {
-  const [user, sp, cookieStore, project, base, supabase] = await Promise.all([
+  const [user, sp, cookieStore, ctx, supabase] = await Promise.all([
     requireUser(),
     searchParams,
     cookies(),
-    requireProject(),
-    projectPath(),
+    requireRouteContext(),
     createClient(),
   ]);
+  const project = ctx.effective;
+  const base = projectHref(ctx.slug);
 
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const perPage = parsePageSize(sp.perPage, prefs.teamsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
@@ -92,7 +94,7 @@ export default async function MyTeamPage({ searchParams }: PageProps<"/[project]
   const myEmail = user.email.toLowerCase();
 
   const inviteOnly = project.access_mode === "invite_only";
-  const access = inviteOnly ? await getLabAccess(project.id) : null;
+  const access = inviteOnly ? await getLabAccess(ctx.project.id, ctx.courseId) : null;
   const invitedOk = !inviteOnly || Boolean(access && (access.staff || access.invited));
   if (inviteOnly && project.private_schedule && !invitedOk) {
     return <PrivateLabCard courseName={project.course_name} email={user.email} returnTo={`${base}/team`} />;
@@ -119,13 +121,14 @@ export default async function MyTeamPage({ searchParams }: PageProps<"/[project]
     );
   }
 
-  // Look up the caller's own team directly via project_team_members (never truncated by .limit(5)).
-  const { data: myMembership } = await supabase
+  // Look up the caller's own team directly via project_team_members (scoped by course when in a multi-course lab).
+  let myTeamQuery = supabase
     .from("project_team_members")
-    .select("team_id, team:project_teams!inner(id, name, join_code, locked, open_to_join, project_id, members:project_team_members(id, email, user_id))")
-    .eq("team.project_id", project.id)
-    .eq("email", myEmail)
-    .maybeSingle();
+    .select("team_id, team:project_teams!inner(id, name, join_code, locked, open_to_join, project_id, course_id, members:project_team_members(id, email, user_id))")
+    .eq("team.project_id", ctx.project.id)
+    .eq("email", myEmail);
+  myTeamQuery = ctx.courseId ? myTeamQuery.eq("team.course_id", ctx.courseId) : myTeamQuery.is("team.course_id", null);
+  const { data: myMembership } = await myTeamQuery.maybeSingle();
 
   const myTeam = (myMembership as unknown as { team: TeamWithMembers | null } | null)?.team ?? undefined;
 
@@ -133,15 +136,20 @@ export default async function MyTeamPage({ searchParams }: PageProps<"/[project]
   const [{ data: allPublicTeamsData }, invitedTeamRow] = myTeam
     ? [{ data: [] }, null]
     : await Promise.all([
-        supabase.rpc("public_project_teams", { p_project_id: project.id }),
+        supabase.rpc("public_project_teams", {
+          p_project_id: ctx.project.id,
+          ...(ctx.courseId ? { p_course_id: ctx.courseId } : {}),
+        }),
         canEditTeams && prefillCode.length >= 4
-          ? createAdminClient()
-              .from("project_teams")
-              .select("id, name, locked, members:project_team_members(id)")
-              .eq("project_id", project.id)
-              .eq("join_code", prefillCode)
-              .maybeSingle()
-              .then((r) => r.data)
+          ? (() => {
+              let q = createAdminClient()
+                .from("project_teams")
+                .select("id, name, locked, members:project_team_members(id)")
+                .eq("project_id", ctx.project.id)
+                .eq("join_code", prefillCode);
+              q = ctx.courseId ? q.eq("course_id", ctx.courseId) : q.is("course_id", null);
+              return q.maybeSingle().then((r) => r.data);
+            })()
           : Promise.resolve(null),
       ]);
   const invitedTeam = invitedTeamRow

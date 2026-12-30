@@ -21,7 +21,7 @@ import { signCalendarFeedToken } from "@/lib/tokens";
 import { leaveWaitlist } from "../book/actions";
 import { cancelKitLoanRequest, requestKitLoan } from "./loan-actions";
 import { getMyAllBookings, manageHref, type MyBooking } from "../book/data";
-import { requireProject } from "@/lib/project";
+import { requireRouteContext } from "@/lib/project";
 
 export const metadata: Metadata = { title: "My bookings" };
 
@@ -69,10 +69,11 @@ function BookingCard({ b, nowMs, base, tz }: { b: MyBooking; nowMs: number; base
 
 /** Your bookings: upcoming with actions, waitlist, and past visits. Nothing else is tracked. */
 export default async function MePage({ searchParams }: PageProps<"/[project]/me">) {
-  const [user, sp, project, supabase] = await Promise.all([requireUser(), searchParams, requireProject(), createClient()]);
-  const base = projectHref(project.project_slug);
+  const [user, sp, ctx, supabase] = await Promise.all([requireUser(), searchParams, requireRouteContext(), createClient()]);
+  const project = ctx.effective;
+  const base = projectHref(ctx.slug);
   const inviteOnly = project.access_mode === "invite_only";
-  const access = inviteOnly ? await getLabAccess(project.id) : null;
+  const access = inviteOnly ? await getLabAccess(ctx.project.id, ctx.courseId) : null;
   const invitedOk = !inviteOnly || Boolean(access && (access.staff || access.invited));
   if (inviteOnly && project.private_schedule && !invitedOk) {
     return <PrivateLabCard courseName={project.course_name} email={user.email} returnTo={`${base}/me`} />;
@@ -83,17 +84,27 @@ export default async function MePage({ searchParams }: PageProps<"/[project]/me"
   const nowMs = requestTime();
   const nowIso = new Date(nowMs).toISOString();
   const myEmailLower = user.email.toLowerCase();
+  let waitlistQuery = supabase
+    .from("waitlist")
+    .select("id, session_id, slot_starts_at, min_seats, lab_group:lab_groups(name), session:sessions(starts_at)")
+    .eq("user_id", user.id)
+    .eq("project_id", ctx.project.id);
+  if (ctx.courseId) waitlistQuery = waitlistQuery.eq("course_id", ctx.courseId);
+
+  let staffCancelQuery = supabase
+    .from("bookings")
+    .select("id, turns!inner(ends_at)")
+    .eq("user_id", user.id)
+    .eq("project_id", ctx.project.id)
+    .eq("status", "cancelled")
+    .in("cancel_reason", ["admin", "kit_unavailable", "session_cancelled"])
+    .gt("turns.ends_at", nowIso);
+  if (ctx.courseId) staffCancelQuery = staffCancelQuery.eq("course_id", ctx.courseId);
+
   const [{ upcoming, past }, { data: waitlist }, { data: staffCancelled }, { data: teammateCancelled }, { data: myLoans }, { data: availKits }] = await Promise.all([
     getMyAllBookings(nowMs),
-    supabase
-      .from("waitlist")
-      .select("id, session_id, slot_starts_at, min_seats, lab_group:lab_groups(name), session:sessions(starts_at)")
-      .eq("user_id", user.id)
-      .eq("project_id", project.id),
-    supabase
-      .from("bookings").select("id, turns!inner(ends_at)")
-      .eq("user_id", user.id).eq("project_id", project.id).eq("status", "cancelled").in("cancel_reason", ["admin", "kit_unavailable", "session_cancelled"])
-      .gt("turns.ends_at", nowIso),
+    waitlistQuery,
+    staffCancelQuery,
     supabase
       .from("booking_members")
       .select("booking_id, bookings!inner(id, project_id, status, cancel_reason, turns!inner(ends_at))")

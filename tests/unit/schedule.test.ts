@@ -247,3 +247,104 @@ describe("custom session types", () => {
     expect(sessionKindBadgeClass("Exam prep", saved)).toContain("bg-surface-muted");
   });
 });
+
+describe("multi-course shared sessions, quotas, and per-course hardware modes", () => {
+  it("renders other-course benches as closed muted blocks without leaking hardware or seats", () => {
+    const slot = buildSlot(
+      [
+        row({
+          turn_id: "r1",
+          kit_label: "Tumbller 1",
+          letter: "A",
+          seats_total: 5,
+          seats_taken: 3,
+          booking_mode: "seats",
+          is_other_course: true,
+          ...robot,
+        }),
+        row({
+          turn_id: "r2",
+          kit_label: "Tumbller 2",
+          letter: null,
+          seats_total: 1,
+          seats_taken: 0,
+          booking_mode: "solo",
+          is_other_course: false,
+          ...robot,
+        }),
+      ],
+      now,
+      null,
+    );
+    const bot = slot.hardware.find((h) => h.groupId === "robot")!;
+    // Option 1A: adopts current course's booking_mode ("solo", 1 seat) even when Group A was booked in "seats" mode by another course.
+    expect(bot.bookingMode).toBe("solo");
+    expect(bot.seats).toBe(1);
+    expect(bot.units).toBe(2);
+    expect(bot.unitsFree).toBe(1);
+
+    const groupA = slot.groups.find((g) => g.letter === "A")!;
+    expect(groupA.otherCourse).toBe(true);
+    expect(groupA.closed).toBe(true);
+    expect(groupA.free).toBe(0);
+    expect(groupA.hardware).toBeNull();
+    expect(groupA.kit).toBeNull();
+
+    const groupB = slot.groups.find((g) => g.letter === "B")!;
+    expect(groupB.otherCourse).toBeUndefined();
+    expect(groupB.free).toBe(1);
+    expect(slot.free).toBe(1);
+  });
+
+  it("caps unitsFree by quota_remaining and exposes quotaCap & quotaReleaseAt (Option 4A)", () => {
+    const releaseIso = "2026-12-08T10:00:00Z";
+    const slot = buildSlot(
+      [
+        row({ turn_id: "r1", kit_label: "Tumbller 1", seats_total: 1, booking_mode: "solo", quota_remaining: 1, quota_cap: 3, quota_release_at: releaseIso, ...robot }),
+        row({ turn_id: "r2", kit_label: "Tumbller 2", seats_total: 1, booking_mode: "solo", quota_remaining: 1, quota_cap: 3, quota_release_at: releaseIso, ...robot }),
+        row({ turn_id: "r3", kit_label: "Tumbller 3", seats_total: 1, booking_mode: "solo", quota_remaining: 1, quota_cap: 3, quota_release_at: releaseIso, ...robot }),
+      ],
+      now,
+      null,
+    );
+    const bot = slot.hardware.find((h) => h.groupId === "robot")!;
+    expect(bot.units).toBe(3);
+    expect(bot.unitsFree).toBe(1);
+    expect(bot.quotaRemaining).toBe(1);
+    expect(bot.quotaCap).toBe(3);
+    expect(bot.quotaReleaseAt).toBe(releaseIso);
+    expect(slot.free).toBe(1);
+  });
+
+  it("excludes physically_busy units from unitsFree and sets isSharedSession on grouped days", () => {
+    const days = groupDays(
+      [
+        row({
+          turn_id: "r1",
+          kit_label: "Tumbller 1",
+          seats_total: 1,
+          booking_mode: "solo",
+          physically_busy: true,
+          is_shared_session: true,
+          ...robot,
+        }),
+        row({
+          turn_id: "r2",
+          kit_label: "Tumbller 2",
+          seats_total: 1,
+          booking_mode: "solo",
+          physically_busy: false,
+          is_shared_session: true,
+          ...robot,
+        }),
+      ],
+      now,
+    );
+    expect(days).toHaveLength(1);
+    expect(days[0]!.isSharedSession).toBe(true);
+    const bot = days[0]!.slots[0]!.hardware[0]!;
+    expect(bot.units).toBe(2);
+    expect(bot.unitsFree).toBe(1);
+    expect(days[0]!.free).toBe(1);
+  });
+});

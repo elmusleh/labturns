@@ -4,7 +4,7 @@ import { GroupBlock } from "@/components/GroupBlock";
 import { ScheduleGroupList } from "@/components/ScheduleGroupList";
 import { groupState } from "@/lib/group-state";
 import { sessionKindBadgeClass, sessionKindLabel, type Group, type ScheduleDay, type TimeSlot } from "@/lib/schedule";
-import { formatDay, formatRange, formatShortDay } from "@/lib/time";
+import { formatDay, formatRange, formatShortDay, formatTime } from "@/lib/time";
 
 type Props = {
   d: ScheduleDay;
@@ -47,6 +47,11 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
               {kindLabel}
             </span>
           )}
+          {d.isSharedSession && (
+            <span className="rounded-full border border-accent/35 bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent">
+              Shared session
+            </span>
+          )}
           <span className="muted text-sm">
             {formatRange(d.sessionStart, d.sessionEnd, tz)}
             {d.room ? ` · ${d.room}` : ""}
@@ -79,11 +84,18 @@ export function ScheduleDayView({ d, bookHref, bookLabel = "Book", mine, notifyA
           const allSolo = t.hardware.length > 0 && t.hardware.every((h) => h.bookingMode === "solo");
           const unitWord = (n: number) =>
             allTeamUnit ? (n === 1 ? "team" : "teams") : allSolo ? (n === 1 ? "unit" : "units") : n === 1 ? "seat" : "seats";
+          const releaseDates = t.hardware
+            .filter((h) => h.quotaRemaining === 0 && h.quotaReleaseAt)
+            .map((h) => h.quotaReleaseAt!)
+            .sort();
+          const nextRelease = releaseDates[0] ?? null;
           const statusTitle = myGroup
             ? `Your group: ${myGroup.letter}`
             : t.ended ? "Ended" : t.free === 0 ? "Full" : `${t.free} ${unitWord(t.free)} free`;
           const statusSub = myGroup || t.ended || t.free === 0
-            ? `${t.free} of ${t.capacity} free`
+            ? nextRelease && !t.ended
+              ? `Quota full · extras open ${formatShortDay(nextRelease, tz)} ${formatTime(nextRelease, tz)}`
+              : `${t.free} of ${t.capacity} free`
             : `of ${t.capacity} ${unitWord(t.capacity)}`;
           return (
             <li

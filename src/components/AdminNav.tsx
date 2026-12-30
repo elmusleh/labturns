@@ -4,7 +4,7 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const LINKS = [
+const LAB_ADMIN_SINGLE = [
   ["/admin/bookings", "Bookings"],
   ["/admin/sessions", "Sessions"],
   ["/admin/hardware", "Hardware"],
@@ -12,6 +12,24 @@ const LINKS = [
   ["/admin/settings", "Settings"],
   ["/admin/staff", "People & access"],
   ["/admin/advanced", "Advanced"],
+] as const;
+
+const LAB_ADMIN_MULTI = [
+  ["/admin/bookings", "Bookings"],
+  ["/admin/sessions", "Sessions"],
+  ["/admin/hardware", "Hardware"],
+  ["/admin/courses", "Courses"],
+  ["/admin/teams", "Teams"],
+  ["/admin/settings", "Settings"],
+  ["/admin/staff", "People & access"],
+  ["/admin/advanced", "Advanced"],
+] as const;
+
+const COURSE_STAFF_LINKS = [
+  ["/admin/bookings", "Bookings"],
+  ["/admin/sessions", "Sessions"],
+  ["/admin/teams", "Teams"],
+  ["/admin/staff", "People & access"],
 ] as const;
 
 /** Zero-layout-shift inline pending state while a dynamic admin tab streams in. */
@@ -24,7 +42,20 @@ function TabLabel({ label }: { label: string }) {
  * Sticky Admin tab bar matching DayNav's mobile "Swipe or tap ‹ ›" pattern when tabs overflow.
  * Includes vertical padding inside the scroll strip so button hover lift (-1px) never clips the top border.
  */
-export function AdminNav({ base, flushTop = false }: { base: string; flushTop?: boolean }) {
+export function AdminNav({
+  base,
+  flushTop = false,
+  isMultiCourse = false,
+  isLabAdmin = true,
+  scopeBadge,
+}: {
+  base: string;
+  flushTop?: boolean;
+  isMultiCourse?: boolean;
+  isLabAdmin?: boolean;
+  scopeBadge?: string | null;
+}) {
+  const links = !isLabAdmin ? COURSE_STAFF_LINKS : isMultiCourse ? LAB_ADMIN_MULTI : LAB_ADMIN_SINGLE;
   const path = usePathname();
   const listRef = useRef<HTMLDivElement>(null);
   const [canLeft, setCanLeft] = useState(false);
@@ -102,9 +133,9 @@ export function AdminNav({ base, flushTop = false }: { base: string; flushTop?: 
         <div
           ref={listRef}
           onScroll={sync}
-          className="flex gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {LINKS.map(([rel, label]) => {
+          {links.map(([rel, label]) => {
             const href = `${base}${rel}`;
             const active = path === href || path.startsWith(`${href}/`);
             return (
@@ -119,6 +150,11 @@ export function AdminNav({ base, flushTop = false }: { base: string; flushTop?: 
               </Link>
             );
           })}
+          {scopeBadge && (
+            <span className="ml-auto shrink-0 rounded-full border border-accent/35 bg-accent-soft/75 px-2.5 py-0.5 text-xs font-semibold text-accent">
+              {scopeBadge}
+            </span>
+          )}
         </div>
 
         {canLeft && (

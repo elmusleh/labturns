@@ -12,7 +12,7 @@ import { ScheduleViewSwitch } from "@/components/ScheduleViewSwitch";
 import { getUser } from "@/lib/auth";
 import { isAllowedForProject } from "@/lib/domain";
 import { projectHref } from "@/lib/paths";
-import { getLabAccess, getPublicSchedule } from "@/lib/public";
+import { getLabAccess, getPublicSchedule, listProjectCourses } from "@/lib/public";
 import { groupDays, withoutBooking } from "@/lib/schedule";
 import {
   buildScheduleFilterHref,
@@ -26,7 +26,7 @@ import { addDays, berlinDay, berlinMidnight, formatDay, formatRange, formatShort
 import { buildNotifyCatalog } from "@/lib/waitlist";
 import { getMyUpcoming, manageHref } from "./book/data";
 import { timeHref } from "./book/time/href";
-import { rememberProject, requireProject } from "@/lib/project";
+import { rememberProject, requireRouteContext } from "@/lib/project";
 
 /** Request time, read once per render outside the component body. */
 function requestTime(): number {
@@ -38,15 +38,17 @@ function requestTime(): number {
  * Ends with a note that the schedule is complete and when the final submission is due.
  */
 export default async function Home({ searchParams }: PageProps<"/[project]">) {
-  const [sp, user, project] = await Promise.all([searchParams, getUser(), requireProject()]);
-  const base = projectHref(project.project_slug);
-  // Opening a project while signed in keeps it under "Your projects" on the home page (runs after streaming the response).
+  const [sp, user, ctx] = await Promise.all([searchParams, getUser(), requireRouteContext()]);
+  const project = ctx.effective;
+  const base = projectHref(ctx.slug);
+  const labCourses = !ctx.course ? await listProjectCourses(ctx.project.id) : [];
+  // Opening a project or course while signed in keeps it under "Your labs" on the home page (runs after streaming the response).
   if (user && project.status !== "draft") {
-    after(() => rememberProject(project.id, user.id));
+    after(() => rememberProject(ctx.project.id, user.id, ctx.courseId));
   }
-  // Invite-only labs: staff and invited emails may book; a private lab also hides its schedule from everyone else.
+  // Invite-only labs/courses: staff and invited emails may book; a private schedule also hides the schedule from everyone else.
   const inviteOnly = project.access_mode === "invite_only";
-  const access = inviteOnly && user ? await getLabAccess(project.id) : null;
+  const access = inviteOnly && user ? await getLabAccess(ctx.project.id, ctx.courseId) : null;
   const invitedOk = !inviteOnly || Boolean(access && (access.staff || access.invited));
   if (inviteOnly && project.private_schedule && !invitedOk) {
     return <PrivateLabCard courseName={project.course_name} email={user?.email ?? null} returnTo={base} />;
@@ -55,7 +57,9 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
   const now = requestTime();
   const today = berlinDay(new Date(now), tz);
   const [rows, mineList] = await Promise.all([
-    getPublicSchedule(berlinMidnight(today, tz), berlinMidnight(addDays(today, 199), tz), project.id),
+    getPublicSchedule(berlinMidnight(today, tz), berlinMidnight(addDays(today, 199), tz), ctx.project.id, {
+      courseId: ctx.courseId,
+    }),
     user ? getMyUpcoming() : Promise.resolve([]),
   ]);
   const settings = project;
@@ -116,6 +120,44 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
     <div className="flex flex-col gap-6">
       <AutoRefreshOnFocus />
       <Flash ok={sp.ok} error={sp.error} />
+
+      {labCourses.length > 0 && (
+        <section className="card flex flex-col gap-3 border-accent/35 bg-accent-soft/25" aria-labelledby="lab-courses-h">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 id="lab-courses-h" className="text-base font-bold">Courses using this physical lab</h2>
+              <p className="muted text-xs">Choose your course below to view its schedule and book turns.</p>
+            </div>
+            {user?.isLabAdmin && (
+              <Link href={`${base}/admin/courses`} className="btn-secondary btn-sm">Manage courses</Link>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {labCourses
+              .filter((c) => c.status !== "archived" && (c.status !== "draft" || user?.isAdmin))
+              .map((c) => (
+                <Link
+                  key={c.id}
+                  href={projectHref(c.slug)}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 no-underline transition hover:border-accent"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      {c.code && (
+                        <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-bold text-accent">
+                          {c.code}
+                        </span>
+                      )}
+                      <span className="truncate font-semibold text-fg">{c.name}</span>
+                    </div>
+                    <p className="muted mt-0.5 font-mono text-xs">/{c.slug}</p>
+                  </div>
+                  <span className="shrink-0 text-xs font-semibold text-accent">Open →</span>
+                </Link>
+              ))}
+          </div>
+        </section>
+      )}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <p className="eyebrow">

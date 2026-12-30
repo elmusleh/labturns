@@ -11,6 +11,7 @@ const CAPTION: Record<GroupState, string> = {
   open: "open",
   full: "full",
   closed: "closed",
+  other_course: "other course",
   unavailable: "no unit left",
   ended: "ended",
 };
@@ -38,16 +39,17 @@ function Boxes({ total, taken, size }: { total: number; taken: number; size: Box
 
 function Inner({ g, state, mode, size, pending }: { g: Group; state: GroupState; mode: ScheduleMode; size: BoxSize; pending: boolean }) {
   const bookable = state === "empty" || state === "open";
+  const isOther = state === "other_course";
 
   if (mode === "list") {
     return (
       <>
         <span className="flex min-w-0 items-center gap-2.5">
           <span className="font-display text-base font-extrabold">{g.letter}</span>
-          <span className="muted truncate text-xs">{g.short ?? "empty"}</span>
+          <span className="muted truncate text-xs">{isOther ? "in use" : (g.short ?? "empty")}</span>
         </span>
         <span className="flex shrink-0 items-center gap-3">
-          <Boxes total={g.total} taken={g.taken} size="md" />
+          {!isOther && <Boxes total={g.total} taken={g.taken} size="md" />}
           <span className={`inline-flex min-w-14 items-center justify-end gap-1.5 text-xs ${bookable ? "font-semibold text-fg" : state === "mine" ? "font-semibold text-accent" : "muted"}`}>
             {bookable && !pending && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-good-dot" />}
             {pending ? "Opening…" : bookable ? `${g.free} free` : CAPTION[state]}
@@ -63,10 +65,18 @@ function Inner({ g, state, mode, size, pending }: { g: Group; state: GroupState;
   return (
     <>
       <span className="flex items-baseline justify-between gap-1">
-        <span className={`font-display ${letterCls} font-extrabold leading-none`}>{g.letter}</span>
-        {g.short && <span className={`muted truncate ${metaCls} leading-none`}>{g.short}</span>}
+        <span className={`font-display ${letterCls} font-extrabold leading-none ${isOther ? "muted" : ""}`}>{g.letter}</span>
+        {isOther ? (
+          <span className={`muted truncate ${metaCls} leading-none`}>in use</span>
+        ) : (
+          g.short && <span className={`muted truncate ${metaCls} leading-none`}>{g.short}</span>
+        )}
       </span>
-      <Boxes total={g.total} taken={g.taken} size={size} />
+      {isOther ? (
+        <span aria-hidden="true" className="h-1.5 w-8 rounded-full bg-line-strong/60" />
+      ) : (
+        <Boxes total={g.total} taken={g.taken} size={size} />
+      )}
       <span className={`inline-flex items-center gap-1.5 ${metaCls} leading-none ${bookable ? "font-semibold text-fg" : state === "mine" ? "font-semibold text-accent" : "muted"}`}>
         {bookable && !pending && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-good-dot" />}
         {pending ? "Opening…" : bookable ? `${g.free} free` : CAPTION[state]}
@@ -85,7 +95,10 @@ function LinkBody({ g, state, mode, size }: { g: Group; state: GroupState; mode:
  */
 export function GroupBlock({ g, state, href }: { g: Group; state: GroupState; href?: string }) {
   const { mode, size } = useScheduleView();
-  const label = `Group ${g.letter}${g.hardware ? `, ${g.hardware}` : ""}: ${g.taken} of ${g.total} booked, ${CAPTION[state]}`;
+  const label =
+    state === "other_course"
+      ? `Group ${g.letter}: in use by another course`
+      : `Group ${g.letter}${g.hardware ? `, ${g.hardware}` : ""}: ${g.taken} of ${g.total} booked, ${CAPTION[state]}`;
   const tone =
     state === "mine" ? "border-accent bg-accent-soft shadow-[var(--shadow-xs)] ring-1 ring-accent/25"
     : state === "empty" || state === "open" ? "border-line-strong bg-surface shadow-[var(--shadow-xs)]"

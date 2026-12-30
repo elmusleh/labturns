@@ -30,6 +30,18 @@ export type ScheduleRow = {
   booking_mode?: BookingMode;
   /** Max team members (including primary booker) when booking_mode === "team_unit". */
   max_team_size?: number;
+  /** True when this booked bench belongs to another course sharing the session (Option 3C: render muted without PII). */
+  is_other_course?: boolean;
+  /** True when this physical kit is booked in a different overlapping session in the same lab. */
+  physically_busy?: boolean;
+  /** Remaining units allowed by session/course hardware quota in this slot (null = dynamic shared pool / no quota). */
+  quota_remaining?: number | null;
+  /** Configured unit cap for this course/session in this slot (null = no cap). */
+  quota_cap?: number | null;
+  /** Optional ISO timestamp when unclaimed per-course quota auto-releases to all courses (Option 4A). */
+  quota_release_at?: string | null;
+  /** True when this session is shared across 2+ courses in a multi-course lab. */
+  is_shared_session?: boolean;
 };
 
 /** One hardware type at one time. */
@@ -42,7 +54,7 @@ export type HardwareAtTime = {
   sort: number;
   /** Units in service. */
   units: number;
-  /** Units nobody has booked yet: each can start a new group. */
+  /** Units nobody has booked yet (and within any course/session quota): each can start a new group. */
   unitsFree: number;
   /** Students one group of this hardware holds (1 for solo / team_unit). */
   seats: number;
@@ -50,6 +62,12 @@ export type HardwareAtTime = {
   bookingMode?: BookingMode;
   /** Max team size when bookingMode === "team_unit". */
   maxTeamSize?: number;
+  /** Remaining quota units if a course/session cap applies. */
+  quotaRemaining?: number | null;
+  /** Configured quota cap if one applies. */
+  quotaCap?: number | null;
+  /** ISO timestamp when unclaimed quota releases to all courses (if configured). */
+  quotaReleaseAt?: string | null;
 };
 
 /**
@@ -69,6 +87,8 @@ export type Group = {
   closed: boolean;
   /** Seats someone can book in this group now. */
   free: number;
+  /** True when this bench is currently in use by another course sharing the session (Option 3C). */
+  otherCourse?: boolean;
 };
 
 export type TimeSlot = {
@@ -102,6 +122,8 @@ export type ScheduleDay = {
   past: boolean;
   /** Bookable places left in times that haven't ended. */
   free: number;
+  /** True when this session is shared across multiple courses inside the physical lab. */
+  isSharedSession?: boolean;
   slots: TimeSlot[];
 };
 
@@ -136,6 +158,7 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
   const inService = rows.filter((r) => r.kit_available);
 
   const hardware = new Map<string, HardwareAtTime>();
+  const quotaByGroup = new Map<string, { remaining: number; cap: number | null; releaseAt: string | null }>();
   for (const r of rows) {
     const { name, labs } = splitGroupName(r.lab_group);
     const mode: BookingMode = r.booking_mode ?? (r.seats_total === 1 ? "solo" : "seats");
@@ -150,12 +173,37 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
       seats: r.seats_total,
       bookingMode: mode,
       maxTeamSize: r.max_team_size ?? 5,
+      quotaRemaining: null,
+      quotaCap: null,
+      quotaReleaseAt: null,
     };
+    // Prefer an unbooked/own-course row's seats & mode (Option 1A: another course's booked bench may use a different mode!).
+    if (!r.is_other_course) {
+      h.seats = r.seats_total;
+      h.bookingMode = mode;
+      h.maxTeamSize = r.max_team_size ?? 5;
+    }
     if (r.kit_available) {
       h.units += 1;
-      if (!r.letter && r.seats_taken === 0) h.unitsFree += 1;
+      if (!r.letter && r.seats_taken === 0 && !r.physically_busy) h.unitsFree += 1;
+    }
+    if (r.quota_remaining !== undefined && r.quota_remaining !== null) {
+      quotaByGroup.set(r.lab_group_id, {
+        remaining: Math.max(0, r.quota_remaining),
+        cap: r.quota_cap ?? null,
+        releaseAt: r.quota_release_at ?? null,
+      });
     }
     hardware.set(r.lab_group_id, h);
+  }
+  for (const [gid, q] of quotaByGroup) {
+    const h = hardware.get(gid);
+    if (h) {
+      h.unitsFree = Math.min(h.unitsFree, q.remaining);
+      h.quotaRemaining = q.remaining;
+      h.quotaCap = q.cap;
+      h.quotaReleaseAt = q.releaseAt;
+    }
   }
 
   const booked = new Map(rows.filter((r) => r.letter).map((r) => [r.letter!, r]));
@@ -175,6 +223,12 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
         total: emptyGroupSize, taken: 0, closed: false, free: ended || !anyFreeUnit ? 0 : emptyGroupSize,
       };
     }
+    if (r.is_other_course) {
+      return {
+        letter, turnId: r.turn_id, hardwareId: r.lab_group_id, hardware: null, short: null, kit: null,
+        total: 1, taken: 1, closed: true, free: 0, otherCourse: true,
+      };
+    }
     const { name } = splitGroupName(r.lab_group);
     return {
       letter, turnId: r.turn_id, hardwareId: r.lab_group_id, hardware: name, short: shortWord(name), kit: r.kit_label,
@@ -191,13 +245,12 @@ export function buildSlot(rows: ScheduleRow[], nowMs: number, maxPeople: number 
     else g.free = 0;
   }
 
-  const taken = rows.reduce((n, r) => n + r.seats_taken, 0);
-  // Capacity is the sum of every group's real size: booked groups keep theirs (at least their legacy
-  // taken count if hardware later shrank from a shared bench to 1/unit), empty ones use a free unit's.
-  const freeUnitSizes = inService.filter((r) => !r.letter && r.seats_taken === 0).map((r) => r.seats_total);
+  const taken = rows.reduce((n, r) => n + (r.is_other_course ? 0 : r.seats_taken), 0);
+  // Capacity for this viewer = booked own-course groups + free units available to this course (after physical busy & quota caps).
+  const freeUnitSeats = [...hardware.values()].reduce((n, h) => n + h.unitsFree * h.seats, 0);
   const seats =
-    groups.filter((g) => g.turnId).reduce((n, g) => n + Math.max(g.total, g.taken), 0) +
-    freeUnitSizes.reduce((n, v) => n + v, 0);
+    groups.filter((g) => g.turnId && !g.otherCourse).reduce((n, g) => n + Math.max(g.total, g.taken), 0) +
+    freeUnitSeats;
   const capacity = maxPeople !== null ? Math.min(maxPeople, seats) : seats;
   const free = Math.min(groups.reduce((n, g) => n + g.free, 0), Math.max(capacity - taken, 0));
   return {
@@ -231,6 +284,7 @@ export function groupDays(rows: ScheduleRow[], nowMs: number, tz?: string | null
       room: s.session_room, title: s.session_title ?? null, note: s.session_note, contact: s.session_contact ?? null, maxPeople: s.session_max_people,
       past: new Date(last).getTime() <= nowMs,
       free: slots.reduce((n, t) => n + (t.ended ? 0 : t.free), 0),
+      isSharedSession: Boolean(s.is_shared_session),
       slots,
     });
   }

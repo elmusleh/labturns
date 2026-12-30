@@ -5,9 +5,9 @@ import { PageHeader } from "@/components/PageHeader";
 import { ScheduleEndEditor } from "@/components/ScheduleEndEditor";
 import { SubmitButton } from "@/components/SubmitButton";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
-import { requireAdmin } from "@/lib/auth";
+import { requireLabAdmin } from "@/lib/auth";
 import { suggestProjectSlug } from "@/lib/paths";
-import { requireProject } from "@/lib/project";
+import { requireRouteContext } from "@/lib/project";
 import { parseGuideFaqs } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
 import { COMMON_TIMEZONES, safeTimeZone } from "@/lib/time";
@@ -16,10 +16,9 @@ import { saveGuideContent, saveLabBasics, saveScheduleContent } from "../actions
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage({ searchParams }: PageProps<"/[project]/admin/settings">) {
-  const sp = await searchParams;
-  const supabase = await createClient();
-  const project = await requireProject();
-  await requireAdmin();
+  await requireLabAdmin();
+  const [sp, supabase, ctx] = await Promise.all([searchParams, createClient(), requireRouteContext()]);
+  const { project } = ctx;
   const { data: s } = await supabase.from("projects").select("*").eq("id", project.id).single();
   if (!s) return <p>Settings row missing. Run the seed.</p>;
 

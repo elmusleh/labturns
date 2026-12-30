@@ -5,7 +5,7 @@ import { deriveDisplayName } from "@/lib/display-name";
 import { parseExportColumns, parseTeamMode } from "@/lib/export-columns";
 import { adminBookingsTable, buildAdminExportWorkbook, safeCell, type AdminBookingExportRow } from "@/lib/excel";
 import { projectForSegment } from "@/lib/project";
-import { getPublicSchedule } from "@/lib/public";
+import { getPublicSchedule, getRouteContext, listProjectCourses } from "@/lib/public";
 import { groupDays, splitGroupName } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -21,7 +21,9 @@ const csv = (v: unknown) => `"${safeCell(v).replace(/"/g, '""')}"`;
  *   - session=<id> (optional): only that session (must belong to this lab)
  */
 export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/export">) {
-  const p = await projectForSegment((await ctx.params).project);
+  const seg = (await ctx.params).project;
+  const route = await getRouteContext();
+  const p = route && route.slug === seg ? route.effective : await projectForSegment(seg);
   if (!p) return new NextResponse("Not found", { status: 404 });
   const user = await getUser();
   if (!user?.isAdmin) return new NextResponse("Forbidden", { status: 403 });
@@ -33,6 +35,13 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   const includeNames = !anonymous && url.searchParams.get("names") !== "0";
   const rawSession = url.searchParams.get("session");
   const sessionId = rawSession && /^[0-9a-f-]{36}$/i.test(rawSession) ? rawSession : null;
+  const courses = await listProjectCourses(p.id);
+  const courseById = new Map(courses.map((c) => [c.id, c]));
+  const rawCourseSlug = (url.searchParams.get("course") ?? "").trim().toLowerCase();
+  const filterCourseId =
+    courses.find((c) => c.slug === rawCourseSlug)?.id ??
+    route?.courseId ??
+    null;
 
   const supabase = await createClient();
   // Team defaults to its own column only when some hardware is booked per team; otherwise it rides on the name/email.
@@ -48,10 +57,11 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   let query = supabase
     .from("bookings")
     .select(
-      "id, kind, seats, open_to_join, admin_note, user_id, booking_members(email), team:project_teams(name), lab:labs(title), turn:turns!inner(session_id, starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
+      "id, course_id, kind, seats, open_to_join, admin_note, user_id, booking_members(email), team:project_teams(name), lab:labs(title), turn:turns!inner(session_id, starts_at, ends_at, letter, kit:kits(label, lab_group:lab_groups(name)))",
     )
     .eq("project_id", p.id)
     .eq("status", "active");
+  if (filterCourseId) query = query.eq("course_id", filterCourseId);
 
   if (sessionId) {
     // Scoped by project above, so another lab's session id simply returns nothing.
@@ -63,6 +73,7 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   const { data } = await query;
 
   type RawRow = {
+    course_id: string | null;
     kind: string;
     seats: number;
     open_to_join: boolean;
@@ -91,11 +102,13 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   const rows: AdminBookingExportRow[] = rawRows.map((r) => {
     const email = anonymous ? "" : r.user_id ? emailOf.get(r.user_id) ?? "" : "";
     const teammateList = anonymous ? [] : (r.booking_members ?? []).map((m) => m.email);
+    const courseObj = r.course_id ? courseById.get(r.course_id) : null;
+    const hwLabel = r.turn.kit?.lab_group?.name ? splitGroupName(r.turn.kit.lab_group.name).name : "";
     return {
       startsAt: r.turn.starts_at,
       endsAt: r.turn.ends_at,
       groupLetter: r.turn.letter ?? "",
-      hardware: r.turn.kit?.lab_group?.name ? splitGroupName(r.turn.kit.lab_group.name).name : "",
+      hardware: courseObj && !filterCourseId ? `${hwLabel} [${courseObj.code || courseObj.name}]` : hwLabel,
       kit: r.turn.kit?.label ?? "",
       lab: r.lab?.title ?? "",
       seats: r.seats,
@@ -119,7 +132,10 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/expo
   if (format === "xlsx") {
     const now = Date.now();
     const today = berlinDay(new Date(now), tz);
-    const schedRows = await getPublicSchedule(berlinMidnight(addDays(today, -60), tz), berlinMidnight(addDays(today, 139), tz), p.id, { fresh: true });
+    const schedRows = await getPublicSchedule(berlinMidnight(addDays(today, -60), tz), berlinMidnight(addDays(today, 139), tz), p.id, {
+      fresh: true,
+      courseId: filterCourseId,
+    });
     const allDays = groupDays(schedRows, now, tz);
     const days = sessionId ? allDays.filter((d) => d.sessionId === sessionId) : scope === "all" ? allDays : allDays.filter((d) => !d.past);
     const buf = await buildAdminExportWorkbook(projectLabel(p), rows, days, tz, { includeNames, anonymous, columns, teamMode });

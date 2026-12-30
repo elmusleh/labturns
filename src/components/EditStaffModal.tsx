@@ -11,6 +11,7 @@ import { SubmitButton } from "@/components/SubmitButton";
  */
 export function EditStaffModal({
   action,
+  staffId,
   email,
   title,
   room,
@@ -18,6 +19,7 @@ export function EditStaffModal({
   dangerAction,
 }: {
   action: (formData: FormData) => Promise<void>;
+  staffId?: string;
   email: string;
   title: string | null;
   room: string | null;
@@ -73,6 +75,7 @@ export function EditStaffModal({
           </div>
 
           <form key={formKey} id={formId} action={handleAction} className="flex flex-col gap-3 overflow-y-auto px-5 py-4">
+            {staffId && <input type="hidden" name="staff_id" value={staffId} />}
             <input type="hidden" name="email" value={email} />
             <div>
               <label className="label text-xs" htmlFor={`${uid}-title`}>Title (optional)</label>

@@ -21,14 +21,16 @@ LabTurns is designed so that software helps organize lab day without ever becomi
 Every lab hosted in LabTurns follows a simple four-level structure:
 
 ```text
-Lab (e.g. /control-lab-f26)
-├── Hardware groups & physical units   (e.g. "Pendulum cart": 3 units; "Robot kit": 4 units)
-└── Sessions (Official or Optional)    (e.g. Wed 09:45–13:00, Room C120)
+Physical Lab (e.g. /robotics-lab-cham)
+├── Optional Courses                   (e.g. /mro-m-1-f26, /autsys-ws26-27 — own rules, invites & GDPR scope)
+├── Hardware groups & physical units   (e.g. "Pendulum cart": 3 units; "Robot kit": 4 units — shared or course-only, with optional per-course booking modes)
+└── Sessions (Official or Optional)    (e.g. Wed 09:45–13:00, Room C120 — course-only or shared with dynamic pool / split quotas)
     └── Time turns                     (e.g. 09:45–11:15, 11:15–12:45 — generated automatically)
-        └── Bench groups (A, B, C…)    (day-unique letters; each letter = 1 physical unit, up to N seats)
+        └── Bench groups (A, B, C…)    (room-unique letters; each letter = 1 physical unit, single-course per bench)
 ```
 
-- **Public schedule without sign-in:** Anyone with the lab link or code can view live sessions, bench letters, hardware labels, and free seat counts without logging in. Student emails are never shown publicly.
+- **Multi-course labs with shared hardware:** When multiple courses share one physical lab room and hardware fleet, a Lab Admin manages all physical kits and sessions in one workspace under **Admin → Courses**, while each course keeps its own clean student URL, access list (domains or invite-only), booking rules, and optional GDPR-isolated Course Staff. Two courses can even book the same physical robot differently (e.g. 5-student bench vs solo), share optional sessions with either a dynamic first-come pool or per-course unit quotas (with optional timed auto-release before the session), and never double-book a physical unit or mix two courses on one bench.
+- **Public schedule without sign-in:** Anyone with the lab or course link/code can view live sessions, bench letters, hardware labels, and free seat counts without logging in (unless `private_schedule` is enabled). Student emails are never shown publicly, and benches booked by another course on a shared session appear as muted `"other course"` blocks with zero PII.
 - **Day-unique bench letters (`A, B, C…`):** Every bench across a session day gets its own clear letter (e.g., `A`–`G` in turn 1, `H`–`N` in turn 2) so teammates can simply say *"Meet me at Group B"* without confusion.
 - **Dynamic hardware binding:** Empty benches start unassigned and bind to a specific hardware type when the first student books them (capped by the number of available physical units and any optional room limit).
 

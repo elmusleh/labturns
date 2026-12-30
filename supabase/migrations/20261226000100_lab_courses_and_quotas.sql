@@ -1322,7 +1322,7 @@ begin
     raise exception 'lab_mismatch' using errcode = 'P0001';
   end if;
 
-  if p_kind = 'solo' or v_eff.booking_mode in ('solo', 'team_unit') then
+  if p_kind = 'solo' then
     v_seats := 1;
   end if;
   if v_seats is null or v_seats < 1 or v_seats > v_cap then
@@ -3191,7 +3191,7 @@ begin
 
   -- Step 1: If target is still a single-course lab, convert it first so its original URL moves onto Course 1.
   if not exists (select 1 from public.courses where project_id = p_target_project_id) then
-    v_ws_slug := lower(btrim(coalesce(nullif(p_workspace_slug, ''), left(v_target.project_slug, 52) || '-lab')));
+    v_ws_slug := lower(btrim(coalesce(nullif(p_workspace_slug, ''), rtrim(left(v_target.project_slug, 36), '-') || '-lab')));
     v_first_course_id := public.convert_project_to_multi_course(
       p_target_project_id,
       v_ws_slug,
@@ -3206,7 +3206,7 @@ begin
   v_source_slug := v_source.project_slug;
   v_source_prev := coalesce(v_source.previous_project_slugs, '{}'::text[]);
   update public.projects
-  set project_slug = 'tmp-merge-' || replace(v_source.id::text, '-', ''),
+  set project_slug = 'tmp-' || left(replace(v_source.id::text, '-', ''), 20),
       previous_project_slugs = '{}'::text[],
       is_default = false,
       status = 'archived'

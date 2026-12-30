@@ -4,8 +4,10 @@ import Link from "next/link";
 import { AddHardwareModal } from "@/components/AddHardwareModal";
 import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSection } from "@/components/AdminListControls";
 import { Confirm } from "@/components/Confirm";
+import type { CourseOption } from "@/components/CourseScopeAndQuotasField";
 import { EditUnitModal } from "@/components/EditUnitModal";
 import { Flash } from "@/components/Flash";
+import type { HardwareCourseOverride } from "@/components/HardwareCourseRulesField";
 import { HardwareSettingsModal } from "@/components/HardwareSettingsModal";
 import { HardwareUnitsPanel } from "@/components/HardwareUnitsPanel";
 import { PageHeader } from "@/components/PageHeader";
@@ -13,7 +15,9 @@ import { EditHardwareModal } from "@/components/EditHardwareModal";
 import { Icon } from "@/components/Icon";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
+import { StaffCancelActionModal } from "@/components/StaffCancelActionModal";
 import { UnitLoanModal } from "@/components/UnitLoanModal";
+import { requireLabAdmin } from "@/lib/auth";
 import {
   ADMIN_PREFS_COOKIE,
   adminView,
@@ -24,7 +28,9 @@ import {
   parsePageSize,
   shouldShowPageSize,
 } from "@/lib/admin-prefs";
-import { projectPath, requireProject } from "@/lib/project";
+import { projectHref } from "@/lib/paths";
+import { requireRouteContext } from "@/lib/project";
+import { listProjectCourses } from "@/lib/public";
 import { splitGroupName, type BookingMode } from "@/lib/schedule";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -44,19 +50,24 @@ import {
 export const metadata: Metadata = { title: "Hardware" };
 
 export default async function HardwarePage({ searchParams }: PageProps<"/[project]/admin/hardware">) {
-  const [sp, cookieStore, base, project, supabase] = await Promise.all([
+  await requireLabAdmin();
+  const [sp, cookieStore, ctx, supabase] = await Promise.all([
     searchParams,
     cookies(),
-    projectPath(),
-    requireProject(),
+    requireRouteContext(),
     createClient(),
   ]);
+  const { project } = ctx;
+  const base = projectHref(ctx.slug);
+  const courses = await listProjectCourses(project.id);
+  const courseOptions: CourseOption[] = courses.map((c) => ({ id: c.id, code: c.code, name: c.name, slug: c.slug }));
+  const courseById = new Map(courses.map((c) => [c.id, c]));
 
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const perPage = parsePageSize(sp.perPage, prefs.hardwarePerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
 
   const nowIso = new Date().toISOString();
-  const [{ data: groups }, { data: kits }, { data: loans }, { data: upcomingBookings }] = await Promise.all([
+  const [{ data: groups }, { data: kits }, { data: loans }, { data: upcomingBookings }, { data: overrideRows }] = await Promise.all([
     supabase.from("lab_groups").select("*").eq("project_id", project.id).order("sort"),
     supabase.from("kits").select("*").eq("project_id", project.id).order("label"),
     supabase
@@ -71,6 +82,12 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
       .eq("project_id", project.id)
       .eq("status", "active")
       .gt("turns.ends_at", nowIso),
+    courses.length > 0
+      ? supabase
+          .from("lab_group_course_settings")
+          .select("lab_group_id, course_id, booking_mode, seats_per_turn, max_team_size")
+          .eq("project_id", project.id)
+      : Promise.resolve({ data: [] }),
   ]);
 
   const allGroups = groups ?? [];
@@ -80,6 +97,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
   const activeLoanByKit = new Map(allLoans.filter((l) => l.status === "active").map((l) => [l.kit_id, l]));
   const kitById = new Map(allKits.map((k) => [k.id, k]));
   const upcomingByGroup = new Map<string, { bookings: number; multiSeat: number; teammates: number }>();
+  const upcomingByKit = new Map<string, number>();
   for (const b of (upcomingBookings ?? []) as unknown as {
     id: string;
     seats: number;
@@ -89,11 +107,25 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
     const turn = Array.isArray(b.turns) ? b.turns[0] : b.turns;
     const kit = turn ? kitById.get(turn.kit_id) : undefined;
     if (!kit) continue;
+    upcomingByKit.set(kit.id, (upcomingByKit.get(kit.id) ?? 0) + 1);
     const prev = upcomingByGroup.get(kit.lab_group_id) ?? { bookings: 0, multiSeat: 0, teammates: 0 };
     prev.bookings += 1;
     if (b.seats > 1) prev.multiSeat += 1;
     prev.teammates += (b.booking_members ?? []).length;
     upcomingByGroup.set(kit.lab_group_id, prev);
+  }
+  const overridesByGroup = new Map<string, HardwareCourseOverride[]>();
+  for (const o of overrideRows ?? []) {
+    const list = overridesByGroup.get(o.lab_group_id) ?? [];
+    list.push({
+      courseId: o.course_id,
+      bookingMode: (o.booking_mode === "solo" || o.booking_mode === "team_unit" || o.booking_mode === "seats"
+        ? o.booking_mode
+        : "seats") as BookingMode,
+      seatsPerTurn: o.seats_per_turn,
+      maxTeamSize: o.max_team_size,
+    });
+    overridesByGroup.set(o.lab_group_id, list);
   }
   const groupNameById = new Map(allGroups.map((g) => [g.id, splitGroupName(g.name).name]));
   const totalInService = allKits.filter((k) => k.available).length;
@@ -154,6 +186,7 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
               defaultSeats={project.seats_per_turn}
               teamsMode={project.teams_mode}
               teamsMaxSize={project.teams_max_size}
+              courses={courseOptions}
             />
           </>
         }
@@ -312,15 +345,24 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                     : mode === "team_unit"
                       ? ` · up to ${inService} ${inService === 1 ? "team" : "teams"} per slot`
                       : ` · up to ${inService * g.seats_per_turn} per slot`;
+                const groupOverrides = overridesByGroup.get(g.id) ?? [];
+                const courseScopeLabel =
+                  courses.length === 0
+                    ? null
+                    : !g.course_ids || g.course_ids.length === 0 || g.course_ids.length >= courses.length
+                      ? "All courses"
+                      : g.course_ids.map((cid) => courseById.get(cid)?.code || courseById.get(cid)?.name || "Course").join(" · ");
+                const groupUpcoming = upcomingByGroup.get(g.id) ?? { bookings: 0, multiSeat: 0, teammates: 0 };
                 const edit = (
                   <EditHardwareModal
-                    key={`${g.id}-${inService}-${g.seats_per_turn}-${mode}-${g.max_team_size}-${g.turns_needed}-${g.name}-${g.note ?? ""}-${g.allow_unit_choice}`}
+                    key={`${g.id}-${inService}-${g.seats_per_turn}-${mode}-${g.max_team_size}-${g.turns_needed}-${g.name}-${g.note ?? ""}-${g.allow_unit_choice}-${(g.course_ids ?? []).join(",")}-${groupOverrides.length}`}
                     action={updateLabGroup}
                     labGroupId={g.id}
                     seatsPerTurn={g.seats_per_turn}
                     teamsMode={project.teams_mode}
                     teamsMaxSize={project.teams_max_size}
-                    upcomingStats={upcomingByGroup.get(g.id) ?? { bookings: 0, multiSeat: 0, teammates: 0 }}
+                    courses={courseOptions}
+                    upcomingStats={groupUpcoming}
                     initial={{
                       name: cleanName,
                       labs: labsLabel ?? "",
@@ -330,17 +372,20 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                       bookingMode: mode,
                       maxTeamSize: g.max_team_size,
                       turnsNeeded: g.turns_needed,
+                      courseIds: g.course_ids,
+                      courseOverrides: groupOverrides,
                     }}
                     dangerAction={
-                      <Confirm label="Delete hardware" title={`Delete ${cleanName}?`}>
-                        <p>
-                          This permanently deletes <b>{cleanName}</b> and all of its units. Any students with active upcoming bookings will be notified by email first.
-                        </p>
-                        <form action={deleteLabGroup}>
-                          <input type="hidden" name="lab_group_id" value={g.id} />
-                          <button className="btn-danger" type="submit">Delete {cleanName}</button>
-                        </form>
-                      </Confirm>
+                      <StaffCancelActionModal
+                        action={deleteLabGroup}
+                        triggerLabel="Delete hardware"
+                        title={`Delete ${cleanName}?`}
+                        description={`Permanently deletes ${cleanName} and all of its units.`}
+                        confirmLabel={`Delete ${cleanName}`}
+                        pendingLabel="Deleting…"
+                        affectedBookings={groupUpcoming.bookings}
+                        hiddenFields={{ lab_group_id: g.id }}
+                      />
                     }
                   />
                 );
@@ -373,6 +418,35 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                             {labsLabel}
                           </span>
                         )}
+                        {courseScopeLabel && (
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${
+                              courseScopeLabel === "All courses"
+                                ? "border-accent/40 bg-accent-soft text-accent"
+                                : "border-line-strong bg-surface-muted text-fg"
+                            }`}
+                          >
+                            {courseScopeLabel}
+                          </span>
+                        )}
+                        {groupOverrides.map((ov) => {
+                          const cLabel = courseById.get(ov.courseId)?.code || courseById.get(ov.courseId)?.name || "Course";
+                          const ovText =
+                            ov.bookingMode === "solo"
+                              ? "solo"
+                              : ov.bookingMode === "team_unit"
+                                ? `team ≤${ov.maxTeamSize}`
+                                : `${ov.seatsPerTurn}/bench`;
+                          return (
+                            <span
+                              key={ov.courseId}
+                              title={`${cLabel} books this hardware as ${ovText}`}
+                              className="rounded border border-line bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-fg"
+                            >
+                              {cLabel}: {ovText}
+                            </span>
+                          );
+                        })}
                         {inService === 0 && (
                           <span className="rounded bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn">paused</span>
                         )}
@@ -460,14 +534,17 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                                       />
                                     )}
                                     {k.available ? (
-                                      <Confirm label="Take out of service" title={`Take ${k.label} out of service?`} className="btn-secondary btn-sm">
-                                        <p>Future bookings on {k.label} are cancelled and those students get an email.</p>
-                                        <form action={setKitAvailable}>
-                                          <input type="hidden" name="kitId" value={k.id} />
-                                          <input type="hidden" name="available" value="no" />
-                                          <button className="btn-danger" type="submit">Take {k.label} out of service</button>
-                                        </form>
-                                      </Confirm>
+                                      <StaffCancelActionModal
+                                        action={setKitAvailable}
+                                        triggerLabel="Take out of service"
+                                        triggerClassName="btn-secondary btn-sm"
+                                        title={`Take ${k.label} out of service?`}
+                                        description={`Marks ${k.label} unavailable and cancels any upcoming bookings on it.`}
+                                        confirmLabel={`Disable ${k.label}`}
+                                        pendingLabel="Updating…"
+                                        affectedBookings={upcomingByKit.get(k.id) ?? 0}
+                                        hiddenFields={{ kitId: k.id, available: "no" }}
+                                      />
                                     ) : (
                                       <form action={setKitAvailable}>
                                         <input type="hidden" name="kitId" value={k.id} />
@@ -483,13 +560,16 @@ export default async function HardwarePage({ searchParams }: PageProps<"/[projec
                                   kitId={k.id}
                                   initial={{ label: k.label, note: k.note ?? "", assetTag: k.asset_tag ?? "" }}
                                   dangerAction={
-                                    <Confirm label="Delete unit" title={`Delete ${k.label}?`}>
-                                      <p>This permanently deletes {k.label}. Any students with active upcoming bookings on it will be notified by email first.</p>
-                                      <form action={deleteKit}>
-                                        <input type="hidden" name="kitId" value={k.id} />
-                                        <button className="btn-danger" type="submit">Delete {k.label}</button>
-                                      </form>
-                                    </Confirm>
+                                    <StaffCancelActionModal
+                                      action={deleteKit}
+                                      triggerLabel="Delete unit"
+                                      title={`Delete ${k.label}?`}
+                                      description={`Permanently deletes ${k.label}.`}
+                                      confirmLabel={`Delete ${k.label}`}
+                                      pendingLabel="Deleting…"
+                                      affectedBookings={upcomingByKit.get(k.id) ?? 0}
+                                      hiddenFields={{ kitId: k.id }}
+                                    />
                                   }
                                 />
                               </div>

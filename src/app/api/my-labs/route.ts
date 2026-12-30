@@ -22,38 +22,56 @@ export async function GET(request: NextRequest) {
   const admin = createAdminClient();
   const email = user.email.toLowerCase();
   const [{ data: staffRows }, { data: memberRows }, { data: bookingRows }, { data: teammateByUid }, { data: teammateByEmail }, { data: teamByUid }, { data: teamByEmail }] = await Promise.all([
-    admin.from("project_staff").select("project_id").eq("email", email),
-    admin.from("project_members").select("project_id").eq("user_id", user.id),
-    admin.from("bookings").select("project_id").eq("user_id", user.id).eq("status", "active"),
-    admin.from("booking_members").select("project_id, bookings!inner(status)").eq("user_id", user.id).eq("bookings.status", "active"),
-    admin.from("booking_members").select("project_id, bookings!inner(status)").eq("email", email).eq("bookings.status", "active"),
-    admin.from("project_team_members").select("project_id").eq("user_id", user.id),
-    admin.from("project_team_members").select("project_id").eq("email", email),
+    admin.from("project_staff").select("project_id, course_id").eq("email", email),
+    admin.from("project_members").select("project_id, course_id").eq("user_id", user.id),
+    admin.from("bookings").select("project_id, course_id").eq("user_id", user.id).eq("status", "active"),
+    admin.from("booking_members").select("project_id, course_id, bookings!inner(status)").eq("user_id", user.id).eq("bookings.status", "active"),
+    admin.from("booking_members").select("project_id, course_id, bookings!inner(status)").eq("email", email).eq("bookings.status", "active"),
+    admin.from("project_team_members").select("project_id, course_id").eq("user_id", user.id),
+    admin.from("project_team_members").select("project_id, course_id").eq("email", email),
   ]);
-  const staffOf = new Set((staffRows ?? []).map((r) => r.project_id));
-  const memberOf = new Set([
-    ...(memberRows ?? []).map((r) => r.project_id),
-    ...(teamByUid ?? []).map((r) => r.project_id),
-    ...(teamByEmail ?? []).map((r) => r.project_id),
+  const staffProjectOf = new Set((staffRows ?? []).filter((r) => !r.course_id).map((r) => r.project_id));
+  const staffCourseOf = new Set((staffRows ?? []).map((r) => r.course_id).filter((id): id is string => Boolean(id)));
+  const memberProjectOf = new Set([
+    ...(memberRows ?? []).filter((r) => !r.course_id).map((r) => r.project_id),
+    ...(teamByUid ?? []).filter((r) => !r.course_id).map((r) => r.project_id),
+    ...(teamByEmail ?? []).filter((r) => !r.course_id).map((r) => r.project_id),
   ]);
-  const bookedIn = new Set([
-    ...(bookingRows ?? []).map((r) => r.project_id),
-    ...(teammateByUid ?? []).map((r) => r.project_id),
-    ...(teammateByEmail ?? []).map((r) => r.project_id),
+  const memberCourseOf = new Set([
+    ...(memberRows ?? []).map((r) => r.course_id),
+    ...(teamByUid ?? []).map((r) => r.course_id),
+    ...(teamByEmail ?? []).map((r) => r.course_id),
+  ].filter((id): id is string => Boolean(id)));
+  const bookedProjectOf = new Set([
+    ...(bookingRows ?? []).filter((r) => !r.course_id).map((r) => r.project_id),
+    ...(teammateByUid ?? []).filter((r) => !r.course_id).map((r) => r.project_id),
+    ...(teammateByEmail ?? []).filter((r) => !r.course_id).map((r) => r.project_id),
   ]);
+  const bookedCourseOf = new Set([
+    ...(bookingRows ?? []).map((r) => r.course_id),
+    ...(teammateByUid ?? []).map((r) => r.course_id),
+    ...(teammateByEmail ?? []).map((r) => r.course_id),
+  ].filter((id): id is string => Boolean(id)));
 
-  // Keep the top-left switcher personal even for platform admins: show labs you are staff/member/booked in,
-  // plus whichever lab is currently open in the URL (never clutter with every student sandbox-* demo).
+  const isStaff = (p: (typeof allProjects)[number]) =>
+    staffProjectOf.has(p.id) || Boolean(p.course_id && staffCourseOf.has(p.course_id));
+  const isMember = (p: (typeof allProjects)[number]) =>
+    p.course_id ? memberCourseOf.has(p.course_id) : memberProjectOf.has(p.id);
+  const isBooked = (p: (typeof allProjects)[number]) =>
+    p.course_id ? bookedCourseOf.has(p.course_id) : bookedProjectOf.has(p.id);
+
+  // Keep the top-left switcher personal even for platform admins: show labs/courses you are staff/member/booked in,
+  // plus whichever lab/course is currently open in the URL (never clutter with every student sandbox-* demo).
   const labs: SwitcherLab[] = allProjects
     .filter((p) => p.status !== "archived")
     .filter(
       (p) =>
         (currentSlug !== null && p.project_slug === currentSlug) ||
-        memberOf.has(p.id) ||
-        bookedIn.has(p.id) ||
-        staffOf.has(p.id),
+        isMember(p) ||
+        isBooked(p) ||
+        isStaff(p),
     )
-    .filter((p) => p.status !== "draft" || staffOf.has(p.id))
+    .filter((p) => p.status !== "draft" || isStaff(p))
     .sort(
       (a, b) =>
         Number(Boolean(currentSlug && b.project_slug === currentSlug)) -

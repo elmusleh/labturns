@@ -5,7 +5,9 @@ import { PageHeader } from "@/components/PageHeader";
 import { TableCardsView, type LabDayViewMode, type TableCardItem, type TableCardParticipant } from "@/components/TableCardsView";
 import { projectShortName } from "@/lib/brand";
 import { deriveDisplayName } from "@/lib/display-name";
-import { projectPath, requireProject } from "@/lib/project";
+import { projectHref } from "@/lib/paths";
+import { requireRouteContext } from "@/lib/project";
+import { listProjectCourses } from "@/lib/public";
 import { sessionKindLabel, splitGroupName } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -30,6 +32,7 @@ type RawTurn = {
   } | null;
   bookings: {
     id: string;
+    course_id: string | null;
     kind: string;
     seats: number;
     status: string;
@@ -44,12 +47,15 @@ type RawTurn = {
  * and place them on lab tables before a session starts.
  */
 export default async function AdminTableCardsPage({ searchParams }: PageProps<"/[project]/admin/cards">) {
-  const [sp, base, project, supabase] = await Promise.all([
+  const [sp, ctx, supabase] = await Promise.all([
     searchParams,
-    projectPath(),
-    requireProject(),
+    requireRouteContext(),
     createClient(),
   ]);
+  const project = ctx.effective;
+  const base = projectHref(ctx.slug);
+  const courses = await listProjectCourses(ctx.project.id);
+  const courseById = new Map(courses.map((c) => [c.id, c]));
 
   const tz = project.timezone;
   const { data: sessionsData } = await supabase
@@ -87,7 +93,7 @@ export default async function AdminTableCardsPage({ searchParams }: PageProps<"/
     const { data: turnsData } = await supabase
       .from("turns")
       .select(
-        "id, starts_at, ends_at, letter, kit:kits(id, label, available, lab_group:lab_groups(name, seats_per_turn, sort)), bookings(id, kind, seats, status, user_id, admin_note, booking_members(email))",
+        "id, starts_at, ends_at, letter, kit:kits(id, label, available, lab_group:lab_groups(name, seats_per_turn, sort)), bookings(id, course_id, kind, seats, status, user_id, admin_note, booking_members(email))",
       )
       .eq("project_id", project.id)
       .eq("session_id", selectedSession.id)
@@ -169,10 +175,13 @@ export default async function AdminTableCardsPage({ searchParams }: PageProps<"/
 
         const seatsTaken = active.reduce((sum, b) => sum + b.seats, 0);
         const capacity = t.kit?.lab_group?.seats_per_turn ?? project.seats_per_turn ?? 1;
+        const benchCourseId = active.find((b) => b.course_id)?.course_id ?? null;
+        const benchCourse = benchCourseId ? courseById.get(benchCourseId) : null;
+        const hwBase = splitGroupName(t.kit?.lab_group?.name ?? "Hardware").name;
         cards.push({
           turnId: t.id,
           letter: t.letter ?? nextFreeLetter(),
-          hardware: splitGroupName(t.kit?.lab_group?.name ?? "Hardware").name,
+          hardware: benchCourse ? `${hwBase} · ${benchCourse.code || benchCourse.name}` : hwBase,
           kitLabel: t.kit?.label ?? "Unit",
           timeRange: formatRange(t.starts_at, t.ends_at, tz),
           startsAt: t.starts_at,

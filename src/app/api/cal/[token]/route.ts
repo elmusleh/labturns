@@ -30,7 +30,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
     admin.from("projects").select("project_slug, course_code, course_name").eq("id", payload.p).maybeSingle(),
     admin
       .from("bookings")
-      .select("id, seats, turn_id, turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name, booking_mode)))")
+      .select("id, seats, turn_id, course:courses(slug, code, name), turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name, booking_mode)))")
       .eq("user_id", payload.u)
       .eq("project_id", payload.p)
       .eq("status", "active")
@@ -51,7 +51,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
   const { data: teammateRows } = memberBookingIds.length > 0
     ? await admin
         .from("bookings")
-        .select("id, seats, turn_id, turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name, booking_mode)))")
+        .select("id, seats, turn_id, course:courses(slug, code, name), turns!inner(starts_at, ends_at, letter, sessions!inner(room), kits!inner(label, lab_groups!inner(name, booking_mode)))")
         .in("id", memberBookingIds)
         .eq("project_id", payload.p)
         .eq("status", "active")
@@ -68,6 +68,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
     id: string;
     seats: number;
     turn_id: string;
+    course?: { slug: string; code: string; name: string } | null;
     turns: {
       starts_at: string;
       ends_at: string;
@@ -86,18 +87,20 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[token]">) 
     .map((b) => {
       const hw = b.turns.kits.lab_groups.name;
       const hwName = hw.includes(" · ") ? hw.slice(0, hw.indexOf(" · ")) : hw;
+      const itemShort = b.course ? (b.course.code?.trim() || b.course.name) : short;
+      const itemBase = b.course ? projectHref(b.course.slug) : base;
       return buildCalendarEvent({
         id: b.id,
         start: b.turns.starts_at,
         end: b.turns.ends_at,
-        labShort: short,
+        labShort: itemShort,
         letter: b.turns.letter,
         hardware: hwName,
         kit: b.turns.kits.label,
         room: b.turns.sessions.room,
         seats: b.seats,
         bookingMode: b.turns.kits.lab_groups.booking_mode,
-        manageUrl: `${siteUrl}${base}/book/turn/${b.turn_id}`,
+        manageUrl: `${siteUrl}${itemBase}/book/turn/${b.turn_id}`,
       });
     });
 

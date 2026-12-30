@@ -12,7 +12,7 @@ import { projectShortName } from "@/lib/brand";
 import { env } from "@/lib/env";
 import { buildCalendarEvent, googleCalendarUrl, outlookCalendarUrl } from "@/lib/ics";
 import { claimUrl, joinTeamUrl } from "@/lib/notify";
-import { getPublicSchedule, getPublicSettings } from "@/lib/public";
+import { getPublicSchedule } from "@/lib/public";
 import { groupDays, withoutBooking } from "@/lib/schedule";
 import { addDays, berlinDay, berlinMidnight, formatDay, formatRange } from "@/lib/time";
 import {
@@ -26,7 +26,8 @@ import { getMyBookings } from "../../data";
 import { createClient } from "@/lib/supabase/server";
 import { ChangeHardware } from "./ChangeHardware";
 import { ChangeUnit } from "./ChangeUnit";
-import { projectPath } from "@/lib/project";
+import { projectHref } from "@/lib/paths";
+import { requireRouteContext } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Manage booking" };
 
@@ -42,7 +43,9 @@ function requestTime(): number {
  */
 export default async function ManagePage({ params, searchParams }: PageProps<"/[project]/book/turn/[id]">) {
   const user = await requireUser();
-  const [{ id }, sp, settings, base] = await Promise.all([params, searchParams, getPublicSettings(), projectPath()]);
+  const [{ id }, sp, ctx] = await Promise.all([params, searchParams, requireRouteContext()]);
+  const settings = ctx.effective;
+  const base = projectHref(ctx.slug);
   const b = (await getMyBookings("upcoming")).find((x) => x.turnId === id);
 
   if (!b) {
@@ -58,7 +61,9 @@ export default async function ManagePage({ params, searchParams }: PageProps<"/[
   const tz = settings?.timezone;
   const now = requestTime();
   const dayStr = berlinDay(b.starts_at, tz);
-  const rows = await getPublicSchedule(berlinMidnight(dayStr, tz), berlinMidnight(addDays(dayStr, 1), tz));
+  const rows = await getPublicSchedule(berlinMidnight(dayStr, tz), berlinMidnight(addDays(dayStr, 1), tz), ctx.project.id, {
+    courseId: ctx.courseId,
+  });
   const slot = groupDays(rows.filter((r) => r.session_id === b.sessionId), now, tz)[0]?.slots.find(
     (s) => Date.parse(s.at) === Date.parse(b.starts_at),
   );

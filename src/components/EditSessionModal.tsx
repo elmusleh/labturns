@@ -2,10 +2,11 @@
 
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { HardwarePickerField } from "@/components/HardwarePicker";
+import { CourseScopeAndQuotasField, type CourseOption, type QuotaEntry } from "@/components/CourseScopeAndQuotasField";
 import { Icon } from "@/components/Icon";
 import { SubmitButton } from "@/components/SubmitButton";
 import type { HardwareOption } from "@/lib/hardware-selection";
-import { estimateTurnCount } from "@/lib/recurrence";
+import { estimateTurnCount, previewTurnSlots, sessionTimeWarnings } from "@/lib/recurrence";
 
 type Props = {
   action: (formData: FormData) => Promise<void>;
@@ -17,7 +18,11 @@ type Props = {
   /** Staff suggested for the contact field ("Lab assistant · email"); any text still works. */
   contactSuggestions?: string[];
   /** Hardware types for this lab, shown inline when not a past session. */
-  hardwareGroups?: HardwareOption[];
+  hardwareGroups?: (HardwareOption & { courseIds?: string[] | null })[];
+  courses?: CourseOption[];
+  isLabAdmin?: boolean;
+  staffCourseIds?: string[] | null;
+  lockedCourseIds?: string[];
   /** Active booking counts per hardware group id (groups with >0 stay locked/checked). */
   bookedCounts?: Record<string, number>;
   /** Total active bookings in this session; date/time is editable only when 0 and not past. */
@@ -42,6 +47,8 @@ type Props = {
     contact: string;
     note: string;
     includedGroupIds: string[] | null;
+    courseIds?: string[] | null;
+    quotas?: QuotaEntry[];
   };
   /** Cancel / Restore / Delete confirm buttons, shown bottom-left away from Save. */
   dangerActions?: ReactNode;
@@ -60,6 +67,10 @@ export function EditSessionModal({
   knownRooms,
   contactSuggestions = [],
   hardwareGroups = [],
+  courses = [],
+  isLabAdmin = true,
+  staffCourseIds = null,
+  lockedCourseIds = [],
   bookedCounts = {},
   bookedTotal = 0,
   past = false,
@@ -96,6 +107,8 @@ export function EditSessionModal({
   const [gapMode, setGapMode] = useState<"none" | "custom">(initGapMode);
   const [gapVal, setGapVal] = useState(String(initial.gapMinutes > 0 ? initial.gapMinutes : 15));
   const [includedGroupIds, setIncludedGroupIds] = useState<string[] | null>(initial.includedGroupIds);
+  const [courseIds, setCourseIds] = useState<string[] | null>(initial.courseIds ?? null);
+  const [quotas, setQuotas] = useState<QuotaEntry[]>(initial.quotas ?? []);
 
   const sessionMinutes = Math.max(0, (Date.parse(`2000-01-01T${end}:00Z`) - Date.parse(`2000-01-01T${start}:00Z`)) / 60_000) || 0;
   const wholeSessionMin = Math.max(15, Math.min(240, Math.round(sessionMinutes) || 60));
@@ -110,9 +123,17 @@ export function EditSessionModal({
   const submittedTurnMinutes = turnMode === "whole" ? String(wholeSessionMin) : turnVal;
   const submittedGapMinutes = String(effectiveGapMin);
   const timeInvalid = canEditSchedule && end <= start;
+  const turnSlots = useMemo(
+    () => (canEditSchedule && !timeInvalid ? previewTurnSlots(start, end, effectiveTurnMin, effectiveGapMin) : []),
+    [canEditSchedule, timeInvalid, start, end, effectiveTurnMin, effectiveGapMin],
+  );
   const turnCount = useMemo(
     () => (canEditSchedule && !timeInvalid ? estimateTurnCount(start, end, effectiveTurnMin, effectiveGapMin) : 0),
     [canEditSchedule, timeInvalid, start, end, effectiveTurnMin, effectiveGapMin],
+  );
+  const timeWarnings = useMemo(
+    () => (canEditSchedule && !timeInvalid ? sessionTimeWarnings(start, end, turnMode, effectiveTurnMin, effectiveGapMin) : []),
+    [canEditSchedule, timeInvalid, start, end, turnMode, effectiveTurnMin, effectiveGapMin],
   );
 
   const segBtn = (active: boolean) =>
@@ -130,6 +151,8 @@ export function EditSessionModal({
     setGapMode(initGapMode());
     setGapVal(String(initial.gapMinutes > 0 ? initial.gapMinutes : 15));
     setIncludedGroupIds(initial.includedGroupIds);
+    setCourseIds(initial.courseIds ?? null);
+    setQuotas(initial.quotas ?? []);
     dialog.current?.showModal();
   };
 
@@ -275,10 +298,22 @@ export function EditSessionModal({
                 </div>
                 {!timeInvalid && turnCount > 0 && (
                   <p className="muted text-xs tabular-nums">
-                    Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> per unit · {Math.round(effectiveTurnMin)} min {turnCount === 1 ? "turn" : "turns"}
+                    Creates <b className="text-fg">{turnCount} {turnCount === 1 ? "turn" : "turns"}</b> per unit (
+                    {turnSlots.slice(0, 4).map((s) => `${s.start}–${s.end}`).join(", ")}
+                    {turnSlots.length > 4 ? `, +${turnSlots.length - 4} more` : ""})
                     {effectiveGapMin > 0 ? ` · ${effectiveGapMin} min break` : " · no break"}
                     {wholeCapped ? " · turns are capped at 4 hours (240 min)" : ""}
                   </p>
+                )}
+                {timeWarnings.length > 0 && (
+                  <div role="alert" className="rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn">
+                    <p className="font-semibold">Check session time:</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      {timeWarnings.map((w) => (
+                        <li key={w.code}>{w.message}</li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </div>
             )}
@@ -294,6 +329,22 @@ export function EditSessionModal({
                   subtitle="Choose which hardware options students can book in this session."
                 />
               </div>
+            )}
+
+            {/* Course visibility & hardware allocation */}
+            {!past && (
+              <CourseScopeAndQuotasField
+                courses={courses}
+                hardwareGroups={hardwareGroups}
+                includedGroupIds={includedGroupIds}
+                isLabAdmin={isLabAdmin}
+                staffCourseIds={staffCourseIds}
+                courseIds={courseIds}
+                onCourseIdsChange={setCourseIds}
+                quotas={quotas}
+                onQuotasChange={setQuotas}
+                lockedCourseIds={lockedCourseIds}
+              />
             )}
 
             {/* Room, Room limit, Contact & Note */}

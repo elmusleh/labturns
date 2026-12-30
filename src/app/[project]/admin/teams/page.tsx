@@ -27,8 +27,11 @@ import {
   parsePageSize,
   shouldShowPageSize,
 } from "@/lib/admin-prefs";
+import { requireAdmin } from "@/lib/auth";
 import { deriveDisplayName } from "@/lib/display-name";
-import { projectPath, requireProject } from "@/lib/project";
+import { projectHref } from "@/lib/paths";
+import { requireRouteContext } from "@/lib/project";
+import { listProjectCourses } from "@/lib/public";
 import { createClient } from "@/lib/supabase/server";
 import {
   adminAddTeamMember,
@@ -46,6 +49,7 @@ export const metadata: Metadata = { title: "Teams" };
 
 type RawTeamRow = {
   id: string;
+  course_id: string | null;
   name: string;
   join_code: string;
   locked: boolean;
@@ -66,13 +70,19 @@ const MODE_LABEL: Record<string, string> = {
  * and the shared TeamDirectorySection (Filter, Cards/Compact View, active filter chips, Pagination + Per-page).
  */
 export default async function AdminTeamsPage({ searchParams }: PageProps<"/[project]/admin/teams">) {
-  const [sp, cookieStore, project, base, supabase] = await Promise.all([
+  const [sp, cookieStore, me, ctx, supabase] = await Promise.all([
     searchParams,
     cookies(),
-    requireProject(),
-    projectPath(),
+    requireAdmin(),
+    requireRouteContext(),
     createClient(),
   ]);
+  const { project } = ctx;
+  const base = projectHref(ctx.slug);
+  const courses = await listProjectCourses(project.id);
+  const courseById = new Map(courses.map((c) => [c.id, c]));
+  const rawCourseParam = typeof sp.course === "string" ? sp.course.trim().toLowerCase() : "";
+  const activeCourseFilter = courses.find((c) => c.slug === rawCourseParam) ?? null;
 
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const perPage = parsePageSize(sp.perPage, prefs.teamsPerPage ?? DEFAULT_ADMIN_PAGE_SIZE);
@@ -86,7 +96,7 @@ export default async function AdminTeamsPage({ searchParams }: PageProps<"/[proj
   const [{ data: teamRows }, { data: upcomingTeamBookings }] = await Promise.all([
     supabase
       .from("project_teams")
-      .select("id, name, join_code, locked, open_to_join, created_at, members:project_team_members(id, email)")
+      .select("id, course_id, name, join_code, locked, open_to_join, created_at, members:project_team_members(id, email)")
       .eq("project_id", project.id)
       .order("created_at"),
     supabase
@@ -105,20 +115,26 @@ export default async function AdminTeamsPage({ searchParams }: PageProps<"/[proj
   );
 
   const maxSize = project.teams_max_size;
-  const allTeams: TeamDirectoryItem[] = ((teamRows ?? []) as unknown as RawTeamRow[]).map((t) => ({
-    id: t.id,
-    name: t.name,
-    joinCode: t.join_code,
-    locked: t.locked,
-    openToJoin: t.open_to_join,
-    memberCount: t.members.length,
-    maxSize,
-    members: t.members.map((m) => ({
-      id: m.id,
-      email: m.email,
-      displayName: deriveDisplayName(m.email),
-    })),
-  }));
+  const rawTeams = ((teamRows ?? []) as unknown as RawTeamRow[]).filter(
+    (t) => !activeCourseFilter || t.course_id === activeCourseFilter.id,
+  );
+  const allTeams: TeamDirectoryItem[] = rawTeams.map((t) => {
+    const c = t.course_id ? courseById.get(t.course_id) : null;
+    return {
+      id: t.id,
+      name: c ? `${t.name} · ${c.code || c.name}` : t.name,
+      joinCode: t.join_code,
+      locked: t.locked,
+      openToJoin: t.open_to_join,
+      memberCount: t.members.length,
+      maxSize,
+      members: t.members.map((m) => ({
+        id: m.id,
+        email: m.email,
+        displayName: deriveDisplayName(m.email),
+      })),
+    };
+  });
 
   const maxExistingNum = allTeams.reduce((max, t) => {
     const m = t.name.match(/^Team (\d+)$/);
@@ -199,21 +215,40 @@ export default async function AdminTeamsPage({ searchParams }: PageProps<"/[proj
         actions={
           <>
             <AdminImportTeamsModal action={adminImportTeams} nextTeamNumber={nextTeamNumber} />
-            <AdminTeamSettingsModal
-              mode={project.teams_mode}
-              maxSize={maxSize}
-              lockOnBook={project.teams_lock_on_book}
-              totalTeams={allTeams.length}
-              lockedCount={lockedCount}
-              saveAction={saveTeamsSettings}
-              setAllLockedAction={adminSetAllTeamsLocked}
-            />
+            {me.isLabAdmin && (
+              <AdminTeamSettingsModal
+                mode={project.teams_mode}
+                maxSize={maxSize}
+                lockOnBook={project.teams_lock_on_book}
+                totalTeams={allTeams.length}
+                lockedCount={lockedCount}
+                saveAction={saveTeamsSettings}
+                setAllLockedAction={adminSetAllTeamsLocked}
+              />
+            )}
             <AdminCreateTeamModal action={adminCreateTeam} nextTeamNumber={nextTeamNumber} maxSize={maxSize} />
           </>
         }
       />
 
       <Flash ok={sp.ok} error={sp.error} />
+
+      {courses.length > 0 && me.isLabAdmin && (
+        <div className="flex flex-wrap items-center gap-2" role="navigation" aria-label="Filter teams by course">
+          <Link href={`${base}/admin/teams`} className={!activeCourseFilter ? "btn btn-sm" : "btn-secondary btn-sm"}>
+            All courses
+          </Link>
+          {courses.map((c) => (
+            <Link
+              key={c.id}
+              href={`${base}/admin/teams?course=${c.slug}`}
+              className={activeCourseFilter?.id === c.id ? "btn btn-sm" : "btn-secondary btn-sm"}
+            >
+              {c.code || c.name}
+            </Link>
+          ))}
+        </div>
+      )}
 
       <TeamDirectorySection
         allCount={allTeams.length}

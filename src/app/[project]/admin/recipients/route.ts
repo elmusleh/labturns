@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getUser } from "@/lib/auth";
 import { projectShortName } from "@/lib/brand";
 import { projectForSegment } from "@/lib/project";
+import { getRouteContext, listProjectCourses } from "@/lib/public";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -15,7 +16,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *   - hardware=<uuid> (optional)
  */
 export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/recipients">) {
-  const p = await projectForSegment((await ctx.params).project);
+  const seg = (await ctx.params).project;
+  const route = await getRouteContext();
+  const p = route && route.slug === seg ? route.effective : await projectForSegment(seg);
   if (!p) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const user = await getUser();
   if (!user?.isAdmin) return NextResponse.json({ error: "forbidden" }, { status: 403 });
@@ -26,6 +29,9 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/reci
   const sessionId = rawSession && UUID.test(rawSession) ? rawSession : null;
   const rawHw = url.searchParams.get("hardware");
   const hardwareId = rawHw && UUID.test(rawHw) ? rawHw : null;
+  const courses = await listProjectCourses(p.id);
+  const rawCourseSlug = (url.searchParams.get("course") ?? "").trim().toLowerCase();
+  const filterCourseId = courses.find((c) => c.slug === rawCourseSlug)?.id ?? route?.courseId ?? null;
 
   const supabase = await createClient();
   let query = supabase
@@ -33,6 +39,7 @@ export async function GET(req: Request, ctx: RouteContext<"/[project]/admin/reci
     .select("user_id, booking_members(email), turn:turns!inner(session_id, ends_at, kit:kits!inner(lab_group_id))")
     .eq("project_id", p.id)
     .eq("status", "active");
+  if (filterCourseId) query = query.eq("course_id", filterCourseId);
 
   if (sessionId) {
     query = query.eq("turn.session_id", sessionId);

@@ -2,6 +2,8 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/Icon";
+import { HardwareCourseRulesField, type HardwareCourseOverride } from "@/components/HardwareCourseRulesField";
+import type { CourseOption } from "@/components/CourseScopeAndQuotasField";
 import { SubmitButton } from "@/components/SubmitButton";
 import type { TeamsMode } from "@/lib/public";
 import type { BookingMode } from "@/lib/schedule";
@@ -12,6 +14,7 @@ type Props = {
   seatsPerTurn: number;
   teamsMode?: TeamsMode;
   teamsMaxSize?: number;
+  courses?: CourseOption[];
   /** Active upcoming bookings on this hardware (used to warn cleanly on mode switches). */
   upcomingStats?: { bookings: number; multiSeat: number; teammates: number };
   initial: {
@@ -23,6 +26,8 @@ type Props = {
     bookingMode?: BookingMode;
     maxTeamSize?: number;
     turnsNeeded?: number;
+    courseIds?: string[] | null;
+    courseOverrides?: HardwareCourseOverride[];
   };
   /** Delete-hardware confirm button, shown bottom-left away from Save. */
   dangerAction?: ReactNode;
@@ -38,6 +43,7 @@ export function EditHardwareModal({
   seatsPerTurn,
   teamsMode = "off",
   teamsMaxSize = 4,
+  courses = [],
   upcomingStats = { bookings: 0, multiSeat: 0, teammates: 0 },
   initial,
   dangerAction,
@@ -54,6 +60,8 @@ export function EditHardwareModal({
   const [seatsText, setSeatsText] = useState(String(seatsPerTurn > 1 ? seatsPerTurn : 5));
   const [maxTeamText, setMaxTeamText] = useState(String(initial.maxTeamSize ?? 5));
   const [turnsNeededText, setTurnsNeededText] = useState(String(initial.turnsNeeded ?? 1));
+  const [courseIds, setCourseIds] = useState<string[] | null>(initial.courseIds ?? null);
+  const [courseOverrides, setCourseOverrides] = useState<HardwareCourseOverride[]>(initial.courseOverrides ?? []);
   const [formKey, setFormKey] = useState(0);
 
   const count = Math.max(0, Math.min(50, Math.trunc(Number(units) || 0)));
@@ -68,6 +76,8 @@ export function EditHardwareModal({
     setSeatsText(String(seatsPerTurn > 1 ? seatsPerTurn : 5));
     setMaxTeamText(String(initial.maxTeamSize ?? 5));
     setTurnsNeededText(String(initial.turnsNeeded ?? 1));
+    setCourseIds(initial.courseIds ?? null);
+    setCourseOverrides(initial.courseOverrides ?? []);
     setFormKey((k) => k + 1);
     dialog.current?.showModal();
   };
@@ -311,6 +321,17 @@ export function EditHardwareModal({
                 </span>
               </span>
             </label>
+
+            <HardwareCourseRulesField
+              courses={courses}
+              defaultMode={bookingMode}
+              defaultSeats={seats}
+              defaultMaxTeamSize={maxTeam}
+              courseIds={courseIds}
+              onCourseIdsChange={setCourseIds}
+              overrides={courseOverrides}
+              onOverridesChange={setCourseOverrides}
+            />
           </form>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-5 py-3">

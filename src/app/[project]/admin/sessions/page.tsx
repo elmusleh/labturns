@@ -5,6 +5,7 @@ import { AddSessionModal } from "@/components/AddSessionModal";
 import { AdminActiveFilters, AdminFilterButton, AdminViewButton, type FilterSection } from "@/components/AdminListControls";
 import { Confirm } from "@/components/Confirm";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
+import type { CourseOption, QuotaEntry } from "@/components/CourseScopeAndQuotasField";
 import { EditSeriesModal } from "@/components/EditSeriesModal";
 import { Flash } from "@/components/Flash";
 import { HolidaysModal } from "@/components/HolidaysModal";
@@ -15,6 +16,8 @@ import { EditSessionModal } from "@/components/EditSessionModal";
 import { Pagination } from "@/components/Pagination";
 import { SessionsControls } from "@/components/SessionsControls";
 import { SessionSettingsModal } from "@/components/SessionSettingsModal";
+import { StaffCancelActionModal } from "@/components/StaffCancelActionModal";
+import { requireAdmin } from "@/lib/auth";
 import { env } from "@/lib/env";
 import {
   ADMIN_PREFS_COOKIE,
@@ -48,7 +51,9 @@ import {
   updateSeriesFuture,
   updateSessionRoom,
 } from "../actions";
-import { projectPath, requireProject } from "@/lib/project";
+import { projectHref } from "@/lib/paths";
+import { requireRouteContext } from "@/lib/project";
+import { listProjectCourses } from "@/lib/public";
 
 export const metadata: Metadata = { title: "Sessions" };
 
@@ -56,13 +61,20 @@ export const metadata: Metadata = { title: "Sessions" };
 const shortTime = (t: string) => t.slice(0, 5);
 
 export default async function SessionsPage({ searchParams }: PageProps<"/[project]/admin/sessions">) {
-  const [sp, cookieStore, base, supabase, project] = await Promise.all([
+  const [sp, cookieStore, me, ctx, supabase] = await Promise.all([
     searchParams,
     cookies(),
-    projectPath(),
+    requireAdmin(),
+    requireRouteContext(),
     createClient(),
-    requireProject(),
   ]);
+  const { project } = ctx;
+  const base = projectHref(ctx.slug);
+  const courses = await listProjectCourses(project.id);
+  const courseOptions: CourseOption[] = courses.map((c) => ({ id: c.id, code: c.code, name: c.name, slug: c.slug }));
+  const courseById = new Map(courses.map((c) => [c.id, c]));
+  const rawCourseParam = typeof sp.course === "string" ? sp.course.trim().toLowerCase() : "";
+  const activeCourseFilter = courses.find((c) => c.slug === rawCourseParam) ?? null;
 
   const prefs = parseAdminPrefs(cookieStore.get(ADMIN_PREFS_COOKIE)?.value);
   const filter = parseSessionFilter(sp.filter, prefs.sessionsFilter ?? "upcoming");
@@ -87,7 +99,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   // Push Upcoming / Past date filtering into Postgres when possible so rolling labs with hundreds of past sessions stay fast.
   let sessionsQuery = supabase
     .from("sessions")
-    .select("id, starts_at, ends_at, kind, room, title, contact, note, max_people, turn_minutes, gap_minutes, cancelled, series_id, included_group_ids")
+    .select("id, starts_at, ends_at, kind, room, title, contact, note, max_people, turn_minutes, gap_minutes, cancelled, series_id, included_group_ids, course_ids")
     .eq("project_id", project.id)
     .order("starts_at", { ascending: filter !== "past" });
   if (filter === "upcoming") sessionsQuery = sessionsQuery.gt("ends_at", nowIso);
@@ -102,6 +114,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
     { data: groupRows },
     { data: kitRows },
     { data: staffRows },
+    { data: sessionQuotaRows },
+    { data: seriesQuotaRows },
   ] = await Promise.all([
     sessionsQuery,
     filter === "upcoming"
@@ -127,13 +141,18 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
       .select("id, label, start_date, end_date")
       .eq("project_id", project.id)
       .order("start_date"),
-    supabase.from("lab_groups").select("id, name, sort, seats_per_turn").eq("project_id", project.id).order("sort"),
+    supabase.from("lab_groups").select("id, name, sort, seats_per_turn, course_ids").eq("project_id", project.id).order("sort"),
     supabase.from("kits").select("id, lab_group_id, available").eq("project_id", project.id).eq("available", true),
     supabase.from("project_staff").select("email, title, room").eq("project_id", project.id).order("added_at"),
+    courses.length > 0
+      ? supabase.from("session_hardware_quotas").select("session_id, lab_group_id, course_id, max_units, release_before_hours").eq("project_id", project.id)
+      : Promise.resolve({ data: [] }),
+    courses.length > 0
+      ? supabase.from("session_series_hardware_quotas").select("series_id, lab_group_id, course_id, max_units, release_before_hours").eq("project_id", project.id)
+      : Promise.resolve({ data: [] }),
   ]);
   const holidays = holidayRows ?? [];
   const holidayRanges = holidays.map((h) => ({ start: h.start_date, end: h.end_date, label: h.label }));
-  // Session contact suggestions: "Lab assistant · email (B 1.23)". Admin-only page, so all staff are offered.
   const contactSuggestions = (staffRows ?? []).map(
     (m) => `${m.title ? `${m.title} · ` : ""}${m.email}${m.room ? ` (${m.room})` : ""}`.slice(0, 160),
   );
@@ -142,18 +161,98 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   for (const k of kitRows ?? []) {
     unitsByGroup.set(k.lab_group_id, (unitsByGroup.get(k.lab_group_id) ?? 0) + 1);
   }
-  const hardwareGroups: HardwareOption[] = (groupRows ?? []).map((g) => {
+  const hardwareGroups: (HardwareOption & { courseIds?: string[] | null })[] = (groupRows ?? []).map((g) => {
     const { name, labs } = splitGroupName(g.name);
-    return { id: g.id, name, labs, units: unitsByGroup.get(g.id) ?? 0, seats: g.seats_per_turn };
+    return {
+      id: g.id,
+      name,
+      labs,
+      units: unitsByGroup.get(g.id) ?? 0,
+      seats: g.seats_per_turn,
+      courseIds: g.course_ids,
+    };
   });
+  const groupNameById = new Map(hardwareGroups.map((g) => [g.id, g.name]));
   const availableUnits = (kitRows ?? []).length;
 
-  const allSessions = sessions ?? [];
-  const seriesList = (seriesRows ?? []) as SeriesRow[];
+  const quotasBySession = new Map<string, QuotaEntry[]>();
+  for (const q of sessionQuotaRows ?? []) {
+    const list = quotasBySession.get(q.session_id) ?? [];
+    list.push({
+      labGroupId: q.lab_group_id,
+      courseId: q.course_id,
+      maxUnits: q.max_units,
+      releaseBeforeHours: q.release_before_hours,
+    });
+    quotasBySession.set(q.session_id, list);
+  }
+  const quotasBySeries = new Map<string, QuotaEntry[]>();
+  for (const q of seriesQuotaRows ?? []) {
+    const list = quotasBySeries.get(q.series_id) ?? [];
+    list.push({
+      labGroupId: q.lab_group_id,
+      courseId: q.course_id,
+      maxUnits: q.max_units,
+      releaseBeforeHours: q.release_before_hours,
+    });
+    quotasBySeries.set(q.series_id, list);
+  }
+
+  const matchesCourseScope = (ids: string[] | null | undefined, targetCourseId: string | null) => {
+    if (!targetCourseId) return true;
+    return !ids || ids.length === 0 || ids.includes(targetCourseId);
+  };
+  const canCourseStaffSee = (ids: string[] | null | undefined) => {
+    if (me.isLabAdmin || !me.staffCourseIds) return true;
+    if (!ids || ids.length === 0) return true;
+    return ids.some((id) => me.staffCourseIds!.includes(id));
+  };
+  const canEditSessionOrSeries = (ids: string[] | null | undefined) => {
+    if (me.isLabAdmin) return true;
+    if (!me.staffCourseIds || me.staffCourseIds.length === 0) return false;
+    return Boolean(ids && ids.length > 0 && ids.every((id) => me.staffCourseIds!.includes(id)));
+  };
+  const formatCourseScopeBadge = (ids: string[] | null | undefined): { label: string; shared: boolean } | null => {
+    if (courses.length === 0) return null;
+    if (!ids || ids.length === 0 || ids.length >= courses.length) {
+      return { label: "All courses", shared: courses.length > 1 };
+    }
+    const labels = ids.map((id) => courseById.get(id)?.code || courseById.get(id)?.name || "Course");
+    return { label: labels.join(" · "), shared: ids.length > 1 };
+  };
+  const formatQuotaChips = (list: QuotaEntry[]): string[] => {
+    if (list.length === 0) return [];
+    const byGroup = new Map<string, QuotaEntry[]>();
+    for (const q of list) {
+      const arr = byGroup.get(q.labGroupId) ?? [];
+      arr.push(q);
+      byGroup.set(q.labGroupId, arr);
+    }
+    const out: string[] = [];
+    for (const [gid, entries] of byGroup) {
+      const gName = groupNameById.get(gid) ?? "Hardware";
+      const rel = entries.find((e) => e.releaseBeforeHours !== null)?.releaseBeforeHours ?? null;
+      const parts = entries.map((e) => {
+        if (!e.courseId) return `cap ${e.maxUnits}`;
+        const cLabel = courseById.get(e.courseId)?.code || courseById.get(e.courseId)?.name || "Course";
+        return `${cLabel}: ${e.maxUnits}`;
+      });
+      out.push(`${gName} (${parts.join(", ")}${rel ? ` · opens ${rel}h before` : ""})`);
+    }
+    return out;
+  };
+
+  const allSessions = (sessions ?? []).filter(
+    (s) => canCourseStaffSee(s.course_ids) && matchesCourseScope(s.course_ids, activeCourseFilter?.id ?? null),
+  );
+  const seriesList = ((seriesRows ?? []) as SeriesRow[]).filter(
+    (sr) => canCourseStaffSee(sr.course_ids) && matchesCourseScope(sr.course_ids, activeCourseFilter?.id ?? null),
+  );
   const savedTypes = normaliseSessionTypes(project.session_types ?? []);
 
   const upcomingBySeries = new Map<string, number>();
   const upcomingBookedBySeries = new Map<string, number>();
+  const upcomingActiveBookingsBySeries = new Map<string, number>();
   const upcomingSeriesSessList = upcomingSeriesSessions ?? [];
   for (const us of upcomingSeriesSessList) {
     if (us.series_id) {
@@ -165,15 +264,20 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
     const seriesBySessId = new Map(upcomingSeriesSessList.map((u) => [u.id, u.series_id]));
     const { data: bookedInSeries } = await supabase
       .from("bookings")
-      .select("turns!inner(session_id)")
+      .select("id, turns!inner(session_id)")
       .eq("project_id", project.id)
       .eq("status", "active")
       .in("turns.session_id", usIds);
-    const bookedSessIds = new Set(
-      (bookedInSeries ?? [])
-        .map((r) => (r.turns as unknown as { session_id?: string } | null)?.session_id)
-        .filter((x): x is string => Boolean(x)),
-    );
+    const bookedSessIds = new Set<string>();
+    for (const r of bookedInSeries ?? []) {
+      const sid = (r.turns as unknown as { session_id?: string } | null)?.session_id;
+      if (!sid) continue;
+      bookedSessIds.add(sid);
+      const seriesId = seriesBySessId.get(sid);
+      if (seriesId) {
+        upcomingActiveBookingsBySeries.set(seriesId, (upcomingActiveBookingsBySeries.get(seriesId) ?? 0) + 1);
+      }
+    }
     for (const sid of bookedSessIds) {
       const seriesId = seriesBySessId.get(sid);
       if (seriesId) {
@@ -246,14 +350,14 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
   const paged = paginateSlice(filteredSessions, sp.page, perPage);
   const showPerPage = shouldShowPageSize(filteredSessions.length, perPage);
 
-  // Active booking counts per (session_id, lab_group_id) for the currently visible page so the
-  // EditSessionModal can protect groups that already have student reservations.
+  // Active booking counts per (session_id, lab_group_id) and locked course_ids for the currently visible page.
   const bookedCountsBySession = new Map<string, Record<string, number>>();
+  const bookedCoursesBySession = new Map<string, string[]>();
   const pagedIds = paged.items.map((s) => s.id);
   if (pagedIds.length > 0) {
     const { data: activeBookings } = await supabase
       .from("bookings")
-      .select("turns!inner(session_id, kits!inner(lab_group_id))")
+      .select("course_id, turns!inner(session_id, kits!inner(lab_group_id))")
       .eq("project_id", project.id)
       .eq("status", "active")
       .in("turns.session_id", pagedIds);
@@ -265,6 +369,11 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
       const rec = bookedCountsBySession.get(sid) ?? {};
       rec[gid] = (rec[gid] ?? 0) + 1;
       bookedCountsBySession.set(sid, rec);
+      if (row.course_id) {
+        const list = bookedCoursesBySession.get(sid) ?? [];
+        if (!list.includes(row.course_id)) list.push(row.course_id);
+        bookedCoursesBySession.set(sid, list);
+      }
     }
   }
 
@@ -300,6 +409,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
 
   const sessionsHref = (p: number) => {
     const qs = new URLSearchParams();
+    if (activeCourseFilter) qs.set("course", activeCourseFilter.slug);
     if (filter !== "upcoming" || sp.filter) qs.set("filter", filter);
     for (const [key, values] of Object.entries(activeFilters)) if (values.length) qs.set(key, values.join(","));
     if (perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage) qs.set("perPage", String(perPage));
@@ -313,6 +423,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
 
   const seriesHref = (p: number) => {
     const qs = new URLSearchParams();
+    if (activeCourseFilter) qs.set("course", activeCourseFilter.slug);
     if (filter !== "upcoming" || sp.filter) qs.set("filter", filter);
     for (const [key, values] of Object.entries(activeFilters)) if (values.length) qs.set(key, values.join(","));
     if (perPage !== DEFAULT_ADMIN_PAGE_SIZE || sp.perPage) qs.set("perPage", String(perPage));
@@ -331,18 +442,20 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
         description="Each session splits into turns for every unit of hardware. Cancelling a session cancels its bookings and emails those students."
         actions={
           <>
-            <HolidaysModal holidays={holidays} today={today} addAction={addHoliday} deleteAction={deleteHoliday} />
-            <SessionSettingsModal
-              openSessionsLimit={project.schedule_open_sessions_limit}
-              saveDefaultsAction={saveSessionDefaults}
-              types={savedTypes.map((label) => ({
-                label,
-                badgeClass: sessionKindBadgeClass(label, savedTypes),
-                inUse: upcomingByType.get(label.toLowerCase()) ?? 0,
-              }))}
-              addAction={addSessionType}
-              removeAction={removeSessionType}
-            />
+            {me.isLabAdmin && <HolidaysModal holidays={holidays} today={today} addAction={addHoliday} deleteAction={deleteHoliday} />}
+            {me.isLabAdmin && (
+              <SessionSettingsModal
+                openSessionsLimit={project.schedule_open_sessions_limit}
+                saveDefaultsAction={saveSessionDefaults}
+                types={savedTypes.map((label) => ({
+                  label,
+                  badgeClass: sessionKindBadgeClass(label, savedTypes),
+                  inUse: upcomingByType.get(label.toLowerCase()) ?? 0,
+                }))}
+                addAction={addSessionType}
+                removeAction={removeSessionType}
+              />
+            )}
             <AddSessionModal
               contactSuggestions={contactSuggestions}
               action={addSession}
@@ -351,6 +464,9 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
               defaultGapMinutes={project.default_gap_minutes}
               availableUnits={availableUnits}
               hardwareGroups={hardwareGroups}
+              courses={courseOptions}
+              isLabAdmin={me.isLabAdmin}
+              staffCourseIds={me.staffCourseIds}
               rollingLimit={project.schedule_open_sessions_limit}
               sessionTypes={savedTypes}
               knownRooms={knownRooms}
@@ -364,6 +480,26 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
       />
 
       <Flash ok={sp.ok} error={sp.error} />
+
+      {courses.length > 0 && me.isLabAdmin && (
+        <div className="flex flex-wrap items-center gap-2" role="navigation" aria-label="Filter sessions by course">
+          <Link
+            href={`${base}/admin/sessions`}
+            className={!activeCourseFilter ? "btn btn-sm" : "btn-secondary btn-sm"}
+          >
+            All courses
+          </Link>
+          {courses.map((c) => (
+            <Link
+              key={c.id}
+              href={`${base}/admin/sessions?course=${c.slug}`}
+              className={activeCourseFilter?.id === c.id ? "btn btn-sm" : "btn-secondary btn-sm"}
+            >
+              {c.code || c.name}
+            </Link>
+          ))}
+        </div>
+      )}
 
       {seriesList.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="recurring">
@@ -419,8 +555,13 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                 const completed = isSeriesExhausted(sr, today, holidayRanges);
                 const upcomingCount = upcomingBySeries.get(sr.id) ?? 0;
                 const upcomingBookedCount = upcomingBookedBySeries.get(sr.id) ?? 0;
+                const upcomingBookingsCount = upcomingActiveBookingsBySeries.get(sr.id) ?? 0;
                 const kindLabel = sessionKindLabel(sr.kind);
                 const srHw = summarizeHardwareSelection(sr.included_group_ids, hardwareGroups);
+                const srCourseBadge = formatCourseScopeBadge(sr.course_ids);
+                const srQuotas = quotasBySeries.get(sr.id) ?? [];
+                const srQuotaChips = formatQuotaChips(srQuotas);
+                const canEditSr = canEditSessionOrSeries(sr.course_ids);
                 const statusBadge = completed ? (
                   <span className="rounded bg-surface-muted px-2 py-0.5 text-xs font-semibold text-muted">completed</span>
                 ) : sr.active ? (
@@ -428,7 +569,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                 ) : (
                   <span className="rounded bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn">paused</span>
                 );
-                const actions = (
+                const actions = canEditSr ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <EditSeriesModal
                       contactSuggestions={contactSuggestions}
@@ -454,6 +595,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         contact: sr.contact,
                         note: sr.note,
                         included_group_ids: sr.included_group_ids,
+                        course_ids: sr.course_ids,
+                        quotas: srQuotas,
                         scheduleLabel: `${shortTime(sr.start_time)}–${shortTime(sr.end_time)} · ${describeRecurrence(seriesToRule(sr))}`,
                       }}
                       upcomingCount={upcomingCount}
@@ -467,6 +610,9 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                       sessionTypes={savedTypes}
                       knownRooms={knownRooms}
                       hardwareGroups={hardwareGroups}
+                      courses={courseOptions}
+                      isLabAdmin={me.isLabAdmin}
+                      staffCourseIds={me.staffCourseIds}
                     />
                     <AddSessionModal
                       contactSuggestions={contactSuggestions}
@@ -476,6 +622,9 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                       defaultGapMinutes={project.default_gap_minutes}
                       availableUnits={availableUnits ?? 0}
                       hardwareGroups={hardwareGroups}
+                      courses={courseOptions}
+                      isLabAdmin={me.isLabAdmin}
+                      staffCourseIds={me.staffCourseIds}
                       rollingLimit={project.schedule_open_sessions_limit}
                       sessionTypes={savedTypes}
                       knownRooms={knownRooms}
@@ -500,6 +649,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                         maxPeople: sr.max_people ? String(sr.max_people) : "",
                         contact: sr.contact ?? "",
                         includedGroupIds: sr.included_group_ids,
+                        courseIds: sr.course_ids,
+                        quotas: srQuotas,
                       }}
                     />
                     {!completed && (
@@ -513,30 +664,31 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                     )}
                     <Confirm label="Stop" title="Stop this recurring schedule?">
                       <p>
-                        Choose whether to simply stop generating new dates (keeping existing sessions on the schedule) or also delete all{" "}
-                        <b>{upcomingCount} upcoming {upcomingCount === 1 ? "session" : "sessions"}</b> from this schedule.
+                        Stop generating new dates while keeping existing sessions on the schedule. To also remove all{" "}
+                        <b>{upcomingCount} upcoming {upcomingCount === 1 ? "session" : "sessions"}</b> and notify booked students, use the red button next to Stop.
                       </p>
-                      <p className="muted text-xs">
-                        If you delete upcoming sessions, any students with active bookings in them are notified by email first. Past sessions are never deleted.
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <form action={deleteSeries}>
-                          <input type="hidden" name="seriesId" value={sr.id} />
-                          <input type="hidden" name="delete_future" value="no" />
-                          <button className="btn-secondary btn-sm" type="submit">Stop repeating only</button>
-                        </form>
-                        {upcomingCount > 0 && (
-                          <form action={deleteSeries}>
-                            <input type="hidden" name="seriesId" value={sr.id} />
-                            <input type="hidden" name="delete_future" value="yes" />
-                            <button className="btn-danger btn-sm" type="submit">
-                              Stop &amp; delete {upcomingCount} future {upcomingCount === 1 ? "session" : "sessions"}
-                            </button>
-                          </form>
-                        )}
-                      </div>
+                      <form action={deleteSeries}>
+                        <input type="hidden" name="seriesId" value={sr.id} />
+                        <input type="hidden" name="delete_future" value="no" />
+                        <button className="btn-secondary btn-sm" type="submit">Stop repeating only</button>
+                      </form>
                     </Confirm>
+                    {upcomingCount > 0 && (
+                      <StaffCancelActionModal
+                        action={deleteSeries}
+                        triggerLabel="Stop & delete future"
+                        triggerClassName="btn-danger btn-sm"
+                        title="Stop & delete upcoming sessions?"
+                        description={`Deletes ${upcomingCount} upcoming ${upcomingCount === 1 ? "session" : "sessions"} in this recurring schedule. Past sessions are kept.`}
+                        confirmLabel={`Stop & delete ${upcomingCount}`}
+                        pendingLabel="Stopping…"
+                        affectedBookings={upcomingBookingsCount}
+                        hiddenFields={{ seriesId: sr.id, delete_future: "yes" }}
+                      />
+                    )}
                   </div>
+                ) : (
+                  <span className="muted text-xs">Managed by Lab Admin</span>
                 );
 
                 if (seriesView === "compact") {
@@ -581,6 +733,17 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                               {kindLabel}
                             </span>
                           )}
+                          {srCourseBadge && (
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${
+                                srCourseBadge.shared
+                                  ? "border-accent/40 bg-accent-soft text-accent"
+                                  : "border-line-strong bg-surface-muted text-fg"
+                              }`}
+                            >
+                              {srCourseBadge.label}
+                            </span>
+                          )}
                           {srHw.isCustom && (
                             <span
                               title={srHw.tooltip}
@@ -589,6 +752,11 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                               {srHw.label}
                             </span>
                           )}
+                          {srQuotaChips.map((chip) => (
+                            <span key={chip} className="rounded bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-fg">
+                              {chip}
+                            </span>
+                          ))}
                           {statusBadge}
                         </div>
                         <p className="text-sm">
@@ -713,6 +881,10 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                 const holidayHit = matchingHoliday(sessionDay, holidayRanges);
                 const duplicateDay = addDays(sessionDay, 7) >= today ? addDays(sessionDay, 7) : today;
                 const sessHw = summarizeHardwareSelection(s.included_group_ids, hardwareGroups);
+                const sessCourseBadge = formatCourseScopeBadge(s.course_ids);
+                const sessQuotas = quotasBySession.get(s.id) ?? [];
+                const sessQuotaChips = formatQuotaChips(sessQuotas);
+                const canEditSess = canEditSessionOrSeries(s.course_ids);
                 const booked = Object.values(bookedCountsBySession.get(s.id) ?? {}).reduce((n, c) => n + c, 0);
                 const meta = [
                   s.room ? { label: "Room", value: s.room } : null,
@@ -720,7 +892,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                   s.contact ? { label: "Contact", value: s.contact } : null,
                   s.note ? { label: "Note", value: s.note } : null,
                 ].filter((m): m is { label: string; value: string } => m !== null);
-                const edit = (
+                const edit = canEditSess ? (
                   <EditSessionModal
                     contactSuggestions={contactSuggestions}
                     action={updateSessionRoom}
@@ -729,6 +901,10 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                     types={rowTypes}
                     knownRooms={knownRooms}
                     hardwareGroups={hardwareGroups}
+                    courses={courseOptions}
+                    isLabAdmin={me.isLabAdmin}
+                    staffCourseIds={me.staffCourseIds}
+                    lockedCourseIds={bookedCoursesBySession.get(s.id) ?? []}
                     bookedCounts={bookedCountsBySession.get(s.id) ?? {}}
                     bookedTotal={booked}
                     past={past}
@@ -749,34 +925,45 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                       contact: s.contact ?? "",
                       note: s.note ?? "",
                       includedGroupIds: s.included_group_ids,
+                      courseIds: s.course_ids,
+                      quotas: sessQuotas,
                     }}
                     dangerActions={
                       <>
                         {!past && (
-                          <Confirm
-                            label={s.cancelled ? "Restore session" : "Cancel session"}
-                            title={s.cancelled ? "Restore this session?" : "Cancel this session?"}
-                            className={s.cancelled ? "btn-secondary btn-sm" : "btn-danger btn-sm"}
-                          >
-                            {!s.cancelled && <p>All bookings in this session are cancelled and those students get an email.</p>}
+                          s.cancelled ? (
                             <form action={setSessionCancelled}>
                               <input type="hidden" name="sessionId" value={s.id} />
-                              <input type="hidden" name="cancelled" value={s.cancelled ? "no" : "yes"} />
-                              <button className={s.cancelled ? "btn-secondary" : "btn-danger"} type="submit">{s.cancelled ? "Restore session" : "Cancel session"}</button>
+                              <input type="hidden" name="cancelled" value="no" />
+                              <button className="btn-secondary btn-sm" type="submit">Restore session</button>
                             </form>
-                          </Confirm>
+                          ) : (
+                            <StaffCancelActionModal
+                              action={setSessionCancelled}
+                              triggerLabel="Cancel session"
+                              title="Cancel this session?"
+                              description={`${formatShortDay(s.starts_at, tz)} · ${formatRange(s.starts_at, s.ends_at, tz)}`}
+                              confirmLabel="Cancel session"
+                              pendingLabel="Cancelling…"
+                              affectedBookings={booked}
+                              hiddenFields={{ sessionId: s.id, cancelled: "yes" }}
+                            />
+                          )
                         )}
-                        <Confirm label="Delete" title="Delete this session?">
-                          <p>This permanently deletes the session. Any students with active bookings in this session will be notified by email first.</p>
-                          <form action={deleteSession}>
-                            <input type="hidden" name="sessionId" value={s.id} />
-                            <button className="btn-danger" type="submit">Delete session</button>
-                          </form>
-                        </Confirm>
+                        <StaffCancelActionModal
+                          action={deleteSession}
+                          triggerLabel="Delete"
+                          title="Delete this session?"
+                          description="Permanently deletes this session and frees its turns."
+                          confirmLabel="Delete session"
+                          pendingLabel="Deleting…"
+                          affectedBookings={past ? 0 : booked}
+                          hiddenFields={{ sessionId: s.id }}
+                        />
                       </>
                     }
                   />
-                );
+                ) : null;
                 if (view === "compact") {
                   return (
                     <li key={s.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 ${past ? "opacity-60" : ""}`}>
@@ -831,6 +1018,17 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                             {kindLabel}
                           </span>
                         )}
+                        {sessCourseBadge && (
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${
+                              sessCourseBadge.shared
+                                ? "border-accent/40 bg-accent-soft text-accent"
+                                : "border-line-strong bg-surface-muted text-fg"
+                            }`}
+                          >
+                            {sessCourseBadge.label}
+                          </span>
+                        )}
                         {sessHw.isCustom && (
                           <span
                             title={sessHw.tooltip}
@@ -839,6 +1037,11 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                             {sessHw.label}
                           </span>
                         )}
+                        {sessQuotaChips.map((chip) => (
+                          <span key={chip} className="rounded bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-fg">
+                            {chip}
+                          </span>
+                        ))}
                         {s.series_id && (
                           <a
                             href={`#series-${s.series_id}`}
@@ -880,7 +1083,7 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                       <Link className="btn-secondary btn-sm" href={`${base}/admin/bookings?session=${s.id}`}>
                         Bookings{booked > 0 && <span className="ml-1 rounded-full bg-accent-soft px-1.5 text-xs tabular-nums text-accent">{booked}</span>}
                       </Link>
-                      {!s.series_id && (
+                      {!s.series_id && canEditSess && (
                         <AddSessionModal
                           contactSuggestions={contactSuggestions}
                           action={addSession}
@@ -889,6 +1092,9 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                           defaultGapMinutes={project.default_gap_minutes}
                           availableUnits={availableUnits ?? 0}
                           hardwareGroups={hardwareGroups}
+                          courses={courseOptions}
+                          isLabAdmin={me.isLabAdmin}
+                          staffCourseIds={me.staffCourseIds}
                           rollingLimit={project.schedule_open_sessions_limit}
                           sessionTypes={savedTypes}
                           knownRooms={knownRooms}
@@ -913,6 +1119,8 @@ export default async function SessionsPage({ searchParams }: PageProps<"/[projec
                             maxPeople: s.max_people ? String(s.max_people) : "",
                             contact: s.contact ?? "",
                             includedGroupIds: s.included_group_ids,
+                            courseIds: s.course_ids,
+                            quotas: sessQuotas,
                           }}
                         />
                       )}
