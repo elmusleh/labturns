@@ -9,6 +9,7 @@ type Props = {
   returnTo: string;
   summary: string;
   recipientEmails: string[];
+  isPast?: boolean;
 };
 
 /**
@@ -22,11 +23,12 @@ export function AdminCancelBookingModal({
   returnTo,
   summary,
   recipientEmails,
+  isPast = false,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const uid = useId();
   const [note, setNote] = useState("");
-  const hasRecipients = recipientEmails.length > 0;
+  const hasRecipients = !isPast && recipientEmails.length > 0;
 
   const open = () => {
     setNote("");
@@ -128,6 +130,10 @@ export function AdminCancelBookingModal({
                   </p>
                 </div>
               </>
+            ) : isPast ? (
+              <p className="muted text-xs">
+                This session has already ended, so removing this record will not send a cancellation email.
+              </p>
             ) : (
               <p className="muted text-xs">
                 No student email is attached to this staff reservation, so no email will be sent. The freed seat will alert anyone on the waitlist.
