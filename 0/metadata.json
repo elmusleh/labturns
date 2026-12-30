@@ -1,0 +1,64 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MB2WJCRCS6GPFCXK7BN57GYN",
+  "session_id": "c2228fd3-c6b2-4596-82dc-1bf457c00a45",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-30T07:10:27.884511378Z",
+  "branch": "feat/lab-courses",
+  "checkpoints_count": 5,
+  "save_step_count": 1,
+  "files_touched": [
+    "package.json",
+    "src/app/[project]/admin/actions.ts",
+    "src/app/[project]/book/actions.ts",
+    "src/app/api/cal/[token]/route.ts",
+    "src/components/GroupBlock.tsx",
+    "src/components/ScheduleDayView.tsx",
+    "src/lib/auth.ts",
+    "src/lib/cache.ts",
+    "src/lib/database.types.ts",
+    "src/lib/errors.ts",
+    "src/lib/group-state.ts",
+    "src/lib/notify.ts",
+    "src/lib/project.ts",
+    "src/lib/public.ts",
+    "src/lib/schedule.ts",
+    "src/lib/series.ts",
+    "src/proxy.ts",
+    "supabase/schema.sql"
+  ],
+  "agent": "Antigravity",
+  "model": "",
+  "turn_id": "f753d5ec3247",
+  "token_usage": {
+    "input_tokens": 777057,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 18338268,
+    "output_tokens": 223043,
+    "api_call_count": 84
+  },
+  "session_token_usage": {
+    "input_tokens": 3431762,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 56958502,
+    "output_tokens": 556211,
+    "api_call_count": 244
+  },
+  "redaction": {
+    "replacements": 40,
+    "layers": {
+      "betterleaks": 30,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 13,
+      "credentialed_uri": 4,
+      "entropy": 25,
+      "key_context": 0,
+      "provider_token": 4,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 6
+  }
+}

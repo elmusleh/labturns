@@ -1,0 +1,121 @@
+I got report of an issues and features that we need to fix:
+
+```
+Re: Lab turns issues and desired features
+From
+[ngoc.hoang@th-deg.de](mailto:ngoc.hoang@th-deg.de)
+To
+[',this)" title="mohammad.el-musleh@stud.th-deg.de">Mohammad El-Musleh](mailto:mohammad.el-musleh@stud.th-deg.de)
+Date
+Wed 10:58
+[Summary](https://webmail.stud.th-deg.de/?_task=mail&_caps=pdf%3D1%2Cflash%3D0%2Ctiff%3D0%2Cwebp%3D1%2Cpgpmime%3D0&_uid=568&_mbox=INBOX&_framed=1&_search=c9542fbf8ab9ebd5a8a4edbdf37731d3&_action=preview#headers) [Headers](https://webmail.stud.th-deg.de/?_task=mail&_caps=pdf%3D1%2Cflash%3D0%2Ctiff%3D0%2Cwebp%3D1%2Cpgpmime%3D0&_uid=568&_mbox=INBOX&_framed=1&_search=c9542fbf8ab9ebd5a8a4edbdf37731d3&_action=preview#all-headers) [Plain text](https://webmail.stud.th-deg.de/?_task=mail&_caps=pdf%3D1%2Cflash%3D0%2Ctiff%3D0%2Cwebp%3D1%2Cpgpmime%3D0&_uid=568&_mbox=INBOX&_framed=1&_search=c9542fbf8ab9ebd5a8a4edbdf37731d3&_action=preview#)
+Hi Mohammad,
+Thanks for your clarification. I will try the note 3 later.
+1. Let me explain a bit about the bug I reported.
+The slot has the time from 2:00 to 15:30, entered by mistake.
+In the session, there are 10 bookings with different time ranges. And the number of hardware (8 Tumbller robots) exceeds the limit (6 Tumbller robots).
+I believe that there were some bookings happening while the admin was editing the schedule.
+If you need further information, please feel free to contact me.
+Best regards and Merry Christmas,
+---
+Huy Hoang, M.Eng.
+Robotic Lab Engineer
+Mail: [ngoc.hoang@th-deg.de](mailto:ngoc.hoang@th-deg.de)
+Web: [www.th-deg.de](http://www.th-deg.de)
+Deggendorf Institute of Technology
+Technologie Campus Cham
+Badstraße 21, 93413 Cham
+THD - Technische Hochschule Deggendorf
+DIT - Deggendorf Institute of Technology
+Besuchen Sie uns auf Social Media!
+On 2026-12-23 10:26, Mohammad El-Musleh wrote: Hi Huy,
+Thanks for letting me know! I will make the fixes this week and test them out.
+I just have some input before I start:
+1. Regarding the bug in booking lab mss-m10-autsys-ws26-27, I really didn't get what exactly the issue is with that particular booking, as it looks fine to me.
+By the way, I can't access the lab settings unless you choose one of these two options: (1) add me as an admin to the other course (`https://labturns.mawqiei.net/mss-m10-autsys-ws26-27/admin/staff`), or (2) report the issue from "Report a bug or contact support" on the page `https://labturns.mawqiei.net/mss-m10-autsys-ws26-27/admin/advanced` and enable the checkbox "Grant the platform operator ...".
+2. Regarding the feature to share hardware across two different labs' sessions, I got it, and I will try to add it soon.
+3. Regarding the feature to email users once their booking is canceled by an admin, this is already implemented and running. Is there any particular issue with it? (I will also double-check it later on)
+Let me know your thoughts on the points above, and I'll update you once the fixes are ready.
+---
+Freundliche Grüße / Kind regards,
+Mohammad El-Musleh
+Master Robotics (Campus Cham)
+Matriculation Number: 12608691
+Tel: +49 151 5433-5366
+Web: https://elmusleh.github.io/
+On 2026-12-22 15:49, [ngoc.hoang@th-deg.de](mailto:ngoc.hoang@th-deg.de) wrote: Hi Mohammad,
+We have run into a few critical issues with Labturn recently and would
+also like to request two feature updates to better support our lab
+setup.
+Issues Encountered:
+- We are seeing critical problems with booking/session times in
+Labturn. You can inspect an example here:
+https://labturns.mawqiei.net/mss-m10-autsys-ws26-27/admin/bookings?session=36638718-81ce-4e90-b0c1-deca1da1daaa
+Context:
+- We currently run two courses sharing limited hardware.
+- Each course has its own official session and optional session.
+Requested Updates:
+- Shared optional sessions across both courses: Allow optional
+sessions to be shared by students from both courses, while keeping
+official sessions separate and unchanged per course.
+- Cancellation notifications with a custom message: Send a
+notification (e.g., email/in-app) to students whenever their booking
+is cancelled, including a custom reason/message provided by the admin.
+Please let us know if these issues are reproducible on your end and
+share an estimate for when the fixes and updates might be available.
+Best regards,
+--
+Huy Hoang, M.Eng.
+Robotic Lab Engineer
+Mail: [ngoc.hoang@th-deg.de](mailto:ngoc.hoang@th-deg.de)
+Web: [www.th-deg.de](http://www.th-deg.de) [[1](http://www.th-deg.de)]
+Deggendorf Institute of Technology
+Technologie Campus Cham
+Badstraße 21, 93413 Cham
+THD - Technische Hochschule Deggendorf
+DIT - Deggendorf Institute of Technology
+Besuchen Sie uns auf Social Media!
+Links:
+------
+[1] http://www.th-deg.de
+```
+
+---
+
+I would like to consider improving or an alternative way to ensure that our implementation is robust and it's the best we can do. First, can you answer the question of why not just make changes on the platform? Make the admin create and manage courses internally instead of separate courses. It feels like admin need to be set for different labs. And why not just make an admin, and the admin can create multiple labs? And during the creation of sessions and hardware, they can set the lab or course or specific lab so that they can set for a specific one or shared across all or selected one. Similarly for session with hardware. So for students or users, they have a normal experience. However, for admin, they can see the each courses or each lab. They can divide the hardware evenly or based on demand. I'm just trying to think out loud of how we can achieve this in another way to ensure zero mistake because now it feels like there is dependencies and some items are connected together in a strange way that does not feel normal. Like I don't feel it is solid code in the current implementation. Can you tell me if I'm wrong or not and what we can do? Let's assume all the possibilities and situations so that once we implement it, it could be well done.
+
+---
+
+First of all, thank you so much for such a comprehensive and detailed analysis. I would like first to commit the changes and push them to remote. And give me a screenshot or a guide through how to see the changes because in the localhost it seems I'm running into issues with the API and authentication. I cannot log in or create a user and email to sign in and test it out. So can you make a test environment so that I can check it out? It's very important. I want to see the difference because reading the text is not enough. I need to see and try in order to have a better judgment. Once you've done that, the next step would be make a complete plan on handling the recommended next step that you provided. Regarding the options that or the refactoring part, I would like to try what you recommend and provide all possible options. For example, in hardware, we can provide both options and let the admin decide on how to handle it to ensure that all possible scenarios are covered. Is it clear or do you still need information from me?
+
+---
+
+1. I really like the kind of information that you provided about the app and Mailpit with the test accounts because I keep forgetting them. Is there a way that I can, with a CLI tool to run the project, to get this information as well? Like directly run the app and Mailpit whenever I am testing it? 
+```
+Test accounts (admin@th-deg.de, student.mro@stud.th-deg.de, student.autsys@stud.th-deg.de), and live URLs:
+App: http://localhost:3100 (running now)
+Mailpit (6-digit login codes & cancellation emails): http://127.0.0.1:54324
+```
+2. I went through the test walkthrough and it's quite good, and thank you for the detailed and good explanation with the screenshot. It was really helpful. The thing is, I noticed that in that implementation, a situation could be like one lab has more hardware than the other, and once we share them, it would be strange because the hardware number could change. How would this situation be handled? I'm just asking before we proceed because I want to see and learn about it. 
+3. After that, I would like to go with the lab_courses_refactor_plan and I want to see how it goes because I want to compare it while testing it out. It would be great if we can have screenshots or images on how it will look like, but we can do it after the implementation so that we can have a concrete output. 
+4. anything else to consider?
+
+---
+
+1. Option A, I'm not sure if I got it correctly, 
+2. Option A Keep each booked bench single-course. Two courses are doing two different experiments. Although it is the same hardware, we need to separate them. The whole idea is to have shared the same hardware during the same time, but the work and stuff are separated between the two labs. 
+3. Yes, I agree. I'm not sure what is the best way to do it. Is it using a letter and a number and the number incremented or so? I don't know. Maybe we can discuss and see what is the best way. It should look natural, not confusing, and fulfill the purpose. 
+4. I didn't get it. can you explain more. 
+5. I am considering `Option B: Build an in-app UI wizard in Admin → Advanced too`. Why `Operator CLI script` is recommeneded?
+
+Beside that, I'm okay with everything you mentioned, and that's perfect. 
+Note that before we stopped the chat, I installed tsd-proxy. It's a way that I can use in TeleScale to access the server, stop it, and start it, so maybe you can check it out and use it if you find it useful. 
+After applying these changes, how is it going to affect the existing workflow in production? Will there be a huge change and cancellation of booking or how is it going to be happening?
+
+---
+
+I agree with all your suggestions and recommendations. Go ahead, do all of them one after the other non-stop until you reach the final goal and the target, following best practices and recommendation.
+
+---
+
+continue. test it out and ensure everything is working well.
