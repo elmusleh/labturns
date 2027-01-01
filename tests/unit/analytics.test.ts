@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redactAnalyticsUrl } from "@/components/VercelAnalytics";
+import { redactAnalyticsUrl, SPEED_INSIGHTS_SAMPLE_RATE } from "@/components/VercelAnalytics";
 
 describe("redactAnalyticsUrl", () => {
   it("redacts signed reservation, claim, and calendar feed tokens", () => {
@@ -21,5 +21,12 @@ describe("redactAnalyticsUrl", () => {
     expect(redactAnalyticsUrl("https://labturns.mawqiei.net/mro-m-1-f26")).toBe(
       "https://labturns.mawqiei.net/mro-m-1-f26",
     );
+  });
+});
+
+describe("SPEED_INSIGHTS_SAMPLE_RATE", () => {
+  it("samples at most 25% of views to stay within Vercel Hobby Speed Insights quota", () => {
+    expect(SPEED_INSIGHTS_SAMPLE_RATE).toBeGreaterThan(0);
+    expect(SPEED_INSIGHTS_SAMPLE_RATE).toBeLessThanOrEqual(0.25);
   });
 });

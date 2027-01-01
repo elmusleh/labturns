@@ -250,7 +250,7 @@ const getCachedPublicSchedule = cache(async (id: string, fromIso: string, toIso:
     return await unstable_cache(
       async () => (priv ? fetchPrivateSchedule(id, fromIso, toIso) : fetchPublicSchedule(id, fromIso, toIso)),
       [priv ? "private-schedule" : "public-schedule", id, fromIso, toIso],
-      { tags: [scheduleTag(id)], revalidate: 60 },
+      { tags: [scheduleTag(id)], revalidate: 300 },
     )();
   } catch (err) {
     console.error("schedule: public_schedule failed", err instanceof Error ? err.message : err);

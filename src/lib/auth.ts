@@ -1,6 +1,6 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { userRolesTag } from "@/lib/cache";
@@ -19,7 +19,7 @@ export type SessionUser = {
 };
 
 /**
- * Admin flags for the signed-in user, cached across requests for 60 s and invalidated immediately
+ * Admin flags for the signed-in user, cached across requests for 5 min and invalidated immediately
  * via `invalidateUserRoles(email)` whenever staff or project ownership changes.
  */
 async function loadRoles(
@@ -44,12 +44,14 @@ async function loadRoles(
       return { isAdmin, isPlatformAdmin };
     },
     ["user-roles", lower, projectId ?? "platform", supportAccessActive ? "1" : "0"],
-    { revalidate: 60, tags: [userRolesTag(lower)] },
+    { revalidate: 300, tags: [userRolesTag(lower)] },
   )();
 }
 
 /** Returns the signed-in user (JWT verified locally via getClaims(), avoiding an Auth network hop), or null. One check per request. */
 export const getUser = cache(async (): Promise<SessionUser | null> => {
+  const cookieStore = await cookies();
+  if (!cookieStore.getAll().some((c) => c.name.startsWith("sb-"))) return null;
   const supabase = await createClient();
   const [{ data, error }, project] = await Promise.all([supabase.auth.getClaims(), getPublicSettings()]);
   const claims = data?.claims;

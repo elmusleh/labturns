@@ -268,11 +268,11 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
 
   const createActions = (
     <div className="flex flex-wrap gap-2">
-      <Link href={createHref} className="btn">
+      <Link href={createHref} prefetch={false} className="btn">
         <Icon name="plus" />
         Create a lab
       </Link>
-      <Link href="/demo" className="btn-secondary">Try the demo</Link>
+      <Link href="/demo" prefetch={false} className="btn-secondary">Try the demo</Link>
     </div>
   );
 
@@ -288,14 +288,14 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
             <h1 id="open-title" className="text-3xl font-extrabold">Open or create a lab</h1>
             <p className="muted mt-1">Join a lab with its code or link, or start your own.</p>
           </div>
-          <Link href={createHref} className="btn shrink-0">
+          <Link href={createHref} prefetch={false} className="btn shrink-0">
             <Icon name="plus" />
             Create a lab
           </Link>
         </div>
         <p className="muted mt-1.5 text-sm">
           New here? Type <code className="font-mono text-fg">demo</code> below, or{" "}
-          <Link href="/demo" className="link font-semibold">open it directly →</Link>
+          <Link href="/demo" prefetch={false} className="link font-semibold">open it directly →</Link>
         </p>
       </div>
       <div className="card !p-4">{openForm}</div>
@@ -327,7 +327,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
       <li key={p.id} className="card flex h-full flex-col justify-between gap-4 !p-4">
         <div className="flex flex-col gap-2">
           <div className="flex items-start justify-between gap-2">
-            <Link href={projectHref(p.project_slug)} className="min-w-0 no-underline hover:text-accent">
+            <Link href={projectHref(p.project_slug)} prefetch={false} className="min-w-0 no-underline hover:text-accent">
               <span className="block truncate font-semibold">{p.course_name}</span>
               <span className="muted block text-xs">
                 <span className="font-mono">{p.project_slug}</span>
@@ -347,12 +347,12 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-line/70 pt-3">
-          <Link href={projectHref(p.project_slug)} className="btn btn-sm">Open</Link>
+          <Link href={projectHref(p.project_slug)} prefetch={false} className="btn btn-sm">Open</Link>
           {hasBookings && (
-            <Link href={projectHref(p.project_slug, "/me")} className="btn-secondary btn-sm">My bookings</Link>
+            <Link href={projectHref(p.project_slug, "/me")} prefetch={false} className="btn-secondary btn-sm">My bookings</Link>
           )}
           {manages && (
-            <Link href={projectHref(p.project_slug, "/admin")} className="btn-secondary btn-sm">Admin</Link>
+            <Link href={projectHref(p.project_slug, "/admin")} prefetch={false} className="btn-secondary btn-sm">Admin</Link>
           )}
           <ShareLabButton
             slug={p.project_slug}
@@ -384,7 +384,7 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
             </span>
           )}
         </div>
-        {!user && <Link href="/login" className="link text-sm">Sign in to sync across devices</Link>}
+        {!user && <Link href="/login" prefetch={false} className="link text-sm">Sign in to sync across devices</Link>}
       </div>
 
       {!user ? (
@@ -397,8 +397,8 @@ export default async function PlatformHome({ searchParams }: PageProps<"/">) {
           </div>
           <p className="muted text-sm">
             Labs you open, book in, or administer will appear here. Paste a lab code above,{" "}
-            <Link href="/demo" className="link">try the demo</Link>, or{" "}
-            <Link href="/new" className="link">create a lab</Link>.
+            <Link href="/demo" prefetch={false} className="link">try the demo</Link>, or{" "}
+            <Link href="/new" prefetch={false} className="link">create a lab</Link>.
           </p>
         </div>
       ) : (

@@ -40,6 +40,7 @@ function LabRow({
       <div className="min-w-0 flex-1">
         <Link
           href={projectHref(p.project_slug)}
+          prefetch={false}
           className="block font-semibold leading-snug text-fg no-underline hover:text-accent"
         >
           {p.course_name}
@@ -58,12 +59,12 @@ function LabRow({
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <Link href={projectHref(p.project_slug)} className="btn-secondary btn-sm">Open</Link>
+        <Link href={projectHref(p.project_slug)} prefetch={false} className="btn-secondary btn-sm">Open</Link>
         {bookings > 0 && (
-          <Link href={projectHref(p.project_slug, "/me")} className="btn-secondary btn-sm">My bookings</Link>
+          <Link href={projectHref(p.project_slug, "/me")} prefetch={false} className="btn-secondary btn-sm">My bookings</Link>
         )}
         {manages && (
-          <Link href={projectHref(p.project_slug, "/admin")} className="btn-secondary btn-sm">Admin</Link>
+          <Link href={projectHref(p.project_slug, "/admin")} prefetch={false} className="btn-secondary btn-sm">Admin</Link>
         )}
         <ShareLabButton
           slug={p.project_slug}

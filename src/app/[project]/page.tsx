@@ -125,7 +125,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
           <h1 className="text-3xl font-extrabold sm:text-4xl">Lab schedule</h1>
           <p className="muted">
             {settings?.schedule_intro ?? "Booking is optional; walk-in is always welcome."}{" "}
-            <Link className="link" href={`${base}/guide`}>Read the guide</Link>.
+            <Link className="link" href={`${base}/guide`} prefetch={false}>Read the guide</Link>.
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -184,7 +184,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
               "Sign in once with any email address."
             )}
           </span>
-          <Link className="btn btn-sm" href={loginHref}>Sign in to book</Link>
+          <Link className="btn btn-sm" href={loginHref} prefetch={false}>Sign in to book</Link>
         </div>
       )}
 
@@ -206,7 +206,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
             )}{" "}
             <span className="muted">· {relativeTurn(nextBooking.starts_at, nextBooking.ends_at, now, tz)}</span>
           </span>
-          <Link className="btn-secondary btn-sm" href={manageHref(base, nextBooking)}>Manage</Link>
+          <Link className="btn-secondary btn-sm" href={manageHref(base, nextBooking)} prefetch={false}>Manage</Link>
         </div>
       )}
 
@@ -216,7 +216,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
             <b>Moving your booking</b> (group {moving.letter}, {formatDay(moving.starts_at, tz)} {formatRange(moving.starts_at, moving.ends_at, tz)}).
             Pick a new time or group below; your place is kept until the new one is booked.
           </span>
-          <Link className="btn-secondary !min-h-9 !py-1 text-sm" href={manageHref(base, moving)}>Cancel</Link>
+          <Link className="btn-secondary !min-h-9 !py-1 text-sm" href={manageHref(base, moving)} prefetch={false}>Cancel</Link>
         </div>
       )}
 
@@ -242,7 +242,7 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 <h2 className="text-xl font-bold">No sessions match your filters</h2>
                 <p className="muted text-sm">Try removing one of your active filters to see more sessions, or walk in on open benches.</p>
               </div>
-              <Link className="btn btn-sm" href={buildScheduleFilterHref(base, EMPTY_FILTERS, { moveId: moving?.id })}>
+              <Link className="btn btn-sm" href={buildScheduleFilterHref(base, EMPTY_FILTERS, { moveId: moving?.id })} prefetch={false}>
                 Clear all filters
               </Link>
             </>
@@ -255,9 +255,9 @@ export default async function Home({ searchParams }: PageProps<"/[project]">) {
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                <Link className="btn btn-sm" href={`${base}/admin/hardware`}>1. Add hardware</Link>
-                <Link className="btn-secondary btn-sm" href={`${base}/admin/sessions`}>2. Create sessions</Link>
-                <Link className="btn-secondary btn-sm" href={`${base}/admin/settings`}>3. Lab settings</Link>
+                <Link className="btn btn-sm" href={`${base}/admin/hardware`} prefetch={false}>1. Add hardware</Link>
+                <Link className="btn-secondary btn-sm" href={`${base}/admin/sessions`} prefetch={false}>2. Create sessions</Link>
+                <Link className="btn-secondary btn-sm" href={`${base}/admin/settings`} prefetch={false}>3. Lab settings</Link>
               </div>
             </>
           ) : (

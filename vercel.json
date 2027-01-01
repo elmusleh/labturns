@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["fra1"],
+  "ignoreCommand": "git rev-parse --verify HEAD^ >/dev/null 2>&1 && git diff --quiet HEAD^ HEAD -- src/ public/ next.config.ts package.json package-lock.json vercel.json tsconfig.json",
   "crons": [{ "path": "/api/cron/daily", "schedule": "0 15 * * *" }]
 }

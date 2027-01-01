@@ -71,7 +71,7 @@ export function RecentProjects() {
         </div>
         <p className="muted text-sm">
           Labs you open on this device will appear here for quick access. Enter a lab code or link above, or{" "}
-          <Link href="/login" className="link">sign in</Link> to sync your labs across devices.
+          <Link href="/login" prefetch={false} className="link">sign in</Link> to sync your labs across devices.
         </p>
       </div>
     );
@@ -81,7 +81,7 @@ export function RecentProjects() {
     <LabPager label="Labs on this device">
       {items.map((p) => (
         <li key={p.slug} className="card flex items-center justify-between gap-3 !p-4">
-          <Link href={`/${p.slug}`} className="min-w-0 no-underline hover:text-accent">
+          <Link href={`/${p.slug}`} prefetch={false} className="min-w-0 no-underline hover:text-accent">
             <span className="block truncate font-semibold">{p.name}</span>
             <span className="muted block truncate text-sm">{p.label}</span>
           </Link>

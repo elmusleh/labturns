@@ -109,6 +109,7 @@ export function SiteNav({
     <Link
       key={i.href}
       href={href(i.href)}
+      prefetch={false}
       aria-current={i.match(path) ? "page" : undefined}
       className={`${menuItem} ${i.match(path) ? active : idle}`}
     >
@@ -196,6 +197,7 @@ export function SiteNav({
 
               <Link
                 href="/account"
+                prefetch={false}
                 aria-current={onAccountPage ? "page" : undefined}
                 className={`${menuItem} ${onAccountPage ? active : idle}`}
               >
@@ -217,13 +219,14 @@ export function SiteNav({
             {inProject && (
               <Link
                 href={href("/contact")}
+                prefetch={false}
                 aria-current={path.startsWith("/contact") ? "page" : undefined}
                 className={`${navBtn} hidden sm:inline-flex ${path.startsWith("/contact") ? active : idle}`}
               >
                 Lab contact
               </Link>
             )}
-            <Link href={signInHref(full)} className="btn btn-sm !gap-1.5">
+            <Link href={signInHref(full)} prefetch={false} className="btn btn-sm !gap-1.5">
               <Icon name="login" />
               Sign in
             </Link>
